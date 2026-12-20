@@ -125,7 +125,7 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 	const bool bInOuterPerimeter = (DistToZone <= TerritoryRule.ZoneRadius + 220.0f);
 
 	// 玩家处于潜行未暴露状态下给予温和容错，直到直接被视线捕捉
-	const bool bPerceivesPlayer = !OwnerNPC->PerceptionComponent ||
+	const bool bPerceivesPlayer = OwnerNPC->PerceptionComponent &&
 		OwnerNPC->PerceptionComponent->CanSeeActor(PlayerChar, TerritoryRule.LeashDistance + 250.0f, 150.0f);
 
 	if (!bInsideRestricted && !bInOuterPerimeter)
@@ -271,12 +271,18 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 			{
 				if (GM->WorldSimulation)
 				{
-					GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 25);
-					GM->WorldSimulation->EmitEvent(
-						FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Crime.Trespass")), false),
-						FName(TEXT("Player")),
-						TerritoryRule.ZoneID,
-						TEXT("{\"Reason\":\"TerritoryTrespassEscalation\"}"));
+					const double NowSec = World->GetTimeSeconds();
+					static constexpr double TrespassBountyCooldownSec = 30.0;
+					if (NowSec - LastTrespassBountyWorldTime >= TrespassBountyCooldownSec)
+					{
+						LastTrespassBountyWorldTime = NowSec;
+						GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 25);
+						GM->WorldSimulation->EmitEvent(
+							FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Crime.Trespass")), false),
+							FName(TEXT("Player")),
+							TerritoryRule.ZoneID,
+							TEXT("{\"Reason\":\"TerritoryTrespassEscalation\"}"));
+					}
 				}
 			}
 		}

@@ -233,8 +233,8 @@ namespace
 		{
 			return false;
 		}
-		const FName SpeakerFaction = Speaker->SpecialStats ? Speaker->SpecialStats->RoleName : NAME_None;
-		const FName ListenerFaction = Listener->SpecialStats ? Listener->SpecialStats->RoleName : NAME_None;
+		const FName SpeakerFaction = Speaker->SpecialStats ? Speaker->SpecialStats->FactionTag.GetTagName() : NAME_None;
+		const FName ListenerFaction = Listener->SpecialStats ? Listener->SpecialStats->FactionTag.GetTagName() : NAME_None;
 		if (SpeakerFaction.IsNone() || ListenerFaction.IsNone())
 		{
 			return true;

@@ -66,6 +66,8 @@ public:
 	/** @brief 取消所有进行中的传输请求 */
 	void CancelAllRequests();
 
+	virtual void BeginDestroy() override;
+
 	/**
 	 * @brief 异步发起 Chat Completions HTTP POST 请求
 	 * @param Callback (RequestId, bOk, HttpCode, ElapsedMs, ContentOrError)

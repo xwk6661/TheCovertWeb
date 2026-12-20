@@ -71,7 +71,11 @@ bool UCWTwoBeatExecutionService::StartTwoBeatActionForNPC(
 		}
 	}
 
-	if (ACWAIController* AI = ActingNPC->GetCWAIController())
+	ACWAIController* AI = ActingNPC->GetCWAIController();
+	if (!AI)
+	{
+		return false;
+	}
 	{
 		if (ActionType == ECWTwoBeatActionType::EvadeFlee)
 		{
@@ -205,7 +209,7 @@ void UCWTwoBeatExecutionService::SettleTwoBeatAction(
 	ECWTwoBeatActionType ActionType,
 	FName TargetID)
 {
-	if (!Dispatcher || !ActingNPC)
+	if (!Dispatcher || !ActingNPC || ActingNPC->IsDead())
 	{
 		return;
 	}
@@ -265,9 +269,17 @@ void UCWTwoBeatExecutionService::SettleTwoBeatAction(
 
 		if (ContrabandStacks.Num() > 0)
 		{
+			int32 MovedCount = 0;
 			for (const TPair<FName, int32>& Pair : ContrabandStacks)
 			{
-				GM->WorldSimulation->MoveItem(TargetPocket, ActingNPC->GetPocketContainerID(), Pair.Key, Pair.Value);
+				if (GM->WorldSimulation->MoveItem(TargetPocket, ActingNPC->GetPocketContainerID(), Pair.Key, Pair.Value))
+				{
+					++MovedCount;
+				}
+			}
+			if (MovedCount == 0)
+			{
+				return;
 			}
 			const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(World);
 			const FString PoisonBeliefStr = Registry ? Registry->GetMetadataString(FName(TEXT("InspectPoisonBeliefKey"))) : FString();
@@ -281,7 +293,10 @@ void UCWTwoBeatExecutionService::SettleTwoBeatAction(
 					ActingNPC->NPCID, PoisonBeliefKey, TEXT("true"),
 					1.0f, ECWBeliefSource::PhysicalInspection, TargetID);
 			}
-			GM->WorldSimulation->SetWorldTruth(FName(TEXT("Truth.Player.Exonerated")), TEXT("true"));
+			if (bFoundPoison || bFoundCipher)
+			{
+				GM->WorldSimulation->SetWorldTruth(FName(TEXT("Truth.Player.Exonerated")), TEXT("true"));
+			}
 			GM->WorldSimulation->EmitEvent(
 				FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Inspection.AnomalyFound")), false),
 				ActingNPC->NPCID, TargetID, TEXT("{\"FoundContraband\":true}"));
@@ -365,7 +380,9 @@ void UCWTwoBeatExecutionService::SettleTwoBeatAction(
 			else
 			{
 				const FString TargetLabel = TargetNPC ? TargetNPC->DisplayName.ToString() : TargetID.ToString();
-				ReceiptLine = FString::Printf(TEXT("停下，%s！你贴身口袋里搜出的剧毒与违禁物证作何解释？这位旅人嫌疑已清——卫兵，将人押下！"), *TargetLabel);
+				ReceiptLine = bFoundPoison
+					? FString::Printf(TEXT("停下，%s！你贴身口袋里搜出的剧毒与违禁物证作何解释？这位旅人嫌疑已清——卫兵，将人押下！"), *TargetLabel)
+					: FString::Printf(TEXT("停下，%s！你贴身口袋里搜出的违禁物证作何解释？"), *TargetLabel);
 			}
 			if (ACWAIController* AI = ActingNPC->GetCWAIController())
 			{
@@ -421,8 +438,11 @@ void UCWTwoBeatExecutionService::SettleTwoBeatAction(
 		{
 			GM->WorldSimulation->SetWorldTruth(FName(*CellarTruthStr), TEXT("true"));
 		}
+		const FName DispatchReceiptKey = (!CellarZoneStr.IsEmpty() && TargetID == FName(*CellarZoneStr))
+			? FName(TEXT("Beat2_Dispatch_InCellar"))
+			: FName(*FString::Printf(TEXT("Beat2_Dispatch_%s"), *TargetID.ToString()));
 		const FString ReceiptLine = GM->TextAssembler->AssembleBeat2Receipt(
-			ActingNPC->NPCID, FName(TEXT("Beat2_Dispatch_InCellar")), TargetID, ActingNPC->DialogueState);
+			ActingNPC->NPCID, DispatchReceiptKey, TargetID, ActingNPC->DialogueState);
 		if (ACWAIController* AI = ActingNPC->GetCWAIController())
 		{
 			AI->EmitBark(FText::FromString(ReceiptLine));

@@ -65,6 +65,7 @@ void UCWUIManagerSubsystem::DumpProbe(ACWHUD* HUD, const FString& OptionalPath) 
 	UE_LOG(LogCW, Log, TEXT("[CWUMG] %s"), *Output.Left(1200));
 }
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld GCmdProbeUMG(
 	TEXT("cw.UI.ProbeUMG"),
 	TEXT("把当前 UMG HUD 树与状态写入 Saved/umg_hud_probe.json。"),
@@ -89,7 +90,9 @@ static FAutoConsoleCommandWithWorld GCmdProbeUMG(
 			Manager->DumpProbe(HUD);
 		}
 	}));
+#endif
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld GCmdProbeQuestLog(
 	TEXT("cw.UI.ProbeQuestLog"),
 	TEXT("打开任务日志，把 UMG 面板状态写入 Saved/umg_quest_log_probe.json，然后恢复关闭状态。"),
@@ -121,6 +124,7 @@ static FAutoConsoleCommandWithWorld GCmdProbeQuestLog(
 		HUD->CloseQuestLog();
 		Manager->RefreshHUD(HUD, HUD->IsAnyModalOpen());
 	}));
+#endif
 
 void UCWUIManagerSubsystem::RunStage2UIProbe(UWorld* World, bool bExitOnComplete)
 {
@@ -374,6 +378,7 @@ void UCWUIManagerSubsystem::RunStage2UIProbe(UWorld* World, bool bExitOnComplete
 	});
 }
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld GCmdAuditWBPCutover(
 	TEXT("cw.UI.AuditWBPCutover"),
 	TEXT("单次导出全部模态面板的 WBP 接管状态到 Saved/umg_wbp_cutover_audit.json（供 UE 5.9 MCP 自动化校对）。"),
@@ -399,3 +404,4 @@ static FAutoConsoleCommandWithWorld GCmdAuditWBPCutover(
 			Manager->DumpProbe(HUD, OutPath);
 		}
 	}));
+#endif

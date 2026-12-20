@@ -327,14 +327,22 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 	}
 	else if (ItemID == FName(TEXT("Clue_Secret_Ledger")) || ItemID == FName(TEXT("Item_DebtContract")))
 	{
+		const FCWContentItemSpec* DocSpec = Registry ? Registry->FindItemSpec(ItemID) : nullptr;
+		const FString RawDisplayName = (DocSpec && !DocSpec->DisplayName.IsEmpty())
+			? DocSpec->DisplayName
+			: TEXT("隐秘欠据账本");
+		const FString DocTitleStr = FString::Printf(TEXT("【%s】"), *RawDisplayName);
+		const FString DocDescStr = (DocSpec && !DocSpec->Description.IsEmpty())
+			? DocSpec->Description
+			: TEXT("字迹潦草且摁有指印的押契单据，详载债务违约与抵押细节，可在交涉中充当把柄。");
 		OutResult.bOpenDocument = true;
-		OutResult.DocumentTitle = FText::FromString(TEXT("【隐秘欠据账本】"));
-		OutResult.DocumentContent = FText::FromString(TEXT("字迹潦草且摁有指印的押契单据，详载债务违约与抵押细节，可在交涉中充当把柄。"));
+		OutResult.DocumentTitle = FText::FromString(DocTitleStr);
+		OutResult.DocumentContent = FText::FromString(DocDescStr);
 		GM->WorldSimulation->AddGlobalFact(FCWSemanticEntry::MakeClue(
-			FName(TEXT("Clue_Secret_Ledger")), FText::FromString(TEXT("隐秘欠据账本")),
+			ItemID, FText::FromString(RawDisplayName),
 			FGameplayTag::RequestGameplayTag(TEXT("Clue.Theft"), false),
 			PlayerID, FGameplayTag::RequestGameplayTag(TEXT("Act.Debt.Overdue"), false),
-			FName(TEXT("Item_DebtContract")), FGameplayTag::RequestGameplayTag(TEXT("Mod.Confidential"), false), 25));
+			ItemID, FGameplayTag::RequestGameplayTag(TEXT("Mod.Confidential"), false), 25));
 		Stats->OnSpecialStatsChanged.Broadcast();
 
 		OutResult.NotificationMsg = TEXT("【阅读线索】你研读了秘密账本，获得了因果把柄！");

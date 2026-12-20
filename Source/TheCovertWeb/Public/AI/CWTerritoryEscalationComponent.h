@@ -123,4 +123,7 @@ private:
 	ACWNPCCharacter* GetOwnerNPC() const;
 	void TransitionStage(ECWTerritoryEscalationStage NewStage, ACWCharacter* PlayerChar);
 	void DisengageEscort();
+
+	/** 上次触发擅闯悬赏的世界时间（防止在禁区边界反复进出无限叠悬赏） */
+	double LastTrespassBountyWorldTime = -1000.0;
 };

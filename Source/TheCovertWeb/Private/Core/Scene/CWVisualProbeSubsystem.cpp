@@ -53,6 +53,9 @@
 
 void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (!GM) { return; }
 
 	UWorld* World = GM->GetWorld();
@@ -159,11 +162,15 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 			ProbePC->InputKey(FInputKeyParams(EKeys::LeftMouseButton, IE_Released, 0.0, false));
 		}
 	});
+#endif // !UE_BUILD_SHIPPING
 }
 
 
 void UCWVisualProbeSubsystem::RunSandboxVisualProbe(ACWGameModeBase* GM)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (!GM) { return; }
 
 	UWorld* World = GM->GetWorld();
@@ -433,12 +440,16 @@ void UCWVisualProbeSubsystem::RunSandboxVisualProbe(ACWGameModeBase* GM)
 			FGenericPlatformMisc::RequestExit(false);
 		}
 	});
+#endif // !UE_BUILD_SHIPPING
 }
 
 
 
 void UCWVisualProbeSubsystem::RunScenarioVisualProbe(ACWGameModeBase* GM, const FString& ProbeTag)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (!GM) { return; }
 
 	UWorld* World = GM->GetWorld();
@@ -542,11 +553,15 @@ void UCWVisualProbeSubsystem::RunScenarioVisualProbe(ACWGameModeBase* GM, const 
 			FGenericPlatformMisc::RequestExit(false);
 		}
 	});
+#endif // !UE_BUILD_SHIPPING
 }
 
 
 void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (!GM) { return; }
 
 	UWorld* World = GM->GetWorld();
@@ -769,11 +784,15 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			FGenericPlatformMisc::RequestExit(false);
 		}
 	});
+#endif // !UE_BUILD_SHIPPING
 }
 
 
 void UCWVisualProbeSubsystem::RunMinimalVisualProbe(ACWGameModeBase* GM)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (!GM) { return; }
 
 	UWorld* World = GM->GetWorld();
@@ -856,4 +875,5 @@ void UCWVisualProbeSubsystem::RunMinimalVisualProbe(ACWGameModeBase* GM)
 			FPlatformMisc::RequestExit(false);
 		}
 	});
+#endif // !UE_BUILD_SHIPPING
 }

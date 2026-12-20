@@ -72,6 +72,7 @@ void UCWQuestArbiterService::Initialize(FSubsystemCollectionBase& Collection)
 
 void UCWQuestArbiterService::Deinitialize()
 {
+	CancelAllInFlightForLoad();
 	if (BoundSimulation.IsValid())
 	{
 		BoundSimulation->OnWorldEventEmitted.RemoveDynamic(this, &UCWQuestArbiterService::HandleWorldEventEmitted);
@@ -82,7 +83,6 @@ void UCWQuestArbiterService::Deinitialize()
 		BoundQuestWeb->OnQuestWebUpdated.RemoveAll(this);
 		BoundQuestWeb.Reset();
 	}
-	InFlightRequests.Empty();
 	TelemetryHistory.Reset();
 	Super::Deinitialize();
 }
@@ -354,6 +354,8 @@ void UCWQuestArbiterService::LaunchAsyncArbiterRequest(
 	const FString UserPrompt = BuildQuestArbiterUserPrompt(Escalation, WS, QuestWeb, CorrectionHint);
 
 	TWeakObjectPtr<UCWQuestArbiterService> WeakThis(this);
+	TSharedRef<bool> bCallbackCompleted = MakeShared<bool>(false);
+	TSharedRef<bool> bDispatchReturned = MakeShared<bool>(false);
 	const FGuid ReqId = Transport->SendChatCompletionAsync(
 		SysPrompt,
 		UserPrompt,
@@ -361,29 +363,39 @@ void UCWQuestArbiterService::LaunchAsyncArbiterRequest(
 		CWQuestArbiterDetail::ArbiterMaxTokens,
 		0.2f,
 		FString::Printf(TEXT("ARB-%s"), *Escalation.QuestID.ToString()),
-		[WeakThis, Escalation, CapturedSeqID](const FGuid& CompletedId, bool bHttpOk, int32 /*HttpCode*/, int32 ElapsedMs, const FString& Content)
+		[WeakThis, bCallbackCompleted, bDispatchReturned, Escalation, CapturedSeqID, CapturedEpoch, RetryCount](const FGuid& CompletedId, bool bHttpOk, int32 /*HttpCode*/, int32 ElapsedMs, const FString& Content)
 		{
+			*bCallbackCompleted = true;
 			if (!WeakThis.IsValid())
 			{
 				return;
 			}
 			FInFlightArbiterRequest ReqMeta;
-			if (!WeakThis->InFlightRequests.RemoveAndCopyValue(CompletedId, ReqMeta))
+			if (WeakThis->InFlightRequests.RemoveAndCopyValue(CompletedId, ReqMeta))
 			{
-				return;
+				WeakThis->ProcessResponseInternal(
+					ReqMeta.Escalation, ReqMeta.CapturedSeqID, ReqMeta.CapturedQuestEpoch,
+					bHttpOk, ElapsedMs, Content, ReqMeta.RetryCount, true);
 			}
-			WeakThis->ProcessResponseInternal(
-				ReqMeta.Escalation, ReqMeta.CapturedSeqID, ReqMeta.CapturedQuestEpoch,
-				bHttpOk, ElapsedMs, Content, ReqMeta.RetryCount, true);
+			else if (!*bDispatchReturned)
+			{
+				WeakThis->ProcessResponseInternal(
+					Escalation, CapturedSeqID, CapturedEpoch,
+					bHttpOk, ElapsedMs, Content, RetryCount, true);
+			}
 		});
+	*bDispatchReturned = true;
 
-	FInFlightArbiterRequest Meta;
-	Meta.RequestId = ReqId;
-	Meta.Escalation = Escalation;
-	Meta.CapturedSeqID = CapturedSeqID;
-	Meta.CapturedQuestEpoch = CapturedEpoch;
-	Meta.RetryCount = RetryCount;
-	InFlightRequests.Add(ReqId, MoveTemp(Meta));
+	if (!*bCallbackCompleted)
+	{
+		FInFlightArbiterRequest Meta;
+		Meta.RequestId = ReqId;
+		Meta.Escalation = Escalation;
+		Meta.CapturedSeqID = CapturedSeqID;
+		Meta.CapturedQuestEpoch = CapturedEpoch;
+		Meta.RetryCount = RetryCount;
+		InFlightRequests.Add(ReqId, MoveTemp(Meta));
+	}
 }
 
 FCWQuestArbiterVerdict UCWQuestArbiterService::EvaluateProposalForTest(
@@ -462,16 +474,9 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 		WS, QuestWeb, CapturedSeqID, RawJson, nullptr, CapturedQuestEpoch);
 	if (!Verdict.bApproved)
 	{
-		// Schema 解析错误计入网络/Schema 熔断器；D1-D4 语义门禁拒绝仅记入单任务纠错计数，不误伤全局熔断器
-		if (Verdict.RejectReason == ECWCognitiveRejectReason::SchemaInvalid)
-		{
-			RecordNetworkFailure(NowTime);
-		}
-		else
-		{
-			int32& Count = PerQuestCorrectionRejects.FindOrAdd(Escalation.QuestID);
-			++Count;
-		}
+		// Schema 格式错误与 D1-D4 语义门禁拒绝均仅计入单任务纠错计数，不污染全局网络熔断器。
+		int32& Count = PerQuestCorrectionRejects.FindOrAdd(Escalation.QuestID);
+		++Count;
 
 		EmitTelemetryRecord(Escalation.QuestID, CurrentEpoch, ElapsedMs, Verdict.RejectReason, RetryCount, false, Verdict.ParsedBatch, Verdict.RejectDetail);
 
@@ -482,7 +487,7 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 				!IsCircuitOpen(NowTime) &&
 				GetCombinedSessionLLMCalls() < UCWNPCStrategyService::GetSessionSoftBudgetCap(World) &&
 				InFlightRequests.Num() < CWQuestArbiterDetail::MaxInFlightConcurrent &&
-				GM && GM->SemanticProvider && GM->SemanticProvider->GetOrCreateTransportClient()->HasConfiguredApiKey();
+				GM && GM->SemanticProvider && GM->SemanticProvider->GetOrCreateTransportClient() && GM->SemanticProvider->GetOrCreateTransportClient()->HasConfiguredApiKey();
 
 			if (bCanRetryLive &&
 				Verdict.RejectReason != ECWCognitiveRejectReason::StaleEpochDropped &&
@@ -821,6 +826,21 @@ void UCWQuestArbiterService::EmitTelemetryRecord(
 
 void UCWQuestArbiterService::CancelAllInFlightForLoad()
 {
+	TArray<FGuid> ReqIds;
+	InFlightRequests.GetKeys(ReqIds);
+	if (UWorld* World = GetWorld())
+	{
+		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+		{
+			if (GM->SemanticProvider && ReqIds.Num() > 0)
+			{
+				for (const FGuid& ReqId : ReqIds)
+				{
+					GM->SemanticProvider->CancelRequest(ReqId);
+				}
+			}
+		}
+	}
 	InFlightRequests.Empty();
 	LastQuestDispatchTime.Empty();
 	bProcessingEscalations = false;

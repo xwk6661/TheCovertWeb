@@ -254,10 +254,7 @@ private:
 	void BuildMap();
 	void BuildDialogue();
 	void BuildLooting();
-	void BuildPickpocketing();
 	void BuildPauseMenu();
-	void BuildSaveBrowser();
-	void BuildLoadBrowser();
 	void BuildInventory();
 	void BuildDocument();
 	void BuildCharacterSheet();
@@ -300,291 +297,103 @@ private:
 	void RefreshControlsHelp(const FCWHUDStatusViewModel& ViewModel);
 
 	// ---- 对话 UMG 交互（按钮事件直接转交 ACWHUD 单写者状态）----
-	UFUNCTION()
-	void HandleDialogueCloseClicked();
 
-	UFUNCTION()
-	void HandleDialogueHistoryToggleClicked();
 
-	UFUNCTION()
-	void HandleDialogueHistoryUpClicked();
 
-	UFUNCTION()
-	void HandleDialogueHistoryDownClicked();
 
-	UFUNCTION()
-	void HandleDialogueSpeechClicked();
 
-	UFUNCTION()
-	void HandleDialogueScrollUpClicked();
 
-	UFUNCTION()
-	void HandleDialogueScrollDownClicked();
 
-	UFUNCTION()
-	void HandleDialogueOption0Clicked();
 
-	UFUNCTION()
-	void HandleDialogueOption1Clicked();
 
-	UFUNCTION()
-	void HandleDialogueOption2Clicked();
 
-	UFUNCTION()
-	void HandleDialogueOption3Clicked();
 
 	// ---- 搜刮 UMG 交互 ----
-	UFUNCTION()
-	void HandleLootCloseClicked();
 
-	UFUNCTION()
-	void HandleLootTakeAllClicked();
 
-	UFUNCTION()
-	void HandleLootRow0Clicked();
 
-	UFUNCTION()
-	void HandleLootRow1Clicked();
 
-	UFUNCTION()
-	void HandleLootRow2Clicked();
 
-	UFUNCTION()
-	void HandleLootRow3Clicked();
 
-	UFUNCTION()
-	void HandleLootRow4Clicked();
 
-	UFUNCTION()
-	void HandleLootRow5Clicked();
 
-	UFUNCTION()
-	void HandleLootRow6Clicked();
 
-	UFUNCTION()
-	void HandleLootRow7Clicked();
 
 	// ---- 扒窃 UMG 交互 ----
-	UFUNCTION()
-	void HandlePickpocketCloseClicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealTabClicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantTabClicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow0Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow1Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow2Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow3Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow4Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketStealRow5Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow0Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow1Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow2Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow3Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow4Clicked();
 
-	UFUNCTION()
-	void HandlePickpocketPlantRow5Clicked();
 
 	// ---- 暂停 / 存档 / 读档 UMG 交互 ----
-	UFUNCTION()
-	void HandlePauseResumeClicked();
 
-	UFUNCTION()
-	void HandlePauseCharacterClicked();
 
-	UFUNCTION()
-	void HandlePauseInventoryClicked();
 
-	UFUNCTION()
-	void HandlePauseSaveClicked();
 
-	UFUNCTION()
-	void HandlePauseLoadClicked();
 
-	UFUNCTION()
-	void HandlePauseQuickSaveClicked();
 
-	UFUNCTION()
-	void HandlePauseQuickLoadClicked();
 
-	UFUNCTION()
-	void HandlePauseQuitClicked();
 
-	UFUNCTION()
-	void HandleSaveBackClicked();
 
-	UFUNCTION()
-	void HandleSaveNewClicked();
 
-	UFUNCTION()
-	void HandleSaveRow0Clicked();
 
-	UFUNCTION()
-	void HandleSaveRow1Clicked();
 
-	UFUNCTION()
-	void HandleSaveRow2Clicked();
 
-	UFUNCTION()
-	void HandleSaveRow3Clicked();
 
-	UFUNCTION()
-	void HandleSaveRow4Clicked();
 
-	UFUNCTION()
-	void HandleLoadBackClicked();
 
-	UFUNCTION()
-	void HandleLoadRow0Clicked();
 
-	UFUNCTION()
-	void HandleLoadRow1Clicked();
 
-	UFUNCTION()
-	void HandleLoadRow2Clicked();
 
-	UFUNCTION()
-	void HandleLoadRow3Clicked();
 
-	UFUNCTION()
-	void HandleLoadRow4Clicked();
 
-	UFUNCTION()
-	void HandleLoadRow5Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete0Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete1Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete2Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete3Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete4Clicked();
 
-	UFUNCTION()
-	void HandleLoadDelete5Clicked();
 
 	// ---- 背包 / 文书 UMG 交互 ----
-	UFUNCTION()
-	void HandleInventoryCloseClicked();
 
-	UFUNCTION()
-	void HandleInventoryCharacterTabClicked();
 
-	UFUNCTION()
-	void HandleInventoryFilter0Clicked();
 
-	UFUNCTION()
-	void HandleInventoryFilter1Clicked();
 
-	UFUNCTION()
-	void HandleInventoryFilter2Clicked();
 
-	UFUNCTION()
-	void HandleInventoryFilter3Clicked();
 
-	UFUNCTION()
-	void HandleInventoryFilter4Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot0Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot1Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot2Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot3Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot4Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot5Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot6Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot7Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot8Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot9Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot10Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot11Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot12Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot13Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot14Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot15Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot16Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot17Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot18Clicked();
 
-	UFUNCTION()
-	void HandleInventorySlot19Clicked();
 
-	UFUNCTION()
-	void HandleInventoryUseClicked();
 
-	UFUNCTION()
-	void HandleInventoryDropClicked();
 
-	UFUNCTION()
-	void HandleDocumentCloseClicked();
 
 	UFUNCTION()
 	void HandleDocumentReaderAction(ECWDocumentAction Action);
@@ -605,53 +414,21 @@ private:
 	void HandleQuestLogAction(ECWQuestLogAction Action, FName TargetName);
 
 	// ---- 角色档案 UMG 交互 ----
-	UFUNCTION()
-	void HandleCharacterSheetCloseClicked();
 
-	UFUNCTION()
-	void HandleCharacterSheetInventoryTabClicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus0Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus1Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus2Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus3Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus4Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus5Clicked();
 
-	UFUNCTION()
-	void HandleCharacterStatPlus6Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus0Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus1Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus2Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus3Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus4Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus5Clicked();
 
-	UFUNCTION()
-	void HandleCharacterSkillPlus6Clicked();
 
 	// ---- 小工具 ----
 	UTextBlock* MakeText(const TCHAR* Name, int32 FontSize, const FLinearColor& Color, bool bShadow = true);
@@ -748,11 +525,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCWDialogueController> CustomDialogueController = nullptr;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UCWInventoryController> RootInventoryController = nullptr;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UCWDialogueController> RootDialogueController = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCWHUDCharacterSheetController> CharacterSheetController = nullptr;

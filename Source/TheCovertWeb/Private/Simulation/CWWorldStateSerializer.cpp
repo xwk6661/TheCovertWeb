@@ -289,6 +289,22 @@ bool UCWWorldStateSerializer::ExportDeltaSave(const UCWWorldState* State, FStrin
 	RootObject->SetStringField(TEXT("NextEventSeqID"), FString::Printf(TEXT("%lld"), State->NextEventSeqID));
 	RootObject->SetStringField(TEXT("EarliestRetainedSeqID"), FString::Printf(TEXT("%lld"), State->EarliestRetainedSeqID));
 
+	// 0. EventLog（保持序列水位线与历史事件窗口严格一致）
+	TArray<TSharedPtr<FJsonValue>> EventLogArr;
+	EventLogArr.Reserve(State->EventLog.Num());
+	for (const FCWWorldEvent& Ev : State->EventLog)
+	{
+		TSharedRef<FJsonObject> EvObj = MakeShared<FJsonObject>();
+		EvObj->SetStringField(TEXT("EventSeqID"), FString::Printf(TEXT("%lld"), Ev.EventSeqID));
+		EvObj->SetNumberField(TEXT("Timestamp"), Ev.Timestamp);
+		EvObj->SetStringField(TEXT("EventTag"), Ev.EventTag.GetTagName().ToString());
+		EvObj->SetStringField(TEXT("InstigatorID"), Ev.InstigatorID.ToString());
+		EvObj->SetStringField(TEXT("TargetID"), Ev.TargetID.ToString());
+		EvObj->SetStringField(TEXT("PayloadJSON"), Ev.PayloadJSON);
+		EventLogArr.Add(MakeShared<FJsonValueObject>(EvObj));
+	}
+	RootObject->SetArrayField(TEXT("EventLog"), EventLogArr);
+
 	// 1. Containers
 	TSharedRef<FJsonObject> ContainersObj = MakeShared<FJsonObject>();
 	for (const auto& Pair : State->Containers)
@@ -388,7 +404,7 @@ bool UCWWorldStateSerializer::ExportDeltaSave(const UCWWorldState* State, FStrin
 			EObj->SetNumberField(TEXT("Confidence"), EntryPair.Value.Confidence);
 			EObj->SetNumberField(TEXT("Source"), static_cast<int32>(EntryPair.Value.Source));
 			EObj->SetStringField(TEXT("SourceActorID"), EntryPair.Value.SourceActorID.ToString());
-			EObj->SetNumberField(TEXT("LastUpdatedSeqID"), static_cast<double>(EntryPair.Value.LastUpdatedSeqID));
+			EObj->SetStringField(TEXT("LastUpdatedSeqID"), FString::Printf(TEXT("%lld"), EntryPair.Value.LastUpdatedSeqID));
 			EntriesArr.Add(MakeShared<FJsonValueObject>(EObj));
 		}
 		IsolatedObj->SetArrayField(SlicePair.Key.ToString(), EntriesArr);
@@ -763,8 +779,16 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 				int32 SrcInt = 0;
 				if (EObj->TryGetNumberField(TEXT("Source"), SrcInt)) { Entry.Source = static_cast<ECWBeliefSource>(SrcInt); }
 				if (EObj->TryGetStringField(TEXT("SourceActorID"), SrcActorStr)) { Entry.SourceActorID = FName(*SrcActorStr); }
+				FString LastSeqStr;
 				double SeqNum = 0.0;
-				if (EObj->TryGetNumberField(TEXT("LastUpdatedSeqID"), SeqNum)) { Entry.LastUpdatedSeqID = static_cast<int64>(SeqNum); }
+				if (EObj->TryGetStringField(TEXT("LastUpdatedSeqID"), LastSeqStr) && !LastSeqStr.IsEmpty())
+				{
+					Entry.LastUpdatedSeqID = FCString::Atoi64(*LastSeqStr);
+				}
+				else if (EObj->TryGetNumberField(TEXT("LastUpdatedSeqID"), SeqNum))
+				{
+					Entry.LastUpdatedSeqID = static_cast<int64>(SeqNum);
+				}
 				if (!Entry.Key.IsNone()) { Slice.Entries.Add(Entry.Key, Entry); }
 			}
 			TempIsolatedBeliefs.Add(FName(*SlicePair.Key), MoveTemp(Slice));
@@ -988,6 +1012,29 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 	State->SaveGameSeed = TempSeed;
 	if (bHasNextSeq) { State->NextEventSeqID = TempNextSeqID; }
 	if (bHasEarliestSeq) { State->EarliestRetainedSeqID = TempEarliestSeq; }
+	State->EventLog.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* LoadedEventLogArr = nullptr;
+	if (RootObject->TryGetArrayField(TEXT("EventLog"), LoadedEventLogArr) && LoadedEventLogArr)
+	{
+		State->EventLog.Reserve(LoadedEventLogArr->Num());
+		for (const TSharedPtr<FJsonValue>& Val : *LoadedEventLogArr)
+		{
+			TSharedPtr<FJsonObject> EvObj = Val.IsValid() ? Val->AsObject() : nullptr;
+			if (!EvObj.IsValid()) { continue; }
+			FCWWorldEvent Ev;
+			FString EventSeqStr, TagStr, InstStr, TargStr;
+			if (EvObj->TryGetStringField(TEXT("EventSeqID"), EventSeqStr)) { Ev.EventSeqID = FCString::Atoi64(*EventSeqStr); }
+			EvObj->TryGetNumberField(TEXT("Timestamp"), Ev.Timestamp);
+			if (EvObj->TryGetStringField(TEXT("EventTag"), TagStr) && !TagStr.IsEmpty())
+			{
+				Ev.EventTag = FGameplayTag::RequestGameplayTag(FName(*TagStr), false);
+			}
+			if (EvObj->TryGetStringField(TEXT("InstigatorID"), InstStr)) { Ev.InstigatorID = FName(*InstStr); }
+			if (EvObj->TryGetStringField(TEXT("TargetID"), TargStr)) { Ev.TargetID = FName(*TargStr); }
+			EvObj->TryGetStringField(TEXT("PayloadJSON"), Ev.PayloadJSON);
+			State->EventLog.Add(MoveTemp(Ev));
+		}
+	}
 	if (bHasContainers) { State->Containers = MoveTemp(TempContainers); }
 	if (bHasBounty) { State->BountyLedger = MoveTemp(TempBounty); }
 	if (bHasDeltas) { State->ActorDeltas = MoveTemp(TempDeltas); }

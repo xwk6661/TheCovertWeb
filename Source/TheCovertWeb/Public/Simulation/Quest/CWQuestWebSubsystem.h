@@ -164,6 +164,10 @@ private:
 	TArray<FCWQuestArbiterEscalation> PendingEscalations;
 
 	bool bIsEvaluatingImpact = false;
+	bool bIsDrainingDeferredEvents = false;
+
+	/** 重入期间暂存的世界事件，在当前求值结束后按有界轮次继续消费 */
+	TArray<FCWWorldEvent> DeferredReentrancyEvents;
 
 	void IndexQuestFrame(const FCWContentQuestFrameSpec& Frame);
 	void IndexQuestRuntime(const FCWQuestRuntimeState& State);

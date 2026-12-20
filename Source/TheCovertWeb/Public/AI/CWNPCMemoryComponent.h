@@ -74,7 +74,7 @@ public:
 
 	/** @brief 按封闭谓词检索是否存在匹配的记忆 */
 	UFUNCTION(BlueprintPure, Category = "CW|Memory")
-	bool HasMatchingPredicateMemory(ECWPredicateOp Op, FName SubjectID = NAME_None, FName TagOrKey = NAME_None) const;
+	bool HasMatchingPredicateMemory(ECWPredicateOp Op, FName SubjectID = NAME_None, FName TagOrKey = NAME_None, const FString& ExpectedValue = FString(), int32 Threshold = 0) const;
 
 	/** @brief 获取当前针对主体（或全局）的最高威慑严重度（替代旧 2 槽 AnchorLedger 判定） */
 	UFUNCTION(BlueprintPure, Category = "CW|Memory")

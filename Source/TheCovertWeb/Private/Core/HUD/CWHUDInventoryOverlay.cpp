@@ -268,7 +268,9 @@ void UCWHUDInventoryOverlay::CloseDocumentReader(ACWHUD* HUD)
 			PlayerChar->NotifyUIClosed();
 		}
 
-		if (HUD->bIsInventoryActive)
+		if (HUD->bIsInventoryActive || HUD->bIsDialogueActive || HUD->bIsCharacterSheetActive ||
+			HUD->bIsQuestLogActive || HUD->bIsMapActive || HUD->bIsLootingActive ||
+			HUD->bIsPickpocketActive || HUD->bIsPauseMenuActive)
 		{
 			PC->bShowMouseCursor = true;
 			PC->bEnableClickEvents = true;

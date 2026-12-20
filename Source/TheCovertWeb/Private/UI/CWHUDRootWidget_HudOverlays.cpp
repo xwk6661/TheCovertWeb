@@ -551,12 +551,6 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 		RefreshDialogue(
 			CustomDialogueController->GetViewModel(), ViewW, ViewH, S);
 	}
-	else if (!CustomDialogueWidget && RootDialogueController && (bShowDialoguePanel || bLastDialogueVisible))
-	{
-		RootDialogueController->Refresh(HUD, bShowDialoguePanel, S);
-		RefreshDialogue(
-			RootDialogueController->GetViewModel(), ViewW, ViewH, S);
-	}
 	if (LootingController && (bShowLootPanel || bLastLootVisible || bShowPickpocketPanel || bLastPickpocketVisible))
 	{
 		LootingController->Refresh(HUD, bShowLootPanel, bShowPickpocketPanel);
@@ -580,12 +574,6 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 				bShowInventoryPanel ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 			bLastInventoryVisible = bShowInventoryPanel;
 		}
-	}
-	else if (RootInventoryController && (bShowInventoryPanel || bLastInventoryVisible))
-	{
-		RootInventoryController->Refresh(HUD);
-		RefreshInventory(RootInventoryController->GetViewModel(),
-			bShowInventoryPanel, ViewW, ViewH, S);
 	}
 	if (DocumentController && (bShowDocumentPanel || bLastDocumentVisible))
 	{

@@ -35,22 +35,10 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 	ACWNPCCharacter* NPC = AI->GetControlledNPC();
 	if (!NPC || NPC->IsDead()) return;
 
-	// 1. 目标有效性核验与自动索敌恢复兜底
-	if (!AI->ThreatActor.IsValid())
+	// 1. 目标有效性核验（不强行将已失效的 NPC-vs-NPC 战斗切回攻击玩家）
+	if (!AI->ThreatActor.IsValid() && NPC->CombatTarget.IsValid())
 	{
-		if (NPC->CombatTarget.IsValid())
-		{
-			AI->ThreatActor = NPC->CombatTarget;
-		}
-		else
-		{
-			APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(AI->GetWorld(), 0);
-			if (PlayerPawn)
-			{
-				AI->ThreatActor = PlayerPawn;
-				NPC->CombatTarget = PlayerPawn;
-			}
-		}
+		AI->ThreatActor = NPC->CombatTarget;
 	}
 
 	if (!AI->ThreatActor.IsValid())

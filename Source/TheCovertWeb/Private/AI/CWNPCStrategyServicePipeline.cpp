@@ -202,27 +202,40 @@ bool UCWNPCStrategyService::LaunchAsyncStrategyRequest(
 	TWeakObjectPtr<UCWNPCStrategyService> WeakThis(this);
 	TWeakObjectPtr<ACWNPCCharacter> WeakNPC(NPC);
 	TWeakObjectPtr<UCWNPCCognitiveComponent> WeakCog(Cog);
+	TSharedRef<bool> bCallbackCompleted = MakeShared<bool>(false);
+	TSharedRef<bool> bDispatchReturned = MakeShared<bool>(false);
 
 	const FGuid ReqId = GM->SemanticProvider->RequestCognitivePlanAsync(
 		EffectiveSnapshot,
 		TimeoutSec,
-		[WeakThis, WeakNPC, WeakCog, CapturedEpoch, CapturedSeqID, Snapshot, EventDesc](
+		[WeakThis, WeakNPC, WeakCog, bCallbackCompleted, bDispatchReturned, RetryCount, CapturedEpoch, CapturedSeqID, Snapshot, EventDesc](
 			const FGuid& CompletedReqId, bool bHttpOk, int32 ElapsedMs, const FString& RawJson)
 		{
+			*bCallbackCompleted = true;
 			if (!WeakThis.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid())
 			{
+				if (WeakCog.IsValid() && WeakCog->InFlightRequestId == CompletedReqId)
+				{
+					WeakCog->bHasInFlightRequest = false;
+				}
 				return;
 			}
 			FInFlightStrategyRequestMeta Meta;
-			WeakThis->InFlightRequestMeta.RemoveAndCopyValue(CompletedReqId, Meta);
+			const bool bHadMeta = WeakThis->InFlightRequestMeta.RemoveAndCopyValue(CompletedReqId, Meta);
+			if (!bHadMeta && *bDispatchReturned)
+			{
+				// 异步请求已被取消/重置/超时清理，直接丢弃以免污染新请求标志或回放缓存。
+				return;
+			}
 
 			ACWNPCCharacter* ResolvedNPC = WeakNPC.Get();
 			UCWNPCCognitiveComponent* ResolvedCog = WeakCog.Get();
-			if (ResolvedCog->InFlightRequestId != CompletedReqId)
+			if (bHadMeta && ResolvedCog->InFlightRequestId != CompletedReqId)
 			{
 				return;
 			}
 			ResolvedCog->bHasInFlightRequest = false;
+			const int32 EffectiveRetryCount = bHadMeta ? Meta.RetryCount : RetryCount;
 
 			if (bHttpOk && !RawJson.IsEmpty())
 			{
@@ -242,19 +255,23 @@ bool UCWNPCStrategyService::LaunchAsyncStrategyRequest(
 
 			WeakThis->ProcessProposalResponse(
 				ResolvedNPC, CompletedReqId, CapturedEpoch, CapturedSeqID,
-				Snapshot, bHttpOk, ElapsedMs, RawJson, Meta.RetryCount, true);
+				Snapshot, bHttpOk, ElapsedMs, RawJson, EffectiveRetryCount, true);
 		});
 
-	FInFlightStrategyRequestMeta Meta;
-	Meta.NPCID = NPC->NPCID;
-	Meta.CapturedEpoch = CapturedEpoch;
-	Meta.CapturedSeqID = CapturedSeqID;
-	Meta.Snapshot = Snapshot;
-	Meta.TriggerEventDesc = EventDesc;
-	Meta.RetryCount = RetryCount;
-	InFlightRequestMeta.Add(ReqId, MoveTemp(Meta));
+	*bDispatchReturned = true;
 
-	Cog->InFlightRequestId = ReqId;
+	if (!*bCallbackCompleted)
+	{
+		FInFlightStrategyRequestMeta Meta;
+		Meta.NPCID = NPC->NPCID;
+		Meta.CapturedEpoch = CapturedEpoch;
+		Meta.CapturedSeqID = CapturedSeqID;
+		Meta.Snapshot = Snapshot;
+		Meta.TriggerEventDesc = EventDesc;
+		Meta.RetryCount = RetryCount;
+		InFlightRequestMeta.Add(ReqId, MoveTemp(Meta));
+		Cog->InFlightRequestId = ReqId;
+	}
 	return true;
 }
 FCWCognitiveVerdict UCWNPCStrategyService::SimulateAsyncProposalResponseForTest(
@@ -395,7 +412,7 @@ FCWCognitiveVerdict UCWNPCStrategyService::ProcessProposalResponse(
 	FString ParseErr;
 	if (!UCWActionValidator::ParseCognitiveProposalJson(RawJson, ParsedProposal, ParseErr))
 	{
-		RecordLLMFailure(NowTime);
+		// Schema 格式错误不污染全局网络熔断器，仅走单 NPC 纠错与确定性回退。
 		Verdict.bApproved = false;
 		Verdict.RejectReason = ECWCognitiveRejectReason::SchemaInvalid;
 		Verdict.RejectDetail = ParseErr;
@@ -547,6 +564,11 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 	}
 	bSuppressEventReentrancy = false;
 
+	if (!bCanSwitchPlan)
+	{
+		return;
+	}
+
 	// 2. Pipeline B 社会策略状态同步 (RumorPolicy / DealTerms / HTN MotiveBoosts)
 	Cog->ActiveRumorStrategy = P.RumorStrategy;
 	Cog->ActiveDealTerms = P.DealProposalTerms;
@@ -568,11 +590,6 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		: P.GreetingBrief;
 
 	Cog->CacheCognitiveLines(EffectiveBark, EffectiveBrief, Cog->GetCognitiveEpochUnsigned());
-
-	if (!bCanSwitchPlan)
-	{
-		return;
-	}
 
 	Cog->ActiveGoal = P.Goal;
 	Cog->ActiveGoalTargetID = P.TargetID;

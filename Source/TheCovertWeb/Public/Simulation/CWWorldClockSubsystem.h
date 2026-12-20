@@ -59,6 +59,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|WorldClock")
 	void SetTimeScaleHoursPerSecond(float InHoursPerSecond) { TimeScaleHoursPerSecond = FMath::Max(0.0f, InHoursPerSecond); }
 
+	/** @brief 获取时间流速（每秒推进的游戏小时数） */
+	UFUNCTION(BlueprintPure, Category = "CW|WorldClock")
+	float GetTimeScaleHoursPerSecond() const { return TimeScaleHoursPerSecond; }
+
 	/** @brief 暂停或恢复时钟自然流逝 */
 	UFUNCTION(BlueprintCallable, Category = "CW|WorldClock")
 	void SetClockPaused(bool bPaused) { bClockPaused = bPaused; }
@@ -94,6 +98,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "CW|CrisisClock")
 	bool IsCrisisExpired() const { return bCrisisExpired; }
+
+	/** @brief 读档恢复危机倒计时状态 */
+	void RestoreCrisisState(bool bInActive, float InRemainingSeconds, bool bInExpired)
+	{
+		bCrisisActive = bInActive;
+		CrisisRemainingSeconds = FMath::Max(0.0f, InRemainingSeconds);
+		bCrisisExpired = bInExpired;
+	}
 
 	UPROPERTY(BlueprintAssignable, Category = "CW|CrisisClock")
 	FOnCrisisExpiredSignature OnCrisisExpired;

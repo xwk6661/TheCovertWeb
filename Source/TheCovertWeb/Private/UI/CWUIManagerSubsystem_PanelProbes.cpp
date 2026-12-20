@@ -33,6 +33,8 @@
 #include "UI/CWHUDRootWidget.h"
 #include "UnrealClient.h"
 
+#if !UE_BUILD_SHIPPING
+
 static void RunDialogueProbe(UWorld* World, bool bPreferScene, const TCHAR* ProbeFileName)
 {
 	if (!World)
@@ -562,3 +564,5 @@ static FAutoConsoleCommandWithWorld GCmdProbeCharacterSheet(
 	{
 		RunCharacterSheetProbe(World, TEXT("umg_character_sheet_probe.json"));
 	}));
+
+#endif // !UE_BUILD_SHIPPING

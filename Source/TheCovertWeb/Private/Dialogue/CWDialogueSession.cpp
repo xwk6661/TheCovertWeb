@@ -68,22 +68,46 @@ namespace CWDialogueHelper
 		return FMath::CeilToInt(static_cast<float>(BaseCost) * FMath::Max(0.01f, Multiplier));
 	}
 
-	static int32 ParseFirstInteger(const FString& Text)
+	/**
+	 * 仅解析紧跟货币单位（银币/金币/铜币/钱/coin/coins/silver/gold）的整数金额，
+	 * 防止将 "3天"/"2份货物" 等非价格数字误当成银币扣款。
+	 */
+	static int32 ParseCurrencyAmount(const FString& Text)
 	{
-		FString Digits;
-		for (int32 Index = 0; Index < Text.Len(); ++Index)
+		static const TCHAR* CurrencyTokens[] = {
+			TEXT("银币"), TEXT("金币"), TEXT("铜币"), TEXT("银钱"), TEXT("钱"),
+			TEXT("coins"), TEXT("coin"), TEXT("silver"), TEXT("gold")
+		};
+		const FString Lower = Text.ToLower();
+		int32 Index = 0;
+		while (Index < Lower.Len())
 		{
-			const TCHAR Ch = Text[Index];
-			if (FChar::IsDigit(Ch))
+			if (!FChar::IsDigit(Lower[Index]))
 			{
-				Digits.AppendChar(Ch);
+				++Index;
+				continue;
 			}
-			else if (!Digits.IsEmpty())
+			const int32 Start = Index;
+			while (Index < Lower.Len() && FChar::IsDigit(Lower[Index]))
 			{
-				break;
+				++Index;
+			}
+			const FString Digits = Lower.Mid(Start, Index - Start);
+			int32 After = Index;
+			while (After < Lower.Len() && FChar::IsWhitespace(Lower[After]))
+			{
+				++After;
+			}
+			const FString Tail = Lower.Mid(After, 12);
+			for (const TCHAR* Token : CurrencyTokens)
+			{
+				if (Tail.StartsWith(Token))
+				{
+					return FCString::Atoi(*Digits);
+				}
 			}
 		}
-		return Digits.IsEmpty() ? 0 : FCString::Atoi(*Digits);
+		return 0;
 	}
 
 	static int32 ResolveHookBaseCoinCost(
@@ -269,7 +293,7 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 					GM->TextAssembler = NewObject<UCWTextAssembler>(GM);
 				}
 				const int32 Rel = GM->WorldState ? GM->WorldState->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
-				FString Tag = TEXT("OpeningPrompt");
+				FString Tag = TEXT("Greeting_Default");
 				if (Rel <= -50 || NPC->IsCombatActive())
 				{
 					Tag = TEXT("Greeting_Hostile");
@@ -385,7 +409,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::GetAvailableChoices() const
 				: TEXT("[回应条件：%s]");
 			DealChoice.ChoiceText = FText::FromString(AcceptFormat.Replace(TEXT("%s"), *Summary));
 
-			const int32 BaseCost = CWDialogueHelper::ParseFirstInteger(DealTerms);
+			const int32 BaseCost = CWDialogueHelper::ParseCurrencyAmount(DealTerms);
 			if (BaseCost > 0)
 			{
 				DealChoice.RequiredMinCoins = CWDialogueHelper::ScaleCoinCost(BaseCost, ZonePriceMultiplier);
@@ -1072,7 +1096,7 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		FString RuleTag = TEXT("Action_ClaimReceived");
 		if (ClaimKey.ToString().EndsWith(TEXT("_CarriesContraband")))
 		{
-			RuleTag = TEXT("Claim_SuspectContraband");
+			RuleTag = Reg ? Reg->GetMetadataString(TEXT("SuspectContrabandRuleKey"), TEXT("Action_ClaimReceived")) : TEXT("Action_ClaimReceived");
 		}
 		else if (Reg)
 		{
@@ -1180,7 +1204,8 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 			const FName VentGateID = Reg ? FName(*Reg->GetMetadataString(TEXT("VentGateID"), TEXT("Gate_EscapeVent"))) : FName(TEXT("Gate_EscapeVent"));
 			GM->WorldSimulation->SetWorldTruth(VentUnlockedKey, TEXT("true"));
 			GM->WorldSimulation->EmitEvent(FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Gate.Open")), false), NPC->NPCID, VentGateID, TEXT("{\"Reason\":\"DynAction\"}"));
-			ReactionLine = GM->TextAssembler->QueryContextualRuleLine(NPC->NPCID, TEXT("Access_EscapeVent"), RelScore, NPC->DialogueState);
+			const FString VentRuleKey = Reg ? Reg->GetMetadataString(TEXT("VentAccessRuleKey"), TEXT("Access_CellarVent")) : TEXT("Access_CellarVent");
+			ReactionLine = GM->TextAssembler->QueryContextualRuleLine(NPC->NPCID, VentRuleKey, RelScore, NPC->DialogueState);
 			ReactionMood = ECWEmotion::Cooperative;
 		}
 	}
@@ -1193,7 +1218,7 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	else if (Choice.ChoiceID == FName(TEXT("Dyn_Action_ProvokeRival")) && GM && GM->WorldSimulation && NPC)
 	{
 		ChoicesTaken.Add(Choice.ChoiceID);
-		const FString ProvokeRuleKey = Reg ? Reg->GetMetadataString(TEXT("ProvokeRivalRuleKey"), TEXT("Claim_LawTargetsRival")) : TEXT("Claim_LawTargetsRival");
+		const FString ProvokeRuleKey = Reg ? Reg->GetMetadataString(TEXT("ProvokeRivalRuleKey"), TEXT("Action_ClaimReceived")) : TEXT("Action_ClaimReceived");
 		const FName ProvokeBeliefKey = Reg ? FName(*Reg->GetMetadataString(TEXT("ProvokeRivalBeliefKey"), TEXT("Belief.Rival.LawTargetsCargo"))) : FName(TEXT("Belief.Rival.LawTargetsCargo"));
 		ReactionLine = GM->TextAssembler->QueryContextualRuleLine(NPC->NPCID, ProvokeRuleKey, RelScore, NPC->DialogueState);
 		ReactionMood = ECWEmotion::Hostile;

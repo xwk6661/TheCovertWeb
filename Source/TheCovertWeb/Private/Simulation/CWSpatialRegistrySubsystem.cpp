@@ -465,9 +465,28 @@ void UCWSpatialRegistrySubsystem::PruneStaleEntriesIfNeeded() const
 {
 	for (auto It = RegisteredNPCEntries.CreateIterator(); It; ++It)
 	{
-		if (!It.Key().IsValid())
-		{
-			It.RemoveCurrent();
-		}
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = NPCByID.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = NPCGrid.CreateIterator(); It; ++It)
+	{
+		It.Value().RemoveAllSwap([](const TWeakObjectPtr<ACWNPCCharacter>& Ptr) { return !Ptr.IsValid(); });
+		if (It.Value().Num() == 0) { It.RemoveCurrent(); }
+	}
+	for (auto It = RegisteredInteractableEntries.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = InteractableByID.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = InteractableGrid.CreateIterator(); It; ++It)
+	{
+		It.Value().RemoveAllSwap([](const TWeakObjectPtr<ACWInteractableActor>& Ptr) { return !Ptr.IsValid(); });
+		if (It.Value().Num() == 0) { It.RemoveCurrent(); }
 	}
 }

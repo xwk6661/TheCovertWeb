@@ -239,6 +239,22 @@ FName UCWNPCMemoryComponent::ConsolidateSemanticStance(
 	if (!LinkedFactionID.IsNone()) { Sem.ContextTags.AddUnique(LinkedFactionID); }
 	if (!Predicate.SubjectID.IsNone()) { Sem.ContextTags.AddUnique(Predicate.SubjectID); }
 	SemanticMemories.Add(MoveTemp(Sem));
+	static constexpr int32 MaxSemanticMemoryCapacity = 128;
+	if (SemanticMemories.Num() > MaxSemanticMemoryCapacity)
+	{
+		int32 DropIndex = 0;
+		for (int32 i = 1; i < SemanticMemories.Num(); ++i)
+		{
+			const bool bLowerConf = SemanticMemories[i].Confidence < SemanticMemories[DropIndex].Confidence;
+			const bool bOlderTie = FMath::IsNearlyEqual(SemanticMemories[i].Confidence, SemanticMemories[DropIndex].Confidence) &&
+				SemanticMemories[i].CreatedSeqID < SemanticMemories[DropIndex].CreatedSeqID;
+			if (bLowerConf || bOlderTie)
+			{
+				DropIndex = i;
+			}
+		}
+		SemanticMemories.RemoveAt(DropIndex);
+	}
 
 	SyncToWorldState(Sim);
 	return FinalID;
@@ -389,7 +405,7 @@ TArray<FCWNPCMemoryRecord> UCWNPCMemoryComponent::RetrieveRelevantMemories(
 	return Out;
 }
 
-bool UCWNPCMemoryComponent::HasMatchingPredicateMemory(ECWPredicateOp Op, FName SubjectID, FName TagOrKey) const
+bool UCWNPCMemoryComponent::HasMatchingPredicateMemory(ECWPredicateOp Op, FName SubjectID, FName TagOrKey, const FString& ExpectedValue, int32 Threshold) const
 {
 	auto PoolHas = [&](const TArray<FCWNPCMemoryRecord>& Pool) -> bool
 	{
@@ -398,6 +414,8 @@ bool UCWNPCMemoryComponent::HasMatchingPredicateMemory(ECWPredicateOp Op, FName 
 			if (R.Predicate.Op != Op) { continue; }
 			if (!SubjectID.IsNone() && R.Predicate.SubjectID != SubjectID) { continue; }
 			if (!TagOrKey.IsNone() && R.Predicate.TagOrKey != TagOrKey) { continue; }
+			if (!ExpectedValue.IsEmpty() && !R.Predicate.ExpectedValue.Equals(ExpectedValue, ESearchCase::IgnoreCase)) { continue; }
+			if (Threshold != 0 && R.Predicate.Threshold < Threshold) { continue; }
 			return true;
 		}
 		return false;

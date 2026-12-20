@@ -247,7 +247,7 @@ void UCWTextAssembler::LoadRuleDBFromCSV()
 	bRuleDBLoaded = true;
 	RuleDBRows.Reset();
 
-	const FString CsvPath = FPaths::ProjectContentDir() / TEXT("Narrative/DataTables/CWDialogueRuleDB.csv");
+	const FString CsvPath = FPaths::ProjectContentDir() / TEXT("Data/Narrative/CWDialogueRuleDB.csv");
 	FString CsvContent;
 	if (FPaths::FileExists(CsvPath) && FFileHelper::LoadFileToString(CsvContent, *CsvPath))
 	{

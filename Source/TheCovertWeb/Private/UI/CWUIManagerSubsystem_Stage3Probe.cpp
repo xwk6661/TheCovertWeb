@@ -589,6 +589,7 @@ void UCWUIManagerSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 }
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld GCmdProbeStage2(
 	TEXT("cw.UI.ProbeStage2"),
 	TEXT("Run Stage 2 hybrid Dialogue & OverheadBark UI live probe and capture UI-visible screenshots."),
@@ -596,7 +597,9 @@ static FAutoConsoleCommandWithWorld GCmdProbeStage2(
 	{
 		UCWUIManagerSubsystem::RunStage2UIProbe(World, false);
 	}));
+#endif
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld GCmdProbeStage3(
 	TEXT("cw.UI.ProbeStage3"),
 	TEXT("Run Stage 3 Enhanced Input live gameplay and modal keyplate regression probe."),
@@ -604,3 +607,4 @@ static FAutoConsoleCommandWithWorld GCmdProbeStage3(
 	{
 		UCWUIManagerSubsystem::RunStage3InputProbe(World, false);
 	}));
+#endif

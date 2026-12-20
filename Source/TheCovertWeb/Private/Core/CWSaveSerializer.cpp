@@ -138,6 +138,10 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 
 			float NPCHealth = NPC->SpecialStats ? NPC->SpecialStats->CurrentHealth : 100.0f;
 			NPCObj->SetNumberField(TEXT("CurrentHealth"), NPCHealth);
+			if (NPC->SpecialStats)
+			{
+				NPCObj->SetStringField(TEXT("NPCGuid"), NPC->SpecialStats->NPCGuid.ToString());
+			}
 
 			NPCObj->SetNumberField(TEXT("ColorR"), NPC->AvatarBaseColor.R);
 			NPCObj->SetNumberField(TEXT("ColorG"), NPC->AvatarBaseColor.G);
@@ -172,18 +176,26 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
-	// 5. 采集关卡交互阻挡路障状态
+	// 5. 采集关卡交互阻挡路障状态（支持多路障并保留首路障兼容字段）
 	TSharedRef<FJsonObject> WorldPropsObj = MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> BarriersObj = MakeShared<FJsonObject>();
 	bool bGateBarrierRetracted = false;
+	bool bFoundFirstBarrier = false;
 	for (TActorIterator<AActor> ActIt(World); ActIt; ++ActIt)
 	{
 		if (ActIt->ActorHasTag(FName(TEXT("SceneBarrier"))) || ActIt->ActorHasTag(FName(TEXT("RetractableBarrier"))))
 		{
-			bGateBarrierRetracted = ActIt->IsHidden();
-			break;
+			const bool bHidden = ActIt->IsHidden();
+			if (!bFoundFirstBarrier)
+			{
+				bGateBarrierRetracted = bHidden;
+				bFoundFirstBarrier = true;
+			}
+			BarriersObj->SetBoolField(ActIt->GetName(), bHidden);
 		}
 	}
 	WorldPropsObj->SetBoolField(TEXT("SceneBarrier_Retracted"), bGateBarrierRetracted);
+	WorldPropsObj->SetObjectField(TEXT("SceneBarriers"), BarriersObj);
 
 	// 5b. 采集关卡内所有可交互实体状态（门禁/宝箱/尸体/告示板等的激活、开关、锁具与调查态）
 	TArray<TSharedPtr<FJsonValue>> InteractableArray;
@@ -231,6 +243,10 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	PlayerObj->SetNumberField(TEXT("CharacterLevel"), PlayerRec.CharacterLevel);
 	PlayerObj->SetNumberField(TEXT("CurrentXP"), PlayerRec.CurrentXP);
 	PlayerObj->SetNumberField(TEXT("UnassignedSkillPoints"), PlayerRec.UnassignedSkillPoints);
+	if (PlayerChar && PlayerChar->SpecialStats)
+	{
+		PlayerObj->SetNumberField(TEXT("UnassignedStatPoints"), PlayerChar->SpecialStats->UnassignedStatPoints);
+	}
 	PlayerObj->SetNumberField(TEXT("CurrentHealth"), PlayerRec.CurrentHealth);
 	PlayerObj->SetNumberField(TEXT("CurrentActionPoints"), PlayerRec.CurrentActionPoints);
 	PlayerObj->SetNumberField(TEXT("CurrentCarryWeight"), PlayerRec.CurrentCarryWeight);
@@ -260,6 +276,11 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	{
 		PayloadObj->SetNumberField(TEXT("WorldClockHour"), Clock->GetCurrentHour());
 		PayloadObj->SetNumberField(TEXT("WorldClockDay"), Clock->GetCurrentDay());
+		PayloadObj->SetNumberField(TEXT("WorldClockTimeScale"), Clock->GetTimeScaleHoursPerSecond());
+		PayloadObj->SetBoolField(TEXT("WorldClockPaused"), Clock->IsClockPaused());
+		PayloadObj->SetBoolField(TEXT("CrisisActive"), Clock->IsCrisisActive());
+		PayloadObj->SetBoolField(TEXT("CrisisExpired"), Clock->IsCrisisExpired());
+		PayloadObj->SetNumberField(TEXT("CrisisRemainingSeconds"), Clock->GetCrisisRemainingSeconds());
 	}
 
 	FString PayloadString;
@@ -467,26 +488,27 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 	if (bDeserializeSuccess)
 	{
 		const TSharedPtr<FJsonObject>* HeaderCheckObj;
-		if (RootObject->TryGetObjectField(TEXT("Header"), HeaderCheckObj) && HeaderCheckObj && (*HeaderCheckObj).IsValid())
+		double StoredChecksumVal = 0.0;
+		const TSharedPtr<FJsonObject>* PayloadCheckObj = nullptr;
+		if (!RootObject->TryGetObjectField(TEXT("Header"), HeaderCheckObj) || !HeaderCheckObj || !(*HeaderCheckObj).IsValid() ||
+			!(*HeaderCheckObj)->TryGetNumberField(TEXT("Checksum"), StoredChecksumVal) ||
+			!RootObject->TryGetObjectField(TEXT("Payload"), PayloadCheckObj) || !PayloadCheckObj || !(*PayloadCheckObj).IsValid())
 		{
-			double StoredChecksumVal = 0.0;
-			if ((*HeaderCheckObj)->TryGetNumberField(TEXT("Checksum"), StoredChecksumVal) && StoredChecksumVal != 0.0)
+			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 主存档缺少 Header/Checksum/Payload 字段，触发备份恢复: %s"), *SlotName);
+			bChecksumMatch = false;
+		}
+		else
+		{
+			const uint32 StoredChecksum = static_cast<uint32>(StoredChecksumVal);
+			FString LoadedPayloadString;
+			TSharedRef<TJsonWriter<>> PayloadWriter = TJsonWriterFactory<>::Create(&LoadedPayloadString);
+			FJsonSerializer::Serialize((*PayloadCheckObj).ToSharedRef(), PayloadWriter);
+			const uint32 ComputedChecksum = Manager->ComputePayloadChecksum(LoadedPayloadString);
+			if (ComputedChecksum != StoredChecksum)
 			{
-				const uint32 StoredChecksum = static_cast<uint32>(StoredChecksumVal);
-				const TSharedPtr<FJsonObject>* PayloadCheckObj;
-				if (RootObject->TryGetObjectField(TEXT("Payload"), PayloadCheckObj) && PayloadCheckObj && (*PayloadCheckObj).IsValid())
-				{
-					FString LoadedPayloadString;
-					TSharedRef<TJsonWriter<>> PayloadWriter = TJsonWriterFactory<>::Create(&LoadedPayloadString);
-					FJsonSerializer::Serialize((*PayloadCheckObj).ToSharedRef(), PayloadWriter);
-					const uint32 ComputedChecksum = Manager->ComputePayloadChecksum(LoadedPayloadString);
-					if (ComputedChecksum != StoredChecksum)
-					{
-						UE_LOG(LogCW, Warning, TEXT("[SaveManager] 存档校验和不匹配 (存储值: %u, 计算值: %u)，触发备份恢复: %s"),
-							StoredChecksum, ComputedChecksum, *SlotName);
-						bChecksumMatch = false;
-					}
-				}
+				UE_LOG(LogCW, Warning, TEXT("[SaveManager] 存档校验和不匹配 (存储值: %u, 计算值: %u)，触发备份恢复: %s"),
+					StoredChecksum, ComputedChecksum, *SlotName);
+				bChecksumMatch = false;
 			}
 		}
 	}
@@ -502,6 +524,25 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
 			{
 				UE_LOG(LogCW, Error, TEXT("[SaveManager] 备份镜像同样损坏，无法恢复！"));
+				return false;
+			}
+			// 校验备份镜像校验和（缺失 Checksum 同样视为损坏），避免用损坏备份污染主文件。
+			const TSharedPtr<FJsonObject>* BakHeaderObj = nullptr;
+			const TSharedPtr<FJsonObject>* BakPayloadObj = nullptr;
+			double BakChecksumVal = 0.0;
+			if (!RootObject->TryGetObjectField(TEXT("Header"), BakHeaderObj) || !BakHeaderObj || !(*BakHeaderObj).IsValid() ||
+				!(*BakHeaderObj)->TryGetNumberField(TEXT("Checksum"), BakChecksumVal) ||
+				!RootObject->TryGetObjectField(TEXT("Payload"), BakPayloadObj) || !BakPayloadObj || !(*BakPayloadObj).IsValid())
+			{
+				UE_LOG(LogCW, Error, TEXT("[SaveManager] 备份镜像缺少必要头或校验和字段，拒绝恢复！"));
+				return false;
+			}
+			FString BakPayloadStr;
+			TSharedRef<TJsonWriter<>> BakWriter = TJsonWriterFactory<>::Create(&BakPayloadStr);
+			FJsonSerializer::Serialize((*BakPayloadObj).ToSharedRef(), BakWriter);
+			if (Manager->ComputePayloadChecksum(BakPayloadStr) != static_cast<uint32>(BakChecksumVal))
+			{
+				UE_LOG(LogCW, Error, TEXT("[SaveManager] 备份镜像校验和同样不匹配，拒绝恢复！"));
 				return false;
 			}
 			// 自动修复主存档文件
@@ -587,11 +628,30 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		if (UCWWorldClockSubsystem* Clock = World->GetSubsystem<UCWWorldClockSubsystem>())
 		{
 			double SavedHour = 14.0;
-			int32 SavedDay = 1;
+			int32 SavedDay = Clock->GetCurrentDay();
 			if ((*PayloadObj)->TryGetNumberField(TEXT("WorldClockHour"), SavedHour))
 			{
 				(*PayloadObj)->TryGetNumberField(TEXT("WorldClockDay"), SavedDay);
 				Clock->SetTimeOfDay(static_cast<float>(SavedHour), SavedDay);
+			}
+			double SavedScale = Clock->GetTimeScaleHoursPerSecond();
+			if ((*PayloadObj)->TryGetNumberField(TEXT("WorldClockTimeScale"), SavedScale))
+			{
+				Clock->SetTimeScaleHoursPerSecond(static_cast<float>(SavedScale));
+			}
+			bool bSavedPaused = Clock->IsClockPaused();
+			if ((*PayloadObj)->TryGetBoolField(TEXT("WorldClockPaused"), bSavedPaused))
+			{
+				Clock->SetClockPaused(bSavedPaused);
+			}
+			bool bSavedCrisisActive = false;
+			bool bSavedCrisisExpired = false;
+			double SavedCrisisRemaining = Clock->GetCrisisRemainingSeconds();
+			if ((*PayloadObj)->TryGetBoolField(TEXT("CrisisActive"), bSavedCrisisActive))
+			{
+				(*PayloadObj)->TryGetBoolField(TEXT("CrisisExpired"), bSavedCrisisExpired);
+				(*PayloadObj)->TryGetNumberField(TEXT("CrisisRemainingSeconds"), SavedCrisisRemaining);
+				Clock->RestoreCrisisState(bSavedCrisisActive, static_cast<float>(SavedCrisisRemaining), bSavedCrisisExpired);
 			}
 		}
 	}
@@ -685,6 +745,7 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 					(*PlayerJson)->TryGetNumberField(TEXT("CharacterLevel"), PlayerChar->SpecialStats->CharacterLevel);
 					(*PlayerJson)->TryGetNumberField(TEXT("CurrentXP"), PlayerChar->SpecialStats->CurrentXP);
 					(*PlayerJson)->TryGetNumberField(TEXT("UnassignedSkillPoints"), PlayerChar->SpecialStats->UnassignedSkillPoints);
+					(*PlayerJson)->TryGetNumberField(TEXT("UnassignedStatPoints"), PlayerChar->SpecialStats->UnassignedStatPoints);
 
 					double PHPVal = 100.0, PAPVal = 100.0;
 					if ((*PlayerJson)->TryGetNumberField(TEXT("CurrentHealth"), PHPVal))
@@ -834,7 +895,20 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 							}
 						}
 
-						if (NPCObj->HasField(TEXT("BehaviorPackage")))
+						if (NPC->SpecialStats)
+						{
+							FString SavedGuidStr;
+							if (NPCObj->TryGetStringField(TEXT("NPCGuid"), SavedGuidStr))
+							{
+								FGuid ParsedGuid;
+								if (FGuid::Parse(SavedGuidStr, ParsedGuid))
+								{
+									NPC->SpecialStats->NPCGuid = ParsedGuid;
+								}
+							}
+						}
+
+						if (!bDead && NPCObj->HasField(TEXT("BehaviorPackage")))
 						{
 							int32 PkgVal = 0;
 							if (NPCObj->TryGetNumberField(TEXT("BehaviorPackage"), PkgVal))
@@ -894,6 +968,24 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		GroundStacks = GroundCont->Stacks;
 	}
 
+	TMap<FName, TArray<TSharedPtr<FJsonObject>>> SavedWorldItemsByID;
+	if (PayloadObj && PayloadObj->IsValid())
+	{
+		const TArray<TSharedPtr<FJsonValue>>* WorldItemsArr = nullptr;
+		if ((*PayloadObj)->TryGetArrayField(TEXT("WorldItems"), WorldItemsArr) && WorldItemsArr)
+		{
+			for (const TSharedPtr<FJsonValue>& Val : *WorldItemsArr)
+			{
+				TSharedPtr<FJsonObject> ItemObj = Val.IsValid() ? Val->AsObject() : nullptr;
+				FString IdStr;
+				if (ItemObj.IsValid() && ItemObj->TryGetStringField(TEXT("ItemUniqueID"), IdStr) && !IdStr.IsEmpty())
+				{
+					SavedWorldItemsByID.FindOrAdd(FName(*IdStr)).Add(ItemObj);
+				}
+			}
+		}
+	}
+
 	for (TActorIterator<ACWItemActor> It(World); It; ++It)
 	{
 		ACWItemActor* ItemActor = *It;
@@ -902,27 +994,66 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			bool bStillOnGround = GroundStacks.ContainsByPredicate([ItemActor](const FCWItemStack& S) {
 				return S.ItemID == ItemActor->ItemUniqueId && S.Count > 0;
 			});
+			if (TArray<TSharedPtr<FJsonObject>>* SavedBucket = SavedWorldItemsByID.Find(ItemActor->ItemUniqueId); SavedBucket && SavedBucket->Num() > 0)
+			{
+				const TSharedPtr<FJsonObject> ItemObj = (*SavedBucket)[0];
+				SavedBucket->RemoveAt(0);
+				double LocX = ItemActor->GetActorLocation().X;
+				double LocY = ItemActor->GetActorLocation().Y;
+				double LocZ = ItemActor->GetActorLocation().Z;
+				ItemObj->TryGetNumberField(TEXT("LocX"), LocX);
+				ItemObj->TryGetNumberField(TEXT("LocY"), LocY);
+				ItemObj->TryGetNumberField(TEXT("LocZ"), LocZ);
+				double Pitch = ItemActor->GetActorRotation().Pitch;
+				double Yaw = ItemActor->GetActorRotation().Yaw;
+				double Roll = ItemActor->GetActorRotation().Roll;
+				ItemObj->TryGetNumberField(TEXT("Pitch"), Pitch);
+				ItemObj->TryGetNumberField(TEXT("Yaw"), Yaw);
+				ItemObj->TryGetNumberField(TEXT("Roll"), Roll);
+				ItemActor->SetActorLocationAndRotation(
+					FVector(LocX, LocY, LocZ), FRotator(Pitch, Yaw, Roll), false, nullptr, ETeleportType::ResetPhysics);
+				int32 SavedCount = ItemActor->Count;
+				if (ItemObj->TryGetNumberField(TEXT("Count"), SavedCount)) { ItemActor->Count = SavedCount; }
+				bool bStolen = ItemActor->bIsStolen;
+				if (ItemObj->TryGetBoolField(TEXT("bIsStolen"), bStolen)) { ItemActor->bIsStolen = bStolen; }
+				FString OwnerStr;
+				if (ItemObj->TryGetStringField(TEXT("OriginalOwnerID"), OwnerStr)) { ItemActor->OriginalOwnerID = FName(*OwnerStr); }
+				bool bAsleep = ItemActor->bIsAsleep;
+				if (ItemObj->TryGetBoolField(TEXT("bIsAsleep"), bAsleep)) { ItemActor->bIsAsleep = bAsleep; }
+				bool bSavedHidden = !bStillOnGround;
+				if (ItemObj->TryGetBoolField(TEXT("bHiddenInGame"), bSavedHidden))
+				{
+					bStillOnGround = bStillOnGround && !bSavedHidden;
+				}
+			}
 			ItemActor->SetActorHiddenInGame(!bStillOnGround);
 			ItemActor->SetActorEnableCollision(bStillOnGround);
 		}
 	}
 
-	// 5. 恢复关卡交互路障状态
+	// 5. 恢复关卡交互路障状态（支持多路障映射与旧版单路障字段回退）
 	if (PayloadObj && PayloadObj->IsValid())
 	{
 		const TSharedPtr<FJsonObject>* PropsObj;
 		if ((*PayloadObj)->TryGetObjectField(TEXT("WorldProps"), PropsObj) && PropsObj->IsValid())
 		{
-			if ((*PropsObj)->HasField(TEXT("SceneBarrier_Retracted")))
+			const TSharedPtr<FJsonObject>* BarriersObj = nullptr;
+			const bool bHasBarrierMap = (*PropsObj)->TryGetObjectField(TEXT("SceneBarriers"), BarriersObj) && BarriersObj && (*BarriersObj).IsValid();
+			const bool bHasLegacyBarrier = (*PropsObj)->HasField(TEXT("SceneBarrier_Retracted"));
+			const bool bLegacyRetracted = bHasLegacyBarrier ? (*PropsObj)->GetBoolField(TEXT("SceneBarrier_Retracted")) : false;
+			if (bHasBarrierMap || bHasLegacyBarrier)
 			{
-				bool bRetracted = (*PropsObj)->GetBoolField(TEXT("SceneBarrier_Retracted"));
 				for (TActorIterator<AActor> ActIt(World); ActIt; ++ActIt)
 				{
 					if (ActIt->ActorHasTag(FName(TEXT("SceneBarrier"))) || ActIt->ActorHasTag(FName(TEXT("RetractableBarrier"))))
 					{
+						bool bRetracted = bLegacyRetracted;
+						if (bHasBarrierMap)
+						{
+							(*BarriersObj)->TryGetBoolField(ActIt->GetName(), bRetracted);
+						}
 						ActIt->SetActorHiddenInGame(bRetracted);
 						ActIt->SetActorEnableCollision(!bRetracted);
-						break;
 					}
 				}
 			}

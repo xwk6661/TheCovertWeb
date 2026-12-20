@@ -103,7 +103,7 @@ bool UCWNPCPerceptionComponent::CanSeeLocation(const FVector& TargetLocation, fl
 	if (Dist <= EffectiveHearingRadius)
 	{
 		FHitResult SoundHit;
-		FCollisionQueryParams SoundParams(TEXT("NPCSoundTrace"), true, NPC);
+		FCollisionQueryParams SoundParams(TEXT("NPCSoundTrace"), false, NPC);
 		if (ExtraIgnoreActor)
 		{
 			SoundParams.AddIgnoredActor(ExtraIgnoreActor);
@@ -129,7 +129,7 @@ bool UCWNPCPerceptionComponent::CanSeeLocation(const FVector& TargetLocation, fl
 
 	// 3. 视线阻挡射线投射 (Line-of-sight Raycast against WorldStatic geometry)
 	FHitResult VisionHit;
-	FCollisionQueryParams VisionParams(TEXT("NPCVisionTrace"), true, NPC);
+	FCollisionQueryParams VisionParams(TEXT("NPCVisionTrace"), false, NPC);
 	if (ExtraIgnoreActor)
 	{
 		VisionParams.AddIgnoredActor(ExtraIgnoreActor);
@@ -366,7 +366,7 @@ void UCWNPCPerceptionComponent::DrawPerceptionDebug(float DeltaTime)
 			if (bInFOV || bPlayerInHearing)
 			{
 				FHitResult Hit;
-				FCollisionQueryParams TraceParams(TEXT("PerceptionVisTrace"), true, NPC);
+				FCollisionQueryParams TraceParams(TEXT("PerceptionVisTrace"), false, NPC);
 				TraceParams.AddIgnoredActor(PlayerPawn);
 				const bool bHitStatic = World->LineTraceSingleByChannel(Hit, EyeLoc, PlayerChest, ECC_WorldStatic, TraceParams);
 

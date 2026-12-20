@@ -91,13 +91,6 @@ ACWHUD::ACWHUD()
 	CompassTopOffset = 22.0f;
 	CompassHalfFOV = 45.0f;
 	bIsDialogueActive = false;
-	if (CurrentDialogueNPC)
-	{
-		if (ACWAIController* CWAI = CurrentDialogueNPC->GetCWAIController())
-		{
-			CWAI->NotifyDialogueEnded();
-		}
-	}
 	CurrentDialogueNPC = nullptr;
 	HoveredOptionIndex = -1;
 	bCloseButtonHovered = false;
@@ -105,6 +98,17 @@ ACWHUD::ACWHUD()
 
 void ACWHUD::CloseAllModalStates()
 {
+	if (bIsDialogueActive || CurrentDialogueNPC || CurrentDialogueInteractable)
+	{
+		CloseDialogue();
+	}
+	if (bIsPauseMenuActive)
+	{
+		if (APlayerController* PC = GetOwningPlayerController())
+		{
+			PC->SetPause(false);
+		}
+	}
 	bIsDialogueActive = false;
 	bIsInventoryActive = false;
 	bIsCharacterSheetActive = false;
@@ -118,6 +122,7 @@ void ACWHUD::CloseAllModalStates()
 	CurrentDialogueInteractable = nullptr;
 	CurrentLootingNPC = nullptr;
 	CurrentLootingInteractable = nullptr;
+	CurrentPickpocketNPC = nullptr;
 	SceneDialogueActionIDs.Empty();
 	SceneDialogueActionLabels.Empty();
 	SceneDialogueActionTags.Empty();
@@ -399,6 +404,10 @@ void ACWHUD::ToggleQuestLog()
 
 void ACWHUD::OpenQuestLog()
 {
+	if (bIsDialogueActive)
+	{
+		return;
+	}
 	// 任务图谱为只读模态：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsQuestLogActive = true;
@@ -425,6 +434,10 @@ void ACWHUD::ToggleMap()
 
 void ACWHUD::OpenMap()
 {
+	if (bIsDialogueActive)
+	{
+		return;
+	}
 	// 商路地图与任务图谱同级：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsMapActive = true;

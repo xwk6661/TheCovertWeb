@@ -287,6 +287,9 @@ void UCWQuestWebSubsystem::RebuildIndexFromWorldState(const UCWWorldState* WS, c
 
 	EntityToQuestIndex.Empty();
 	QuestFramesByID.Empty();
+	PendingEscalations.Empty();
+	DeferredReentrancyEvents.Empty();
+	bIsDrainingDeferredEvents = false;
 
 	const UCWContentRegistrySubsystem* EffectiveReg = ResolveRegistry(Registry);
 	if (EffectiveReg)
@@ -477,8 +480,17 @@ bool UCWQuestWebSubsystem::EvaluatePredicateGroups(
 
 void UCWQuestWebSubsystem::HandleWorldEvent(const FCWWorldEvent& EmittedEvent)
 {
-	if (bIsEvaluatingImpact || !BoundSimulation.IsValid() || !BoundSimulation->AuthoritativeState)
+	if (!BoundSimulation.IsValid() || !BoundSimulation->AuthoritativeState)
 	{
+		return;
+	}
+	if (bIsEvaluatingImpact)
+	{
+		static constexpr int32 MaxDeferredEvents = 64;
+		if (DeferredReentrancyEvents.Num() < MaxDeferredEvents)
+		{
+			DeferredReentrancyEvents.Add(EmittedEvent);
+		}
 		return;
 	}
 
@@ -526,6 +538,25 @@ void UCWQuestWebSubsystem::HandleWorldEvent(const FCWWorldEvent& EmittedEvent)
 	}
 
 	EvaluateImpactedQuests(ImpactedQuests, 0, &EmittedEvent);
+
+	// 仅最外层排空重入事件（最多 MaxDrainPasses 轮），防止嵌套递归重置 DrainPasses。
+	if (!bIsDrainingDeferredEvents)
+	{
+		bIsDrainingDeferredEvents = true;
+		int32 DrainPasses = 0;
+		static constexpr int32 MaxDrainPasses = 3;
+		while (!bIsEvaluatingImpact && DeferredReentrancyEvents.Num() > 0 && DrainPasses < MaxDrainPasses)
+		{
+			++DrainPasses;
+			TArray<FCWWorldEvent> Batch = MoveTemp(DeferredReentrancyEvents);
+			DeferredReentrancyEvents.Reset();
+			for (const FCWWorldEvent& Deferred : Batch)
+			{
+				HandleWorldEvent(Deferred);
+			}
+		}
+		bIsDrainingDeferredEvents = false;
+	}
 }
 
 void UCWQuestWebSubsystem::EvaluateAllActiveQuests()

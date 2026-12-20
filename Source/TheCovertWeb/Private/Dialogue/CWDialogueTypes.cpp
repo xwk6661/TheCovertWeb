@@ -28,7 +28,7 @@ FString FCWDialogueNode::GetAttitudePrefixA() const
 	const uint32 Seed = GetTypeHash(NodeID) ^ GetTypeHash(SpeakerStr);
 
 	// 2. 工匠/木工/平民体系 (Carpenter / Craftsman / Civilian)
-	if (SpeakerStr.Contains(TEXT("木工")) || SpeakerStr.Contains(TEXT("库尼什")) || SpeakerStr.Contains(TEXT("工匠")) || SpeakerStr.Contains(TEXT("木匠")))
+	if (SpeakerStr.Contains(TEXT("木工")) || SpeakerStr.Contains(TEXT("工匠")) || SpeakerStr.Contains(TEXT("木匠")))
 	{
 		switch (Emotion)
 		{
@@ -79,7 +79,7 @@ FString FCWDialogueNode::GetAttitudePrefixA() const
 	}
 
 	// 3. 城镇执政官/法官/行政官体系 (Bailiff / Official / Judge)
-	if (SpeakerStr.Contains(TEXT("治安官")) || SpeakerStr.Contains(TEXT("拉迪姆")) || SpeakerStr.Contains(TEXT("执政官")) || SpeakerStr.Contains(TEXT("法官")))
+	if (SpeakerStr.Contains(TEXT("治安官")) || SpeakerStr.Contains(TEXT("执政官")) || SpeakerStr.Contains(TEXT("法官")))
 	{
 		switch (Emotion)
 		{
@@ -129,7 +129,7 @@ FString FCWDialogueNode::GetAttitudePrefixA() const
 	}
 
 	// 4. 集市商贾/杂货商体系 (Merchant / Vendor)
-	if (SpeakerStr.Contains(TEXT("商")) || SpeakerStr.Contains(TEXT("阿廖娜")) || SpeakerStr.Contains(TEXT("掌柜")) || SpeakerStr.Contains(TEXT("杂货")))
+	if (SpeakerStr.Contains(TEXT("商")) || SpeakerStr.Contains(TEXT("掌柜")) || SpeakerStr.Contains(TEXT("杂货")))
 	{
 		switch (Emotion)
 		{
@@ -167,7 +167,7 @@ FString FCWDialogueNode::GetAttitudePrefixA() const
 	}
 
 	// 5. 黑市掮客/暗巷游民体系 (Outlaw / Fence)
-	if (SpeakerStr.Contains(TEXT("黑市")) || SpeakerStr.Contains(TEXT("弗里茨")) || SpeakerStr.Contains(TEXT("掮客")) || SpeakerStr.Contains(TEXT("盗贼")))
+	if (SpeakerStr.Contains(TEXT("黑市")) || SpeakerStr.Contains(TEXT("掮客")) || SpeakerStr.Contains(TEXT("盗贼")))
 	{
 		switch (Emotion)
 		{

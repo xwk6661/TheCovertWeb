@@ -62,12 +62,12 @@ void UCWNPCStrategyService::Initialize(FSubsystemCollectionBase& Collection)
 }
 void UCWNPCStrategyService::Deinitialize()
 {
+	CancelAllInFlightForLoad();
 	if (BoundSimulation.IsValid())
 	{
 		BoundSimulation->OnWorldEventEmitted.RemoveDynamic(this, &UCWNPCStrategyService::HandleWorldEventEmitted);
 	}
 	BoundSimulation.Reset();
-	InFlightRequestMeta.Reset();
 	Super::Deinitialize();
 }
 void UCWNPCStrategyService::OnWorldBeginPlay(UWorld& InWorld)
@@ -484,6 +484,34 @@ void UCWNPCStrategyService::EmitTelemetryRecord(
 
 void UCWNPCStrategyService::CancelAllInFlightForLoad()
 {
+	TArray<FGuid> ReqIds;
+	InFlightRequestMeta.GetKeys(ReqIds);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCWSpatialRegistrySubsystem* SpatialReg = World->GetSubsystem<UCWSpatialRegistrySubsystem>())
+		{
+			for (const auto& Pair : InFlightRequestMeta)
+			{
+				if (ACWNPCCharacter* NPC = SpatialReg->FindNPCByID(Pair.Value.NPCID))
+				{
+					if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+					{
+						Cog->bHasInFlightRequest = false;
+					}
+				}
+			}
+		}
+		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+		{
+			if (GM->SemanticProvider && ReqIds.Num() > 0)
+			{
+				for (const FGuid& ReqId : ReqIds)
+				{
+					GM->SemanticProvider->CancelRequest(ReqId);
+				}
+			}
+		}
+	}
 	InFlightRequestMeta.Empty();
 	bSuppressEventReentrancy = false;
 }

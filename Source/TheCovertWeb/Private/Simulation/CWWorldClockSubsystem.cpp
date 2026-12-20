@@ -101,7 +101,7 @@ void UCWWorldClockSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LastBroadcastIntHour = 14;
 
 	// 无头自动测试模式下默认冻结时钟自动推进，确保测试结果完全确定（可通过 AdvanceHours 显式驱动）
-	const bool bIsHeadlessBench = FApp::IsUnattended() || FParse::Param(FCommandLine::Get(), TEXT("aiwbench"));
+	const bool bIsHeadlessBench = FApp::IsUnattended() || (FParse::Param(FCommandLine::Get(), TEXT("cwbench")) || FParse::Param(FCommandLine::Get(), TEXT("aiwbench")));
 	bClockPaused = bIsHeadlessBench;
 }
 

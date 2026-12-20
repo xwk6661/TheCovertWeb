@@ -300,7 +300,7 @@ bool UCWNPCPlannerComponent::CheckFramePreconditions(
 			for (const FCWStructuredPredicate& P : Grp.Predicates)
 			{
 				const bool bWorldTrue = UCWQuestWebSubsystem::EvaluatePredicate(P, WS, NPC->NPCID, Registry);
-				const bool bMemTrue = MemComp->HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey);
+				const bool bMemTrue = MemComp->HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold);
 				if (!(P.bNegate ? (!bWorldTrue && !bMemTrue) : (bWorldTrue || bMemTrue)))
 				{
 					bAllGroupTrue = false;

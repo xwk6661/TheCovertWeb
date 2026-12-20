@@ -106,16 +106,6 @@ void UCWHUDRootWidget::EnsureControllersInitialized()
 		DocumentController = NewObject<UCWDocumentController>(this);
 		DocumentController->Initialize(this);
 	}
-	if (!RootInventoryController)
-	{
-		RootInventoryController = NewObject<UCWInventoryController>(this);
-		RootInventoryController->Initialize(nullptr);
-	}
-	if (!RootDialogueController)
-	{
-		RootDialogueController = NewObject<UCWDialogueController>(this);
-		RootDialogueController->Initialize(nullptr);
-	}
 	if (!CharacterSheetController)
 	{
 		CharacterSheetController = NewObject<UCWHUDCharacterSheetController>(this);
@@ -131,8 +121,8 @@ void UCWHUDRootWidget::EnsureModalSubWidgetsMounted()
 	if (!CustomQuestLogWidget) { BuildQuestLog(); }
 	if (!CustomMapWidget) { BuildMap(); }
 	if (!CustomDialogueWidget) { BuildDialogue(); }
-	if (!CustomLootingWidget) { BuildLooting(); BuildPickpocketing(); }
-	if (!CustomPauseMenuWidget) { BuildPauseMenu(); BuildSaveBrowser(); BuildLoadBrowser(); }
+	if (!CustomLootingWidget) { BuildLooting(); }
+	if (!CustomPauseMenuWidget) { BuildPauseMenu(); }
 	if (!CustomInventoryScreenWidget) { BuildInventory(); }
 	if (!CustomDocumentReaderWidget) { BuildDocument(); }
 	if (!CustomCharacterSheetWidget) { BuildCharacterSheet(); }
@@ -462,10 +452,7 @@ void UCWHUDRootWidget::EnsureProgrammaticWidgetTree()
 	BuildMap();
 	BuildDialogue();
 	BuildLooting();
-	BuildPickpocketing();
 	BuildPauseMenu();
-	BuildSaveBrowser();
-	BuildLoadBrowser();
 	BuildInventory();
 	BuildDocument();
 	BuildCharacterSheet();

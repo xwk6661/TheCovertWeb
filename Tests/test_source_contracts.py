@@ -205,6 +205,11 @@ def test_configured_ui_widget_classes_resolve_to_saved_assets() -> None:
         "InventoryScreenClass",
         "DocumentReaderClass",
         "CausalTelemetryWidgetClass",
+        "QuestLogWidgetClass",
+        "MapWidgetClass",
+        "PauseMenuWidgetClass",
+        "LootingWidgetClass",
+        "CharacterSheetWidgetClass",
     ):
         class_path = settings.get(property_name)
         assert class_path, f"{property_name} must be configured"
@@ -755,14 +760,12 @@ def test_root_hud_passes_viewmodels_and_controller_intents() -> None:
     for required in (
         "StatusController->Refresh(HUD, ViewW, ViewH, S, bAdvanceLife)",
         "StatusController->GetViewModel()",
-        "RootDialogueController->Refresh(HUD, bShowDialoguePanel, S)",
-        "RootDialogueController->GetViewModel()",
-        "RootInventoryController->Refresh(HUD)",
-        "RootInventoryController->GetViewModel()",
+        "CustomDialogueController->Refresh(HUD, bShowDialoguePanel, S)",
+        "CustomDialogueController->GetViewModel()",
+        "InventoryController->Refresh(HUD)",
         "CharacterSheetController->Refresh(HUD)",
         "CharacterSheetController->GetViewModel()",
         "RefreshDialogue(\n\t\t\tCustomDialogueController->GetViewModel(), ViewW, ViewH, S)",
-        "RefreshInventory(RootInventoryController->GetViewModel(),",
         "RefreshCharacterSheet(CharacterSheetController->GetViewModel(),",
     ):
         assert required in overlays, f"HudOverlays missing ViewModel handoff: {required}"
@@ -770,37 +773,22 @@ def test_root_hud_passes_viewmodels_and_controller_intents() -> None:
     dialogue = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Dialogue.cpp"
     )
-    for required in (
-        "RefreshDialogue(\n\tconst FCWDialogueViewModel& ViewModel,",
-        "RootDialogueController->RequestAction(ECWDialogueAction::Close, 0)",
-        "RootDialogueController->RequestAction(ECWDialogueAction::ToggleHistory, 0)",
-        "RootDialogueController->RequestAction(ECWDialogueAction::SelectChoice, 3)",
-    ):
-        assert required in dialogue
+    assert "RefreshDialogue(\n\tconst FCWDialogueViewModel& ViewModel," in dialogue
+    assert "RootDialogueController" not in dialogue
 
     inventory = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Inventory.cpp"
     )
-    for required in (
-        "RefreshInventory(\n\tconst FCWInventoryScreenViewModel& ViewModel,",
-        "RootInventoryController->RequestAction(ECWInventoryAction::Close, 0)",
-        "RootInventoryController->RequestAction(ECWInventoryAction::SetFilter, 4)",
-        "RootInventoryController->RequestAction(ECWInventoryAction::UseSelected, 0)",
-        "RootInventoryController->RequestAction(ECWInventoryAction::DropSelected, 0)",
-    ):
-        assert required in inventory
+    assert "RefreshInventory(\n\tconst FCWInventoryScreenViewModel& ViewModel," in inventory
+    assert "RootInventoryController" not in inventory
+    assert "ConstructWidget" not in inventory
 
     character_sheet = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_CharacterSheet.cpp"
     )
-    for required in (
-        "RefreshCharacterSheet(\n\tconst FCWCharacterSheetViewModel& ViewModel,",
-        "CharacterSheetController->RequestAllocateStat(",
-        "CharacterSheetController->RequestAllocateSkill(",
-        "CharacterSheetController->RequestSwitchToInventory()",
-        "CharacterSheetController->RequestClose()",
-    ):
-        assert required in character_sheet
+    assert "RefreshCharacterSheet(\n\tconst FCWCharacterSheetViewModel& ViewModel," in character_sheet
+    assert "HandleCharacterSheetPanelAction(" in character_sheet
+    assert "ConstructWidget" not in character_sheet
 
 
 def test_root_hud_controllers_bridge_backend_and_intents() -> None:
@@ -846,12 +834,8 @@ def test_root_hud_instantiates_viewmodel_controllers() -> None:
         "LootingController = NewObject<UCWLootingController>(this)",
         "PauseMenuController = NewObject<UCWPauseMenuController>(this)",
         "DocumentController = NewObject<UCWDocumentController>(this)",
-        "RootInventoryController = NewObject<UCWInventoryController>(this)",
-        "RootDialogueController = NewObject<UCWDialogueController>(this)",
         "CharacterSheetController = NewObject<UCWHUDCharacterSheetController>(this)",
         "StatusController = NewObject<UCWHUDStatusController>(this)",
-        "RootInventoryController->Initialize(nullptr)",
-        "RootDialogueController->Initialize(nullptr)",
     ):
         assert required in root
 
@@ -1100,7 +1084,8 @@ def test_ui_hud_skips_double_inventory_refresh_and_retires_dead_canvas_draw() ->
     overlays = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_HudOverlays.cpp"
     )
-    assert "else if (RootInventoryController" in overlays
+    assert "RootInventoryController" not in overlays
+    assert "RootDialogueController" not in overlays
     assert "bShowCharacterSheetPanel || bLastCharacterSheetVisible" in overlays
     assert "bShowQuestLogPanel || bLastQuestLogVisible" in overlays
     assert "bShowPausePanel || bLastPauseVisible" in overlays
@@ -1144,3 +1129,232 @@ def test_special_stats_deprecated_shadow_memory_retired() -> None:
         assert retired not in stats_cpp, f"CWSpecialStatsComponent.cpp still has {retired}"
     assert "AnchorLedger" not in dispatcher_cpp
     assert stats_cpp.count("GetMaxDeterrenceSeverity") >= 2
+
+
+def test_llm_transport_lifecycle_and_cancellation_are_safe() -> None:
+    transport_h = code_without_comments(
+        "Source/TheCovertWeb/Public/Dialogue/CWLLMTransportClient.h"
+    )
+    transport_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWLLMTransportClient.cpp"
+    )
+    assert "BeginDestroy() override;" in transport_h
+    assert "void UCWLLMTransportClient::BeginDestroy()" in transport_cpp
+    assert "RemoveAndCopyValue(RequestId, RequestToCancel)" in transport_cpp
+    assert "MoveTemp(ActiveRequests)" in transport_cpp
+    assert "if (!WeakThis.IsValid())" in transport_cpp
+    assert "bool bWasActive = true;" not in transport_cpp
+
+    strategy_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp"
+    )
+    arbiter_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp"
+    )
+    assert "GM->SemanticProvider->CancelRequest(ReqId)" in strategy_cpp
+    assert "Cog->bHasInFlightRequest = false" in strategy_cpp
+    assert "GM->SemanticProvider->CancelRequest(ReqId)" in arbiter_cpp
+    assert (
+        "GM->SemanticProvider->GetOrCreateTransportClient() && "
+        "GM->SemanticProvider->GetOrCreateTransportClient()->HasConfiguredApiKey()"
+        in arbiter_cpp
+    )
+
+
+def test_save_load_integrity_fixes_are_locked() -> None:
+    save_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Core/CWSaveSerializer.cpp"
+    )
+    for token in (
+        'TEXT("UnassignedStatPoints")',
+        'TEXT("NPCGuid")',
+        'TEXT("SceneBarriers")',
+        'TEXT("CrisisActive")',
+        'TEXT("CrisisRemainingSeconds")',
+        'TEXT("WorldClockTimeScale")',
+        'TEXT("WorldClockPaused")',
+        "RestoreCrisisState(",
+        "SavedWorldItemsByID",
+        'if (!bDead && NPCObj->HasField(TEXT("BehaviorPackage")))',
+    ):
+        assert token in save_cpp, f"CWSaveSerializer.cpp missing {token}"
+    assert "StoredChecksumVal != 0.0" not in save_cpp
+    assert "BakChecksumVal" in save_cpp
+
+    ws_ser = code_without_comments(
+        "Source/TheCovertWeb/Private/Simulation/CWWorldStateSerializer.cpp"
+    )
+    assert 'SetStringField(TEXT("LastUpdatedSeqID")' in ws_ser
+    assert "FCString::Atoi64(*SeqStr)" in ws_ser
+
+    quest_web = code_without_comments(
+        "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp"
+    )
+    assert "PendingEscalations.Empty();" in quest_web
+
+
+def test_dialogue_csv_path_currency_parser_and_legacy_names_fixed() -> None:
+    assembler = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp"
+    )
+    assert 'TEXT("Data/Narrative/CWDialogueRuleDB.csv")' in assembler
+    assert "Narrative/DataTables/CWDialogueRuleDB.csv" not in assembler
+
+    session = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp"
+    )
+    assert "ParseCurrencyAmount(" in session
+    assert "ParseFirstInteger" not in session
+    assert 'TEXT("OpeningPrompt")' not in session
+    assert 'TEXT("Access_EscapeVent")' not in session
+    assert 'TEXT("Claim_LawTargetsRival")' not in session
+
+    types_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueTypes.cpp"
+    )
+    for legacy_name in ("库尼什", "拉迪姆", "阿廖娜", "弗里茨"):
+        assert legacy_name not in types_cpp, f"CWDialogueTypes.cpp still has legacy name {legacy_name}"
+
+
+def test_two_beat_and_action_service_guards() -> None:
+    two_beat = code_without_comments(
+        "Source/TheCovertWeb/Private/Interaction/CWTwoBeatExecutionService.cpp"
+    )
+    assert "ActingNPC->IsDead()" in two_beat
+    assert "int32 MovedCount = 0;" in two_beat
+    assert "if (bFoundPoison || bFoundCipher)" in two_beat
+    assert "Beat2_Dispatch_%s" in two_beat
+
+    action_svc = code_without_comments(
+        "Source/TheCovertWeb/Private/Interaction/CWWorldActionService.cpp"
+    )
+    assert "const FCWContentItemSpec* DocSpec = Registry ? Registry->FindItemSpec(ItemID) : nullptr;" in action_svc
+
+
+def test_ui_probe_console_commands_excluded_from_shipping() -> None:
+    panel_text = source("Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_PanelProbes.cpp")
+    assert panel_text.count("#if !UE_BUILD_SHIPPING") == 1
+    assert "#endif // !UE_BUILD_SHIPPING" in panel_text
+    for path in (
+        "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage2Probe.cpp",
+        "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage3Probe.cpp",
+    ):
+        text = source(path)
+        cmd_count = text.count("static FAutoConsoleCommandWithWorld ")
+        assert cmd_count > 0, f"{path} expected console commands"
+        assert text.count("#if !UE_BUILD_SHIPPING") == cmd_count, path
+        assert text.count("#endif") >= cmd_count, path
+
+
+def test_hud_modal_cleanup_and_ai_logic_fixes() -> None:
+    hud_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/CWHUD.cpp")
+    ctor = hud_cpp.split("ACWHUD::ACWHUD()", 1)[1].split("void ACWHUD::CloseAllModalStates()", 1)[0]
+    assert "NotifyDialogueEnded" not in ctor
+    close_all = hud_cpp.split("void ACWHUD::CloseAllModalStates()", 1)[1].split("\n}", 1)[0]
+    assert "CloseDialogue();" in close_all
+    assert "CurrentPickpocketNPC = nullptr;" in close_all
+    assert "PC->SetPause(false)" in close_all
+
+    mem_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCMemoryComponent.cpp")
+    assert "MaxSemanticMemoryCapacity" in mem_cpp
+
+    kp_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem.cpp")
+    assert "FactionTag.GetTagName()" in kp_cpp
+
+    esc_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWTerritoryEscalationComponent.cpp")
+    assert "const bool bPerceivesPlayer = OwnerNPC->PerceptionComponent &&" in esc_cpp
+
+    tactics_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWAICombatTactics.cpp")
+    assert "GetPlayerPawn(AI->GetWorld(), 0)" not in tactics_cpp.split("1.", 1)[1][:350]
+
+
+def test_hud_root_modal_hosts_have_no_dead_fallback_trees() -> None:
+    for path in (
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_PauseMenu.cpp",
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_CharacterSheet.cpp",
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Inventory.cpp",
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Looting.cpp",
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_QuestLog.cpp",
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Map.cpp",
+    ):
+        text = code_without_comments(path)
+        assert "ConstructWidget" not in text, f"{path} must not contain fallback ConstructWidget"
+        assert len(text.splitlines()) <= 160, f"{path} grew unexpectedly: {len(text.splitlines())} lines"
+
+    dialogue_text = code_without_comments("Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Dialogue.cpp")
+    assert dialogue_text.count("ConstructWidget") == 1  # single WBP instantiation fallback guard
+    assert len(dialogue_text.splitlines()) <= 100
+
+    root_h = code_without_comments("Source/TheCovertWeb/Public/UI/CWHUDRootWidget.h")
+    for dead in ("RootInventoryController", "RootDialogueController", "BuildSaveBrowser", "BuildLoadBrowser", "BuildPickpocketing"):
+        assert dead not in root_h, f"CWHUDRootWidget.h still declares dead {dead}"
+
+    inv_overlay = code_without_comments("Source/TheCovertWeb/Private/Core/HUD/CWHUDInventoryOverlay.cpp")
+    assert "HUD->bIsDialogueActive || HUD->bIsCharacterSheetActive" in inv_overlay
+
+
+def test_v4_root_cause_fixes_are_locked() -> None:
+    ds = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    assert 'TEXT("Claim_SuspectContraband")' not in ds
+    assert 'TEXT("SuspectContrabandRuleKey")' in ds
+
+    perc = code_without_comments("Source/TheCovertWeb/Private/Character/CWNPCPerceptionComponent.cpp")
+    for trace_name in ("NPCSoundTrace", "NPCVisionTrace", "PerceptionVisTrace"):
+        assert f'TEXT("{trace_name}"), false' in perc
+
+    llm = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWLLMTransportClient.cpp")
+    assert "MaxTraceLogBytes" in llm
+
+    strat_p = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp")
+    arb = code_without_comments("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
+    assert "RecordLLMFailure(NowTime);" not in strat_p.split("ECWCognitiveRejectReason::SchemaInvalid", 1)[0][-80:]
+    assert "RecordNetworkFailure(NowTime);" not in arb.split("if (!Verdict.bApproved)", 1)[1][:220]
+
+    sp = code_without_comments("Source/TheCovertWeb/Private/Simulation/CWSpatialRegistrySubsystem.cpp")
+    prune = sp.split("void UCWSpatialRegistrySubsystem::PruneStaleEntriesIfNeeded() const", 1)[1]
+    for container in ("NPCByID", "NPCGrid", "RegisteredInteractableEntries", "InteractableByID", "InteractableGrid"):
+        assert container in prune, f"PruneStaleEntriesIfNeeded missing {container}"
+
+    esc = code_without_comments("Source/TheCovertWeb/Private/AI/CWTerritoryEscalationComponent.cpp")
+    assert "TrespassBountyCooldownSec" in esc
+
+    qw_h = code_without_comments("Source/TheCovertWeb/Public/Simulation/Quest/CWQuestWebSubsystem.h")
+    qw_cpp = code_without_comments("Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp")
+    assert "DeferredReentrancyEvents" in qw_h
+    assert "MaxDrainPasses" in qw_cpp
+
+    ws_ser = code_without_comments("Source/TheCovertWeb/Private/Simulation/CWWorldStateSerializer.cpp")
+    assert 'SetArrayField(TEXT("EventLog")' in ws_ser
+    assert 'TryGetArrayField(TEXT("EventLog")' in ws_ser
+
+    vp = source("Source/TheCovertWeb/Private/Core/Scene/CWVisualProbeSubsystem.cpp")
+    assert vp.count("#if UE_BUILD_SHIPPING") == 5
+
+
+def test_v5_audit_fixes_are_locked() -> None:
+    qw_h = code_without_comments("Source/TheCovertWeb/Public/Simulation/Quest/CWQuestWebSubsystem.h")
+    qw_cpp = code_without_comments("Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp")
+    assert "bIsDrainingDeferredEvents" in qw_h
+    assert "if (!bIsDrainingDeferredEvents)" in qw_cpp
+
+    ws_ser = code_without_comments("Source/TheCovertWeb/Private/Simulation/CWWorldStateSerializer.cpp")
+    reset_idx = ws_ser.index("State->EventLog.Reset();")
+    if_idx = ws_ser.index('TryGetArrayField(TEXT("EventLog")', reset_idx - 120)
+    assert reset_idx < if_idx
+
+    save_ser = source("Source/TheCovertWeb/Private/Core/CWSaveSerializer.cpp")
+    assert "主存档缺少 Header/Checksum/Payload 字段" in save_ser
+
+    strat_p = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp")
+    assert "bCallbackCompleted" in strat_p
+    assert "bDispatchReturned" in strat_p
+    arb_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
+    assert "bDispatchReturned" in arb_cpp
+
+    mem_h = code_without_comments("Source/TheCovertWeb/Public/AI/CWNPCMemoryComponent.h")
+    mem_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCMemoryComponent.cpp")
+    plan_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCPlannerComponent.cpp")
+    assert "const FString& ExpectedValue = FString(), int32 Threshold = 0" in mem_h
+    assert "R.Predicate.ExpectedValue.Equals(ExpectedValue" in mem_cpp
+    assert "R.Predicate.Threshold < Threshold" in mem_cpp
+    assert "HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold)" in plan_cpp

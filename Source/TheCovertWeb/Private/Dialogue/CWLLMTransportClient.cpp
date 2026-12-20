@@ -131,6 +131,13 @@ namespace CWLLMTraceWriterDetail
 
 		static void AppendToFile(const FString& FilePath, const FString& Content)
 		{
+			static constexpr int64 MaxTraceLogBytes = 2LL * 1024LL * 1024LL;
+			IFileManager& FM = IFileManager::Get();
+			if (FM.FileSize(*FilePath) > MaxTraceLogBytes)
+			{
+				const FString RotatedPath = FilePath + TEXT(".1");
+				FM.Move(*RotatedPath, *FilePath, true, true);
+			}
 			FFileHelper::SaveStringToFile(
 				Content,
 				*FilePath,
@@ -255,28 +262,36 @@ bool UCWLLMTransportClient::HasConfiguredApiKey() const
 	return !ResolveEffectiveApiKey().IsEmpty();
 }
 
+void UCWLLMTransportClient::BeginDestroy()
+{
+	CancelAllRequests();
+	Super::BeginDestroy();
+}
+
 void UCWLLMTransportClient::CancelRequest(const FGuid& RequestId)
 {
-	if (TSharedPtr<IHttpRequest, ESPMode::ThreadSafe>* Found = ActiveRequests.Find(RequestId))
+	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> RequestToCancel;
+	if (ActiveRequests.RemoveAndCopyValue(RequestId, RequestToCancel))
 	{
-		if (Found->IsValid())
+		if (RequestToCancel.IsValid())
 		{
-			(*Found)->CancelRequest();
+			RequestToCancel->CancelRequest();
 		}
-		ActiveRequests.Remove(RequestId);
 	}
 }
 
 void UCWLLMTransportClient::CancelAllRequests()
 {
-	for (auto& Pair : ActiveRequests)
+	// 先搬移再取消，防止 HTTP 模块同步回调重入 ActiveRequests 导致误执行已取消回调或迭代器失效。
+	TMap<FGuid, TSharedPtr<IHttpRequest, ESPMode::ThreadSafe>> Pending = MoveTemp(ActiveRequests);
+	ActiveRequests.Empty();
+	for (auto& Pair : Pending)
 	{
 		if (Pair.Value.IsValid())
 		{
 			Pair.Value->CancelRequest();
 		}
 	}
-	ActiveRequests.Empty();
 }
 
 FGuid UCWLLMTransportClient::SendChatCompletionAsync(
@@ -358,11 +373,12 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 	Request->OnProcessRequestComplete().BindLambda(
 		[WeakThis, ReqId, StartSec, SafeTag, Callback](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnectedSuccessfully)
 		{
-			bool bWasActive = true;
-			if (WeakThis.IsValid())
+			// WeakThis 失效说明传输客户端已被销毁或进入 GC，绝不可再执行回调。
+			if (!WeakThis.IsValid())
 			{
-				bWasActive = (WeakThis->ActiveRequests.Remove(ReqId) > 0);
+				return;
 			}
+			const bool bWasActive = (WeakThis->ActiveRequests.Remove(ReqId) > 0);
 			if (!bWasActive)
 			{
 				return;
