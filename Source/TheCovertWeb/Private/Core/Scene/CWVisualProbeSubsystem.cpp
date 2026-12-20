@@ -694,18 +694,40 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 	});
 	ScheduleAt(8.75f, [Snapshot]() { Snapshot(TEXT("10_CharacterSheet_UI"), true); });
 
-	ScheduleAt(9.05f, [WeakPC]()
+	ScheduleAt(8.95f, [WeakPC]()
 	{
 		if (!WeakPC.IsValid()) { return; }
 		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
 		{
 			HUD->CloseCharacterSheet();
+			HUD->OpenQuestLog();
+		}
+	});
+	ScheduleAt(9.35f, [Snapshot]() { Snapshot(TEXT("11_QuestLog_UI"), true); });
+
+	ScheduleAt(9.55f, [WeakPC]()
+	{
+		if (!WeakPC.IsValid()) { return; }
+		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+		{
+			HUD->CloseQuestLog();
+			HUD->OpenMap();
+		}
+	});
+	ScheduleAt(9.95f, [Snapshot]() { Snapshot(TEXT("12_Map_UI"), true); });
+
+	ScheduleAt(10.15f, [WeakPC]()
+	{
+		if (!WeakPC.IsValid()) { return; }
+		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+		{
+			HUD->CloseMap();
 			HUD->OpenPauseMenu();
 		}
 	});
-	ScheduleAt(9.65f, [Snapshot]() { Snapshot(TEXT("11_PauseMenu_UI"), true); });
+	ScheduleAt(10.65f, [Snapshot]() { Snapshot(TEXT("13_PauseMenu_UI"), true); });
 
-	ScheduleAt(10.3f, [WeakCam, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
+	ScheduleAt(11.3f, [WeakCam, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
 	{
 		if (WeakCam.IsValid()) { WeakCam->Destroy(); }
 		if (UWorld* LiveWorld = WeakWorld.Get())
@@ -741,7 +763,7 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 场景检查 %s (FoundNPCs=%d, Missing=%d, Fallen=%d)"),
 				bProbePass ? TEXT("PASS") : TEXT("FAIL"), FoundNPCs.Num(), MissingNPCs, FallenNPCs);
 		}
-		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 11 机位校准截图抓取完毕 (Saved/Screenshots/WindowsEditor/BlackRiver_*.png)。"));
+		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 13 机位校准截图抓取完毕 (Saved/Screenshots/WindowsEditor/BlackRiver_*.png)。"));
 		if (FParse::Param(FCommandLine::Get(), TEXT("cwsceneprobeexit")))
 		{
 			FGenericPlatformMisc::RequestExit(false);

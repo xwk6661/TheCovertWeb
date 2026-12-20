@@ -9,6 +9,8 @@
 #include "UI/CWPauseMenuViewModel.h"
 #include "UI/CWLootingViewModel.h"
 #include "UI/CWCharacterSheetViewModel.h"
+#include "UI/CWMapViewModel.h"
+#include "UI/CWQuestLogViewModel.h"
 #include "UI/CWUserWidget.h"
 #include "CWHUDRootWidget.generated.h"
 
@@ -31,6 +33,7 @@ class UCWInventoryScreenWidget;
 class UCWDocumentController;
 class UCWDocumentReaderWidget;
 class UCWQuestLogWidget;
+class UCWMapWidget;
 class UCWPauseMenuWidget;
 class UCWLootingWidget;
 class UCWCharacterSheetPanelWidget;
@@ -49,6 +52,7 @@ class UCWLootingController;
 class UCWOverheadBarkWidget;
 class UCWPauseMenuController;
 class UCWQuestLogController;
+class UCWMapController;
 struct FCWPauseMenuViewModel;
 struct FCWLootingViewModel;
 struct FCWPickpocketViewModel;
@@ -105,6 +109,7 @@ public:
 	/** @brief 每帧用 ACWHUD 的权威状态刷新控件 */
 	void RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 		bool bQuestLogOpen, bool bQuestLogUMGActive,
+		bool bMapOpen, bool bMapUMGActive,
 		bool bDialogueOpen, bool bDialogueUMGActive,
 		bool bLootingOpen, bool bLootingUMGActive,
 		bool bPickpocketOpen, bool bPickpocketUMGActive,
@@ -246,6 +251,7 @@ private:
 	// ---- 构建 ----
 	void BuildCompass();
 	void BuildQuestLog();
+	void BuildMap();
 	void BuildDialogue();
 	void BuildLooting();
 	void BuildPickpocketing();
@@ -270,6 +276,7 @@ private:
 
 	// ---- 刷新 ----
 	void RefreshQuestLog(const FCWQuestLogViewModel& ViewModel, float ViewW, float ViewH, float S);
+	void RefreshMap(const FCWMapViewModel& ViewModel);
 	void RefreshDialogue(const FCWDialogueViewModel& ViewModel, float ViewW, float ViewH, float S);
 	void RefreshLooting(const FCWLootingViewModel& ViewModel, float ViewW, float ViewH, float S);
 	void RefreshPickpocketing(const FCWPickpocketViewModel& ViewModel, float ViewW, float ViewH, float S);
@@ -591,6 +598,12 @@ private:
 	UFUNCTION()
 	void HandleCharacterSheetPanelAction(ECWCharacterSheetPanelAction Action, FName TargetName);
 
+	UFUNCTION()
+	void HandleMapAction(ECWMapAction Action, FName TargetName);
+
+	UFUNCTION()
+	void HandleQuestLogAction(ECWQuestLogAction Action, FName TargetName);
+
 	// ---- 角色档案 UMG 交互 ----
 	UFUNCTION()
 	void HandleCharacterSheetCloseClicked();
@@ -718,6 +731,9 @@ private:
 	TObjectPtr<UCWQuestLogWidget> CustomQuestLogWidget = nullptr;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UCWMapWidget> CustomMapWidget = nullptr;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UCWPauseMenuWidget> CustomPauseMenuWidget = nullptr;
 
 	UPROPERTY(Transient)
@@ -746,6 +762,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCWQuestLogController> QuestLogController = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCWMapController> MapController = nullptr;
+
+	bool bLastMapVisible = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCWLootingController> LootingController = nullptr;

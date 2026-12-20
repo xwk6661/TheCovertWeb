@@ -80,20 +80,31 @@ void UCWDialogueWidget::CollectDesignerChildren()
 {
 	if (ChoiceWidgetPool.Num() == 0 && ChoicesContainer)
 	{
-		for (UWidget* Child : ChoicesContainer->GetAllChildren())
+		// Choice cards may sit inside sub-panels (e.g. the 2x2 row boxes).
+		TFunction<void(UPanelWidget*)> CollectChoices = [this, &CollectChoices](UPanelWidget* Panel)
 		{
-			UCWDialogueChoiceWidget* ChoiceWidget = Cast<UCWDialogueChoiceWidget>(Child);
-			if (!ChoiceWidget)
+			if (!Panel || ChoiceWidgetPool.Num() >= 4)
 			{
-				continue;
+				return;
 			}
-			ChoiceWidget->OnChoiceSelected.AddUniqueDynamic(this, &UCWDialogueWidget::HandleChoiceSelected);
-			ChoiceWidgetPool.Add(ChoiceWidget);
-			if (ChoiceWidgetPool.Num() >= 4)
+			for (UWidget* Child : Panel->GetAllChildren())
 			{
-				break;
+				if (UCWDialogueChoiceWidget* ChoiceWidget = Cast<UCWDialogueChoiceWidget>(Child))
+				{
+					ChoiceWidget->OnChoiceSelected.AddUniqueDynamic(this, &UCWDialogueWidget::HandleChoiceSelected);
+					ChoiceWidgetPool.Add(ChoiceWidget);
+					if (ChoiceWidgetPool.Num() >= 4)
+					{
+						return;
+					}
+				}
+				else if (UPanelWidget* SubPanel = Cast<UPanelWidget>(Child))
+				{
+					CollectChoices(SubPanel);
+				}
 			}
-		}
+		};
+		CollectChoices(ChoicesContainer);
 	}
 	if (HistoryRowTextPool.Num() == 0 && HistoryListContainer)
 	{
@@ -259,7 +270,7 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	{
 		BodyText->SetText(ViewModel.BodyText);
 		BodyText->SetColorAndOpacity(FSlateColor(ViewModel.BodyTextColor));
-		ApplyFontSize(BodyText, 16.0f * SafeScale);
+		ApplyFontSize(BodyText, 18.0f * SafeScale);
 	}
 
 	if (bWasTypewriterComplete && !ViewModel.bTypewriterComplete)

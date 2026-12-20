@@ -115,3 +115,21 @@ void UCWHUDCharacterSheetController::RequestClose()
 		BoundHUD->CloseCharacterSheet();
 	}
 }
+
+void UCWHUDCharacterSheetController::RequestOpenQuestLog()
+{
+	if (BoundHUD)
+	{
+		BoundHUD->CloseCharacterSheet();
+		BoundHUD->OpenQuestLog();
+	}
+}
+
+void UCWHUDCharacterSheetController::RequestOpenMap()
+{
+	if (BoundHUD)
+	{
+		BoundHUD->CloseCharacterSheet();
+		BoundHUD->OpenMap();
+	}
+}

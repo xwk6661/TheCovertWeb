@@ -8,6 +8,8 @@ enum class ECWCharacterSheetPanelAction : uint8
 {
 	Close,
 	SwitchToInventory,
+	OpenQuestLog,
+	OpenMap,
 	AllocateStat,
 	AllocateSkill
 };

@@ -1056,6 +1056,12 @@ void UCWHUDRootWidget::HandleCharacterSheetPanelAction(ECWCharacterSheetPanelAct
 	case ECWCharacterSheetPanelAction::SwitchToInventory:
 		CharacterSheetController->RequestSwitchToInventory();
 		break;
+	case ECWCharacterSheetPanelAction::OpenQuestLog:
+		CharacterSheetController->RequestOpenQuestLog();
+		break;
+	case ECWCharacterSheetPanelAction::OpenMap:
+		CharacterSheetController->RequestOpenMap();
+		break;
 	case ECWCharacterSheetPanelAction::AllocateStat:
 		CharacterSheetController->RequestAllocateStat(TargetName);
 		break;

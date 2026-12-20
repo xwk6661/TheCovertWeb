@@ -290,6 +290,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Journal")
 	bool bIsQuestLogActive = false;
 
+	/** @brief 商路地图面板是否激活 (快捷键 M / 页签) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Journal")
+	bool bIsMapActive = false;
+
 	/** @brief 现代化 UMG 背包控件类 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI")
 	TSubclassOf<UCWInventoryWidget> InventoryWidgetClass;
@@ -512,6 +516,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CW|Journal")
 	bool IsQuestLogOpen() const { return bIsQuestLogActive; }
 
+	/** @brief 切换商路地图面板 (M) */
+	UFUNCTION(BlueprintCallable, Category = "CW|Journal")
+	void ToggleMap();
+
+	/** @brief 打开商路地图面板 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Journal")
+	void OpenMap();
+
+	/** @brief 关闭商路地图面板 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Journal")
+	void CloseMap();
+
+	/** @brief 获取商路地图是否开启 */
+	UFUNCTION(BlueprintPure, Category = "CW|Journal")
+	bool IsMapOpen() const { return bIsMapActive; }
+
 	/** @brief 获取文书阅读界面是否开启 */
 	UFUNCTION(BlueprintPure, Category = "CW|Inventory")
 	bool IsReadingDocumentOpen() const { return bIsReadingDocument; }
@@ -646,7 +666,7 @@ public:
 
 	/** @brief 判定是否开启了任意模态窗口（用于移动与输入阻断） */
 	UFUNCTION(BlueprintPure, Category = "CW|HUD")
-	bool IsAnyModalOpen() const { return bIsDialogueActive || bIsInventoryActive || bIsCharacterSheetActive || bIsQuestLogActive || bIsLootingActive || bIsPauseMenuActive || bIsPickpocketActive || bIsReadingDocument; }
+	bool IsAnyModalOpen() const { return bIsDialogueActive || bIsInventoryActive || bIsCharacterSheetActive || bIsQuestLogActive || bIsMapActive || bIsLootingActive || bIsPauseMenuActive || bIsPickpocketActive || bIsReadingDocument; }
 
 	/** @brief 关闭所有模态界面状态，保障状态机单模态互斥 (P1-4) */
 	UFUNCTION(BlueprintCallable, Category = "CW|HUD")

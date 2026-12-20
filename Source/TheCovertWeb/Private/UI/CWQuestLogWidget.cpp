@@ -16,7 +16,35 @@ UCWQuestLogWidget::UCWQuestLogWidget(const FObjectInitializer& ObjectInitializer
 void UCWQuestLogWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	if (DossierHeader)
+	{
+		DossierHeader->OnTabSelected.AddUniqueDynamic(this, &UCWQuestLogWidget::HandleDossierTabSelected);
+		DossierHeader->OnCloseClicked.AddUniqueDynamic(this, &UCWQuestLogWidget::HandleCloseClicked);
+	}
 	CollectCardWidgets();
+}
+
+void UCWQuestLogWidget::HandleDossierTabSelected(ECWDossierTab SelectedTab)
+{
+	switch (SelectedTab)
+	{
+	case ECWDossierTab::Inventory:
+		OnQuestLogAction.Broadcast(ECWQuestLogAction::OpenInventory, NAME_None);
+		break;
+	case ECWDossierTab::Character:
+		OnQuestLogAction.Broadcast(ECWQuestLogAction::OpenCharacterSheet, NAME_None);
+		break;
+	case ECWDossierTab::Map:
+		OnQuestLogAction.Broadcast(ECWQuestLogAction::OpenMap, NAME_None);
+		break;
+	default:
+		break;
+	}
+}
+
+void UCWQuestLogWidget::HandleCloseClicked()
+{
+	OnQuestLogAction.Broadcast(ECWQuestLogAction::Close, NAME_None);
 }
 
 void UCWQuestLogWidget::CollectCardWidgets()
@@ -79,6 +107,12 @@ void UCWQuestLogWidget::ApplyViewModel(const FCWQuestLogViewModel& ViewModel)
 		}
 	}
 	bWasVisible = true;
+
+	if (DossierHeader)
+	{
+		DossierHeader->ApplyHeader(ViewModel.BrandText, ECWDossierTab::QuestLog,
+			ViewModel.StatusText, ViewModel.StatusColor, FText::FromString(TEXT("✕ 关闭")));
+	}
 
 	if (TitleText)
 	{

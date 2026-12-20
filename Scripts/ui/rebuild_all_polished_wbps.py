@@ -20,6 +20,8 @@ ORDERED_SCRIPTS = [
     "generate_dialogue_wbp.py",
     "generate_inventory_screen_wbp.py",
     "generate_character_sheet_wbp.py",
+    "generate_quest_log_wbp.py",
+    "generate_map_wbp.py",
     "generate_pause_menu_wbp.py",
 ]
 

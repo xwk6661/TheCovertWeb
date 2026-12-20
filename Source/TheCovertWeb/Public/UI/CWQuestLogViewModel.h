@@ -5,6 +5,15 @@
 #include "CoreMinimal.h"
 #include "CWQuestLogViewModel.generated.h"
 
+UENUM(BlueprintType)
+enum class ECWQuestLogAction : uint8
+{
+	Close,
+	OpenInventory,
+	OpenCharacterSheet,
+	OpenMap
+};
+
 USTRUCT(BlueprintType)
 struct FCWQuestLogObjectiveViewModel
 {
@@ -75,6 +84,15 @@ struct FCWQuestLogViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog")
 	FText FooterText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog")
+	FText BrandText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog")
+	FText StatusText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog")
+	FLinearColor StatusColor = FLinearColor::White;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog")
 	TArray<FCWQuestLogRowViewModel> Rows;

@@ -184,6 +184,14 @@ void UCWCharacterSheetPanelWidget::HandleDossierTabSelected(ECWDossierTab Select
 	{
 		OnCharacterSheetAction.Broadcast(ECWCharacterSheetPanelAction::SwitchToInventory, NAME_None);
 	}
+	else if (SelectedTab == ECWDossierTab::QuestLog)
+	{
+		OnCharacterSheetAction.Broadcast(ECWCharacterSheetPanelAction::OpenQuestLog, NAME_None);
+	}
+	else if (SelectedTab == ECWDossierTab::Map)
+	{
+		OnCharacterSheetAction.Broadcast(ECWCharacterSheetPanelAction::OpenMap, NAME_None);
+	}
 }
 
 void UCWCharacterSheetPanelWidget::HandleCloseClicked()

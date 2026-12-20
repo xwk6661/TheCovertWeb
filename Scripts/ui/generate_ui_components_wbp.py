@@ -99,11 +99,20 @@ def generate_dossier_header():
     st.set_box_slot(char_ul.slot, padding=(0.0, 4.0, 0.0, 0.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
     char_ul.widget.set_brush(st.make_solid_brush(st.COL_GOLD, (72.0, 2.0)))
 
-    # Visual peer tabs (Quests & Map) matching 04_CharacterSheet.jpg
-    for tab_key, tab_label in [("QuestsTab", "任务"), ("MapTab", "地图")]:
-        t_txt = sub.create_and_add_widget(bp, unreal.TextBlock, f"{tab_key}Text", nav_row.widget)
-        st.set_box_slot(t_txt.slot, padding=(28.0, 4.0, 0.0, 2.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    # Peer tabs (Quests & Map) — real buttons with underline, same affordance as Inventory/Character.
+    for tab_key, tab_label, pad_right in [("QuestsTab", "任务", 28.0), ("MapTab", "地图", 0.0)]:
+        tab_btn = sub.create_and_add_widget(bp, unreal.Button, f"{tab_key}Button", nav_row.widget)
+        st.set_box_slot(tab_btn.slot, padding=(0.0, 0.0, pad_right, 0.0),
+                        valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+        st.style_button(tab_btn.widget, None, None, transparent=True)
+        tab_col = sub.create_and_add_widget(bp, unreal.VerticalBox, f"{tab_key}Col", tab_btn.widget)
+        st.fill_button_slot(tab_col, (12.0, 4.0, 12.0, 2.0))
+        t_txt = sub.create_and_add_widget(bp, unreal.TextBlock, f"{tab_key}Text", tab_col.widget)
         st.style_text(t_txt.widget, tab_label, 16, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
+        t_ul = sub.create_and_add_widget(bp, unreal.Image, f"{tab_key}Underline", tab_col.widget)
+        st.set_box_slot(t_ul.slot, padding=(0.0, 4.0, 0.0, 0.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
+        t_ul.widget.set_brush(st.make_solid_brush(st.COL_GOLD, (72.0, 2.0)))
+        t_ul.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     status = sub.create_and_add_widget(bp, unreal.TextBlock, "StatusSummaryText", canvas.widget)
     st.set_canvas_slot(status, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (-154.0, 0.0), auto_size=True)

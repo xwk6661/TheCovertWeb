@@ -17,6 +17,8 @@ enum class ECWInventoryAction : uint8
 {
 	Close,
 	OpenCharacterSheet,
+	OpenQuestLog,
+	OpenMap,
 	SetFilter,
 	SelectSlot,
 	UseSelected,

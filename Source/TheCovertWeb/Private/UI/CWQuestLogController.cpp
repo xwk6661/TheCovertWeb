@@ -6,10 +6,12 @@
 #include "Core/CWGameplayTypes.h"
 #include "Core/CWHUD.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "UI/CWUIKitMap.h"
 #include "UI/CWUITheme.h"
+#include "UI/CWHUDRootWidget.h"
 
 namespace
 {
@@ -82,6 +84,31 @@ void UCWQuestLogController::Refresh(ACWHUD* InHUD, bool bOpen)
 	BuildViewModel(BoundHUD, bOpen, ViewModel);
 }
 
+void UCWQuestLogController::RequestAction(ECWQuestLogAction Action)
+{
+	APlayerController* PC = View ? View->GetOwningPlayer() : nullptr;
+	ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+	if (!HUD)
+	{
+		return;
+	}
+	HUD->CloseQuestLog();
+	switch (Action)
+	{
+	case ECWQuestLogAction::OpenInventory:
+		HUD->OpenInventory();
+		break;
+	case ECWQuestLogAction::OpenCharacterSheet:
+		HUD->OpenCharacterSheet();
+		break;
+	case ECWQuestLogAction::OpenMap:
+		HUD->OpenMap();
+		break;
+	default:
+		break;
+	}
+}
+
 void UCWQuestLogController::BuildViewModel(
 	ACWHUD* HUD,
 	bool bOpen,
@@ -89,10 +116,13 @@ void UCWQuestLogController::BuildViewModel(
 {
 	OutModel = FCWQuestLogViewModel();
 	OutModel.bVisible = bOpen;
+	OutModel.BrandText = FText::FromString(TEXT("THE COVERT WEB // 任务"));
 	OutModel.TitleText = FText::FromString(TEXT("因果任务图谱"));
-	OutModel.SubtitleText = FText::FromString(TEXT("Dynamic Quest Web"));
+	OutModel.SubtitleText = FText::FromString(TEXT("DYNAMIC QUEST WEB · 因果任务链"));
 	OutModel.EmptyText = FText::FromString(TEXT("当前没有可追踪的任务。"));
 	OutModel.FooterText = FText::FromString(TEXT("[J / Esc] 关闭任务日志"));
+	OutModel.StatusText = FText::FromString(TEXT("任务 0 · 因果图谱"));
+	OutModel.StatusColor = CWUITheme::GoldTitle;
 	if (!HUD || !bOpen)
 	{
 		return;
@@ -109,6 +139,7 @@ void UCWQuestLogController::BuildViewModel(
 
 	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetAllQuestsSnapshot(GameMode->WorldState);
 	OutModel.bShowEmpty = Quests.Num() == 0;
+	OutModel.StatusText = FText::FromString(FString::Printf(TEXT("任务 %d · 因果图谱"), Quests.Num()));
 
 	const int32 RowCount = FMath::Min(Quests.Num(), MaxQuestRows);
 	OutModel.Rows.Reserve(RowCount);

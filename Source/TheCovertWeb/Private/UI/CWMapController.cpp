@@ -1,0 +1,103 @@
+// Copyright TheCovertWeb Project. All Rights Reserved.
+
+#include "UI/CWMapController.h"
+
+#include "Core/CWHUD.h"
+#include "GameFramework/Pawn.h"
+#include "UI/CWUITheme.h"
+
+namespace
+{
+	constexpr int32 MaxMapRows = 10;
+	constexpr double MapMarginFrac = 0.10;
+	constexpr double MinMapSpan = 1600.0;
+}
+
+void UCWMapController::Initialize(UCWHUDRootWidget* InView)
+{
+	View = InView;
+}
+
+void UCWMapController::Refresh(ACWHUD* InHUD, bool bOpen)
+{
+	BoundHUD = InHUD;
+	BuildViewModel(BoundHUD, bOpen, ViewModel);
+}
+
+void UCWMapController::BuildViewModel(ACWHUD* HUD, bool bOpen, FCWMapViewModel& OutModel) const
+{
+	OutModel = FCWMapViewModel();
+	OutModel.bVisible = bOpen;
+	OutModel.BrandText = FText::FromString(TEXT("THE COVERT WEB // 地图"));
+	OutModel.TitleText = FText::FromString(TEXT("黑河镇商路图"));
+	OutModel.SubtitleText = FText::FromString(TEXT("BLACKRIVER SURVEY · 北境商路侦测"));
+	OutModel.StatusText = FText::FromString(TEXT("N 47° · 霜降季"));
+	OutModel.StatusColor = CWUITheme::GoldTitle;
+	OutModel.LegendTitleText = FText::FromString(TEXT("地标索引"));
+	OutModel.LegendSubtitleText = FText::FromString(TEXT("TRACKED LOCATIONS"));
+	OutModel.LegendEmptyText = FText::FromString(TEXT("尚未记录任何地标。"));
+	OutModel.FooterText = FText::FromString(TEXT("[M / Esc] 关闭地图　·　点击页签切换档案页"));
+	OutModel.PlayerLabelText = FText::FromString(TEXT("你"));
+	if (!HUD || !bOpen)
+	{
+		return;
+	}
+
+	FVector PlayerLocation = FVector::ZeroVector;
+	bool bHasPlayer = false;
+	if (const APawn* Pawn = HUD->GetOwningPawn())
+	{
+		PlayerLocation = Pawn->GetActorLocation();
+		bHasPlayer = true;
+	}
+
+	const TArray<FCWCompassPOI>& Tracked = HUD->TrackedPOIs;
+	const int32 RowCount = FMath::Min(Tracked.Num(), MaxMapRows);
+
+	FVector2D MinXY(PlayerLocation.X, PlayerLocation.Y);
+	FVector2D MaxXY(PlayerLocation.X, PlayerLocation.Y);
+	for (int32 Index = 0; Index < RowCount; ++Index)
+	{
+		MinXY.X = FMath::Min(MinXY.X, Tracked[Index].WorldLocation.X);
+		MinXY.Y = FMath::Min(MinXY.Y, Tracked[Index].WorldLocation.Y);
+		MaxXY.X = FMath::Max(MaxXY.X, Tracked[Index].WorldLocation.X);
+		MaxXY.Y = FMath::Max(MaxXY.Y, Tracked[Index].WorldLocation.Y);
+	}
+	const FVector2D Center = (MinXY + MaxXY) * 0.5;
+	const double Span = FMath::Max3(
+		static_cast<double>(MaxXY.X - MinXY.X),
+		static_cast<double>(MaxXY.Y - MinXY.Y),
+		MinMapSpan);
+	const double Range = Span * (1.0 + MapMarginFrac * 2.0);
+
+	auto ToNormalized = [Center, Range](const FVector& World) -> FVector2D
+	{
+		const double NX = 0.5 + (World.Y - Center.Y) / Range;
+		const double NY = 0.5 - (World.X - Center.X) / Range;
+		return FVector2D(
+			FMath::Clamp(NX, 0.05, 0.95),
+			FMath::Clamp(NY, 0.05, 0.95));
+	};
+
+	OutModel.bShowPlayer = bHasPlayer;
+	if (bHasPlayer)
+	{
+		OutModel.PlayerNormalized = ToNormalized(PlayerLocation);
+	}
+
+	OutModel.Pois.Reserve(RowCount);
+	for (int32 Index = 0; Index < RowCount; ++Index)
+	{
+		const FCWCompassPOI& Poi = Tracked[Index];
+		FCWMapPoiViewModel Row;
+		Row.bVisible = true;
+		Row.Name = FText::FromName(Poi.Name);
+		Row.Color = Poi.MarkerColor;
+		Row.NormalizedPosition = ToNormalized(Poi.WorldLocation);
+		const double Meters = bHasPlayer
+			? FVector::Dist2D(Poi.WorldLocation, PlayerLocation) / 100.0
+			: 0.0;
+		Row.DistanceText = FText::FromString(FString::Printf(TEXT("%.0f m"), Meters));
+		OutModel.Pois.Add(Row);
+	}
+}

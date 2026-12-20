@@ -18,6 +18,7 @@ class THECOVERTWEB_API UCWQuestLogController : public UObject
 public:
 	void Initialize(UCWHUDRootWidget* InView);
 	void Refresh(ACWHUD* InHUD, bool bOpen);
+	void RequestAction(ECWQuestLogAction Action);
 	const FCWQuestLogViewModel& GetViewModel() const { return ViewModel; }
 
 private:

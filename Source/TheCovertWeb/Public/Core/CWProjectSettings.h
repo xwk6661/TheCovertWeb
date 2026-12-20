@@ -20,6 +20,7 @@ class UCWOverheadBarkWidget;
 class UCWInventoryScreenWidget;
 class UCWDocumentReaderWidget;
 class UCWQuestLogWidget;
+class UCWMapWidget;
 class UCWPauseMenuWidget;
 class UCWLootingWidget;
 class UCWCharacterSheetPanelWidget;
@@ -242,6 +243,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "任务日志蓝图类"))
 	TSoftClassPtr<UCWQuestLogWidget> QuestLogWidgetClass;
 
+	/** @brief 商路地图蓝图子类（建议 WBP_CWMap，继承 UCWMapWidget）；留空时不显示地图页 */
+	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "商路地图蓝图类"))
+	TSoftClassPtr<UCWMapWidget> MapWidgetClass;
+
 	/** @brief 暂停菜单蓝图子类（建议 WBP_CWPauseMenu，继承 UCWPauseMenuWidget）；留空时回退程序化暂停菜单 */
 	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "暂停菜单蓝图类"))
 	TSoftClassPtr<UCWPauseMenuWidget> PauseMenuWidgetClass;
@@ -292,6 +297,9 @@ public:
 
 	/** @brief 解析任务日志 WBP 类；未配置时返回空，由 CWHUDRootWidget 回退程序化树 */
 	TSubclassOf<UCWQuestLogWidget> ResolveQuestLogWidgetClass() const;
+
+	/** @brief 解析商路地图 WBP 类；未配置时返回空 */
+	TSubclassOf<UCWMapWidget> ResolveMapWidgetClass() const;
 
 	/** @brief 解析暂停菜单 WBP 类；未配置时返回空，由 CWHUDRootWidget 回退程序化树 */
 	TSubclassOf<UCWPauseMenuWidget> ResolvePauseMenuWidgetClass() const;

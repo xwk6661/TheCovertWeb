@@ -241,6 +241,14 @@ void UCWInventoryScreenWidget::HandleDossierTabSelected(ECWDossierTab SelectedTa
 	{
 		EmitAction(ECWInventoryAction::OpenCharacterSheet, 0);
 	}
+	else if (SelectedTab == ECWDossierTab::QuestLog)
+	{
+		EmitAction(ECWInventoryAction::OpenQuestLog, 0);
+	}
+	else if (SelectedTab == ECWDossierTab::Map)
+	{
+		EmitAction(ECWInventoryAction::OpenMap, 0);
+	}
 }
 
 void UCWInventoryScreenWidget::HandleCloseClicked()

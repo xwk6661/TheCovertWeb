@@ -354,6 +354,12 @@ void ACWCharacter::OnInteract()
 			UE_LOG(LogCW, Log, TEXT("[Player] Key [E] closed quest log."));
 			return;
 		}
+		else if (AIHUD->IsMapOpen())
+		{
+			AIHUD->CloseMap();
+			UE_LOG(LogCW, Log, TEXT("[Player] Key [E] closed map."));
+			return;
+		}
 		else if (AIHUD->IsReadingDocumentOpen())
 		{
 			AIHUD->CloseDocumentReader();
@@ -454,6 +460,12 @@ void ACWCharacter::OnKeyEscape()
 		{
 			AIHUD->CloseQuestLog();
 			UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed quest log."));
+			return;
+		}
+		else if (AIHUD->IsMapOpen())
+		{
+			AIHUD->CloseMap();
+			UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed map."));
 			return;
 		}
 		else if (AIHUD->IsReadingDocumentOpen())

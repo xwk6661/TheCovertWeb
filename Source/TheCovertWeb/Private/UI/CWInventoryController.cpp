@@ -261,6 +261,14 @@ void UCWInventoryController::DispatchAction(ECWInventoryAction Action, int32 Val
 		BoundHUD->CloseInventory();
 		BoundHUD->OpenCharacterSheet();
 		break;
+	case ECWInventoryAction::OpenQuestLog:
+		BoundHUD->CloseInventory();
+		BoundHUD->OpenQuestLog();
+		break;
+	case ECWInventoryAction::OpenMap:
+		BoundHUD->CloseInventory();
+		BoundHUD->OpenMap();
+		break;
 	case ECWInventoryAction::SetFilter:
 		BoundHUD->SetInventoryCategoryFilter(Value);
 		break;

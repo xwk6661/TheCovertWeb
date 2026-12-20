@@ -98,6 +98,7 @@ void ACWHUD::CloseAllModalStates()
 	bIsInventoryActive = false;
 	bIsCharacterSheetActive = false;
 	bIsQuestLogActive = false;
+	bIsMapActive = false;
 	bIsLootingActive = false;
 	bIsPickpocketActive = false;
 	bIsPauseMenuActive = false;
@@ -588,6 +589,30 @@ void ACWHUD::OpenQuestLog()
 void ACWHUD::CloseQuestLog()
 {
 	bIsQuestLogActive = false;
+}
+
+void ACWHUD::ToggleMap()
+{
+	if (bIsMapActive)
+	{
+		CloseMap();
+	}
+	else
+	{
+		OpenMap();
+	}
+}
+
+void ACWHUD::OpenMap()
+{
+	// 商路地图与任务图谱同级：打开前先收起其它模态，避免输入与暂停状态互相污染
+	CloseAllModalStates();
+	bIsMapActive = true;
+}
+
+void ACWHUD::CloseMap()
+{
+	bIsMapActive = false;
 }
 
 void ACWHUD::OpenCharacterSheet()

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UI/CWDossierHeaderWidget.h"
 #include "UI/CWQuestLogViewModel.h"
 #include "UI/CWUserWidget.h"
 #include "CWQuestLogWidget.generated.h"
@@ -13,6 +14,11 @@ class UTextBlock;
 class UVerticalBox;
 class UWidget;
 class UWidgetAnimation;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FCWQuestLogActionSignature,
+	ECWQuestLogAction, Action,
+	FName, TargetName);
 
 UCLASS(Blueprintable, BlueprintType)
 class THECOVERTWEB_API UCWQuestLogWidget : public UCWUserWidget
@@ -25,7 +31,16 @@ public:
 	virtual void NativeOnInitialized() override;
 	void ApplyViewModel(const FCWQuestLogViewModel& ViewModel);
 
+	UPROPERTY(BlueprintAssignable, Category = "CW|UI|QuestLog")
+	FCWQuestLogActionSignature OnQuestLogAction;
+
 protected:
+	UFUNCTION() void HandleDossierTabSelected(ECWDossierTab SelectedTab);
+	UFUNCTION() void HandleCloseClicked();
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog", meta = (BindWidgetOptional))
+	TObjectPtr<UCWDossierHeaderWidget> DossierHeader = nullptr;
+
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|QuestLog", meta = (BindWidget))
 	TObjectPtr<UTextBlock> TitleText = nullptr;
 

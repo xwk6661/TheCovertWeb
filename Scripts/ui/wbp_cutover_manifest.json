@@ -539,6 +539,125 @@
       ]
     },
     {
+      "panel": "Map",
+      "wbp_name": "WBP_CWMap",
+      "asset_path": "/Game/UI/Widgets/WBP_CWMap",
+      "uasset_relpath": "Content/UI/Widgets/WBP_CWMap.uasset",
+      "cpp_header": "Source/TheCovertWeb/Public/UI/CWMapWidget.h",
+      "cpp_parent_class": "/Script/TheCovertWeb.CWMapWidget",
+      "default_game_ini_key": "MapWidgetClass",
+      "default_game_ini_value": "/Game/UI/Widgets/WBP_CWMap.WBP_CWMap_C",
+      "probe_wbp_flag": "map_wbp_active",
+      "probe_commands": [],
+      "generator_script": "Scripts/ui/generate_map_wbp.py",
+      "required_bind_widgets": [
+        {
+          "name": "DossierHeader",
+          "type": "UCWDossierHeaderWidget"
+        },
+        {
+          "name": "MapViewport",
+          "type": "UCanvasPanel"
+        },
+        {
+          "name": "TitleText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "LegendTitleText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "FooterText",
+          "type": "UTextBlock"
+        }
+      ],
+      "optional_bind_widgets": [
+        {
+          "name": "SubtitleText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "LegendSubtitleText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "LegendEmptyText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "PlayerLabelText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "PlayerRing",
+          "type": "UImage"
+        },
+        {
+          "name": "RouteArrow",
+          "type": "UImage"
+        }
+      ],
+      "optional_animations": [],
+      "required_static_widgets": [
+        "DossierHeader",
+        "MapFrameBg",
+        "NorthArrow",
+        "PlayerRing",
+        "RouteArrow",
+        "POIMarker0",
+        "POIMarker1",
+        "POIMarker2",
+        "POIMarker3",
+        "POIMarker4",
+        "POIMarker5",
+        "POIMarker6",
+        "POIMarker7",
+        "POIMarker8",
+        "POIMarker9",
+        "POILabel0",
+        "POILabel1",
+        "POILabel2",
+        "POILabel3",
+        "POILabel4",
+        "POILabel5",
+        "POILabel6",
+        "POILabel7",
+        "POILabel8",
+        "POILabel9",
+        "LegendDot0",
+        "LegendDot1",
+        "LegendDot2",
+        "LegendDot3",
+        "LegendDot4",
+        "LegendDot5",
+        "LegendDot6",
+        "LegendDot7",
+        "LegendDot8",
+        "LegendDot9",
+        "LegendName0",
+        "LegendName1",
+        "LegendName2",
+        "LegendName3",
+        "LegendName4",
+        "LegendName5",
+        "LegendName6",
+        "LegendName7",
+        "LegendName8",
+        "LegendName9",
+        "LegendDist0",
+        "LegendDist1",
+        "LegendDist2",
+        "LegendDist3",
+        "LegendDist4",
+        "LegendDist5",
+        "LegendDist6",
+        "LegendDist7",
+        "LegendDist8",
+        "LegendDist9"
+      ]
+    },
+    {
       "panel": "PauseMenu",
       "wbp_name": "WBP_CWPauseMenu",
       "asset_path": "/Game/UI/Widgets/WBP_CWPauseMenu",
@@ -951,6 +1070,10 @@
         "InventoryTabUnderline",
         "CharacterTabButton",
         "CharacterTabUnderline",
+        "QuestsTabButton",
+        "QuestsTabUnderline",
+        "MapTabButton",
+        "MapTabUnderline",
         "StatusSummaryText",
         "CloseButton"
       ]

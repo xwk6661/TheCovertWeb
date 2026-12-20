@@ -841,7 +841,7 @@ def test_mcp_wbp_cutover_manifest_and_probe_telemetry() -> None:
     manifest = json.loads(
         (ROOT / "Scripts" / "ui" / "wbp_cutover_manifest.json").read_text(encoding="utf-8")
     )
-    assert len(manifest["panels"]) == 8
+    assert len(manifest["panels"]) == 9
     root_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWHUDRootWidget.cpp")
     stage2_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage2Probe.cpp"
@@ -887,6 +887,7 @@ def test_modal_panel_row_widgets_are_designer_authored_not_built_in_code() -> No
         "PauseMenu": ('"SaveRow{row_idx}"', '"LoadRow{row_idx}"', 'f"{row_name}Button"'),
         "Looting": ('"LootRow{row_idx}"', '"PickRow{row_idx}"'),
         "CharacterSheet": ('"StatRow{row_idx}"', '"SkillRow{row_idx}"'),
+        "Map": ('f"POIMarker{row_idx}"', 'f"LegendName{row_idx}"'),
     }
     for panel_name, tokens in expected_generator_tokens.items():
         panel = panel_map[panel_name]

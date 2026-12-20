@@ -20,6 +20,7 @@
 #include "UI/CWUITheme.h"
 #include "Core/CWProjectSettings.h"
 #include "UI/CWQuestLogViewModel.h"
+#include "UI/CWQuestLogController.h"
 #include "UI/CWQuestLogWidget.h"
 #include "UI/CWHUDRootWidgetInternal.h"
 
@@ -36,6 +37,7 @@ void UCWHUDRootWidget::BuildQuestLog()
 	}
 	if (QuestWidget)
 	{
+		QuestWidget->OnQuestLogAction.AddUniqueDynamic(this, &UCWHUDRootWidget::HandleQuestLogAction);
 		QuestWidget->SetVisibility(ESlateVisibility::Collapsed);
 		if (UCanvasPanelSlot* QuestSlot = ModalLayer ? ModalLayer->AddChildToCanvas(QuestWidget) : nullptr)
 		{
@@ -177,6 +179,14 @@ void UCWHUDRootWidget::BuildQuestLog()
 	AddToPanel(QuestLogPanel, QuestLogFooter, FAnchors(0.0f, 0.0f, 0.0f, 0.0f),
 		FVector2D(0.0f, 0.0f), FVector2D(30.0f, 500.0f), FVector2D(320.0f, 20.0f));
 }
+void UCWHUDRootWidget::HandleQuestLogAction(ECWQuestLogAction Action, FName TargetName)
+{
+	if (QuestLogController)
+	{
+		QuestLogController->RequestAction(Action);
+	}
+}
+
 void UCWHUDRootWidget::RefreshQuestLog(const FCWQuestLogViewModel& ViewModel,
 	float ViewW, float ViewH, float S)
 {

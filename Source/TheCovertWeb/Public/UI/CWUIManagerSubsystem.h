@@ -44,6 +44,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CW|UI")
 	bool IsQuestLogUMGEnabled() const;
 
+	/** @brief 商路地图面板是否由 UMG 接管（受 cw.UI.UMG.Map 独立覆盖） */
+	UFUNCTION(BlueprintPure, Category = "CW|UI")
+	bool IsMapUMGEnabled() const;
+
 	/** @brief 对话/交涉面板是否由 UMG 接管（受 cw.UI.UMG.Dialogue 独立覆盖） */
 	UFUNCTION(BlueprintPure, Category = "CW|UI")
 	bool IsDialogueUMGEnabled() const;

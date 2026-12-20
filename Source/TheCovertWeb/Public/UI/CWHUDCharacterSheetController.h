@@ -21,6 +21,8 @@ public:
 	bool RequestAllocateStat(FName StatName);
 	bool RequestAllocateSkill(FName SkillName);
 	void RequestSwitchToInventory();
+	void RequestOpenQuestLog();
+	void RequestOpenMap();
 	void RequestClose();
 
 private:

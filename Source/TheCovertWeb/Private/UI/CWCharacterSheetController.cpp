@@ -173,6 +173,24 @@ void UCWCharacterSheetController::RequestSwitchToInventory()
 	}
 }
 
+void UCWCharacterSheetController::RequestOpenQuestLog()
+{
+	if (ACWHUD* HUD = ResolveHUD(View))
+	{
+		HUD->CloseCharacterSheet();
+		HUD->OpenQuestLog();
+	}
+}
+
+void UCWCharacterSheetController::RequestOpenMap()
+{
+	if (ACWHUD* HUD = ResolveHUD(View))
+	{
+		HUD->CloseCharacterSheet();
+		HUD->OpenMap();
+	}
+}
+
 void UCWCharacterSheetController::RequestClose()
 {
 	if (ACWHUD* HUD = ResolveHUD(View))

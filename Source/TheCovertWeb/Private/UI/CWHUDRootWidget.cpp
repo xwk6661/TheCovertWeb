@@ -27,6 +27,7 @@
 #include "UI/CWPauseMenuController.h"
 #include "UI/CWDocumentController.h"
 #include "UI/CWQuestLogController.h"
+#include "UI/CWMapController.h"
 #include "UI/CWInventoryController.h"
 #include "UI/CWDialogueController.h"
 #include "UI/CWHUDCharacterSheetController.h"
@@ -90,6 +91,11 @@ void UCWHUDRootWidget::EnsureControllersInitialized()
 		LootingController = NewObject<UCWLootingController>(this);
 		LootingController->Initialize(this);
 	}
+	if (!MapController)
+	{
+		MapController = NewObject<UCWMapController>(this);
+		MapController->Initialize(this);
+	}
 	if (!PauseMenuController)
 	{
 		PauseMenuController = NewObject<UCWPauseMenuController>(this);
@@ -123,6 +129,7 @@ void UCWHUDRootWidget::EnsureControllersInitialized()
 void UCWHUDRootWidget::EnsureModalSubWidgetsMounted()
 {
 	if (!CustomQuestLogWidget) { BuildQuestLog(); }
+	if (!CustomMapWidget) { BuildMap(); }
 	if (!CustomDialogueWidget) { BuildDialogue(); }
 	if (!CustomLootingWidget) { BuildLooting(); BuildPickpocketing(); }
 	if (!CustomPauseMenuWidget) { BuildPauseMenu(); BuildSaveBrowser(); BuildLoadBrowser(); }
@@ -452,6 +459,7 @@ void UCWHUDRootWidget::EnsureProgrammaticWidgetTree()
 
 	BuildCompass();
 	BuildQuestLog();
+	BuildMap();
 	BuildDialogue();
 	BuildLooting();
 	BuildPickpocketing();
@@ -778,6 +786,8 @@ void UCWHUDRootWidget::DumpProbeJson(const TSharedRef<FJsonObject>& Out) const
 	Out->SetBoolField(TEXT("inventory_wbp_active"), CustomInventoryScreenWidget != nullptr);
 	Out->SetBoolField(TEXT("document_wbp_active"), CustomDocumentReaderWidget != nullptr);
 	Out->SetBoolField(TEXT("quest_log_wbp_active"), CustomQuestLogWidget != nullptr);
+	Out->SetBoolField(TEXT("map_visible"), bLastMapVisible);
+	Out->SetBoolField(TEXT("map_wbp_active"), CustomMapWidget != nullptr);
 	Out->SetBoolField(TEXT("pause_menu_wbp_active"), CustomPauseMenuWidget != nullptr);
 	Out->SetBoolField(TEXT("looting_wbp_active"), CustomLootingWidget != nullptr);
 	Out->SetBoolField(TEXT("character_sheet_wbp_active"), CustomCharacterSheetWidget != nullptr);

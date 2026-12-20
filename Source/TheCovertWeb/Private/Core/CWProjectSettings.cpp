@@ -10,6 +10,7 @@
 #include "UI/CWInventoryScreenWidget.h"
 #include "UI/CWDocumentReaderWidget.h"
 #include "UI/CWQuestLogWidget.h"
+#include "UI/CWMapWidget.h"
 #include "UI/CWPauseMenuWidget.h"
 #include "UI/CWLootingWidget.h"
 #include "UI/CWCharacterSheetPanelWidget.h"
@@ -417,6 +418,24 @@ TSubclassOf<UCWQuestLogWidget> UCWProjectSettings::ResolveQuestLogWidgetClass() 
 	}
 	UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] QuestLogWidgetClass=%s 加载失败或非 UCWQuestLogWidget 子类，回退程序化任务日志。"),
 		*QuestLogWidgetClass.ToString());
+	return nullptr;
+}
+
+TSubclassOf<UCWMapWidget> UCWProjectSettings::ResolveMapWidgetClass() const
+{
+	if (MapWidgetClass.IsNull())
+	{
+		return nullptr;
+	}
+	if (UClass* Loaded = MapWidgetClass.LoadSynchronous())
+	{
+		if (Loaded->IsChildOf(UCWMapWidget::StaticClass()))
+		{
+			return Loaded;
+		}
+	}
+	UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] MapWidgetClass=%s 加载失败或非 UCWMapWidget 子类，地图页不可用。"),
+		*MapWidgetClass.ToString());
 	return nullptr;
 }
 

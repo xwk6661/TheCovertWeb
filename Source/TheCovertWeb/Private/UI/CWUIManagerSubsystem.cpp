@@ -48,6 +48,13 @@ namespace CWUMGCVars
 		TEXT("TheCovertWeb 任务日志 UMG 开关。-1=跟随全局（默认），0=隐藏该面板 UMG（调试用），1=强制 UMG。"),
 		ECVF_Default);
 
+	/** @brief -1 = 跟随全局 UMG；0 = 商路地图强制隐藏；1 = 商路地图强制 UMG */
+	static TAutoConsoleVariable<int32> CVarUseUMGMap(
+		TEXT("cw.UI.UMG.Map"),
+		-1,
+		TEXT("TheCovertWeb 商路地图 UMG 开关。-1=跟随全局（默认），0=隐藏该面板 UMG（调试用），1=强制 UMG。"),
+		ECVF_Default);
+
 	/** @brief -1 = 跟随全局 UMG；0 = 对话/交涉强制 Canvas；1 = 对话/交涉强制 UMG */
 	static TAutoConsoleVariable<int32> CVarUseUMGDialogue(
 		TEXT("cw.UI.UMG.Dialogue"),
@@ -142,6 +149,16 @@ bool UCWUIManagerSubsystem::IsDialogueUMGEnabled() const
 		return false;
 	}
 	const int32 Override = CWUMGCVars::CVarUseUMGDialogue.GetValueOnAnyThread();
+	return Override != 0;
+}
+
+bool UCWUIManagerSubsystem::IsMapUMGEnabled() const
+{
+	if (!IsUMGEnabled())
+	{
+		return false;
+	}
+	const int32 Override = CWUMGCVars::CVarUseUMGMap.GetValueOnAnyThread();
 	return Override != 0;
 }
 
@@ -247,6 +264,7 @@ void UCWUIManagerSubsystem::RefreshHUD(ACWHUD* HUD, bool bModalOpen)
 	if (UCWHUDRootWidget* Root = EnsureHUDWidget(HUD))
 	{
 		const bool bQuestLogOpen = HUD && HUD->IsQuestLogOpen();
+		const bool bMapOpen = HUD && HUD->IsMapOpen();
 		const bool bDialogueOpen = HUD && HUD->IsDialogueOpen();
 		const bool bLootingOpen = HUD && HUD->IsLootingOpen();
 		const bool bPickpocketOpen = HUD && HUD->IsPickpocketOpen();
@@ -256,6 +274,7 @@ void UCWUIManagerSubsystem::RefreshHUD(ACWHUD* HUD, bool bModalOpen)
 		const bool bCharacterSheetOpen = HUD && HUD->IsCharacterSheetOpen();
 		Root->RefreshFromHUD(HUD, bModalOpen,
 			bQuestLogOpen, bQuestLogOpen && IsQuestLogUMGEnabled(),
+			bMapOpen, bMapOpen && IsMapUMGEnabled(),
 			bDialogueOpen, bDialogueOpen && IsDialogueUMGEnabled(),
 			bLootingOpen, bLootingOpen && IsLootingUMGEnabled(),
 			bPickpocketOpen, bPickpocketOpen && IsLootingUMGEnabled(),

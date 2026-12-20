@@ -34,6 +34,7 @@
 #include "UI/CWLootingController.h"
 #include "UI/CWPauseMenuController.h"
 #include "UI/CWQuestLogController.h"
+#include "UI/CWMapController.h"
 
 using namespace CWHUDRootWidgetInternal;
 void UCWHUDRootWidget::BuildCompass()
@@ -166,6 +167,7 @@ void UCWHUDRootWidget::BuildPrompt()
 }
 void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	bool bQuestLogOpen, bool bQuestLogUMGActive,
+	bool bMapOpen, bool bMapUMGActive,
 	bool bDialogueOpen, bool bDialogueUMGActive,
 	bool bLootingOpen, bool bLootingUMGActive,
 	bool bPickpocketOpen, bool bPickpocketUMGActive,
@@ -214,6 +216,7 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	HUDLayer->SetVisibility(bModalOpen ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	NotificationLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	const bool bShowQuestLogPanel = bQuestLogOpen && bQuestLogUMGActive;
+	const bool bShowMapPanel = bMapOpen && bMapUMGActive && CustomMapWidget != nullptr;
 	const bool bShowDialoguePanel = bDialogueOpen && bDialogueUMGActive;
 	const bool bShowLootPanel = bLootingOpen && bLootingUMGActive;
 	const bool bShowPickpocketPanel = bPickpocketOpen && bPickpocketUMGActive;
@@ -223,7 +226,7 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	const bool bShowCharacterSheetPanel = bCharacterSheetOpen && bCharacterSheetUMGActive;
 	ModalLayer->SetVisibility((bShowQuestLogPanel || bShowDialoguePanel || bShowLootPanel ||
 		bShowPickpocketPanel || bShowPausePanel || bShowInventoryPanel || bShowDocumentPanel ||
-		bShowCharacterSheetPanel)
+		bShowCharacterSheetPanel || bShowMapPanel)
 		? ESlateVisibility::SelfHitTestInvisible
 		: ESlateVisibility::Collapsed);
 
@@ -523,6 +526,16 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	{
 		QuestLogController->Refresh(HUD, bQuestLogOpen && bQuestLogUMGActive);
 		RefreshQuestLog(QuestLogController->GetViewModel(), ViewW, ViewH, S);
+	}
+	if (CustomMapWidget && MapController)
+	{
+		MapController->Refresh(HUD, bShowMapPanel);
+		RefreshMap(MapController->GetViewModel());
+		bLastMapVisible = bShowMapPanel;
+	}
+	else
+	{
+		bLastMapVisible = false;
 	}
 	if (CustomDialogueWidget)
 	{

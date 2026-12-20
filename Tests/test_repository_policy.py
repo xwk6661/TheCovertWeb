@@ -251,7 +251,14 @@ def test_blackriver_benchmark_and_probe_contracts() -> None:
         ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Scene" / "CWVisualProbeSubsystem.cpp"
     )
     assert "RequestScreenshot(Label, bShowUI, false)" in probe
-    for suffix in ("08_Dialogue_UI", "09_Inventory_UI", "10_CharacterSheet_UI", "11_PauseMenu_UI"):
+    for suffix in (
+        "08_Dialogue_UI",
+        "09_Inventory_UI",
+        "10_CharacterSheet_UI",
+        "11_QuestLog_UI",
+        "12_Map_UI",
+        "13_PauseMenu_UI",
+    ):
         assert f'Snapshot(TEXT("{suffix}"), true)' in probe
     assert "Probe_BlackRiver_Summary.json" in probe
     assert "FallenNPCs" in probe
