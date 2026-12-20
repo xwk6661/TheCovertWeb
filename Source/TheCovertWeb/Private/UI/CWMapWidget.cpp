@@ -10,6 +10,25 @@
 #include "Components/Widget.h"
 #include "Slate/WidgetTransform.h"
 
+namespace
+{
+	float EstimateMapLabelWidth(const FString& Label)
+	{
+		float Width = 0.0f;
+		for (const TCHAR Character : Label)
+		{
+			Width += Character > 0x7f ? 12.0f : 7.0f;
+		}
+		return FMath::Max(44.0f, Width + 12.0f);
+	}
+
+	bool RectanglesOverlap(const FBox2D& A, const FBox2D& B)
+	{
+		return A.Min.X < B.Max.X && A.Max.X > B.Min.X
+			&& A.Min.Y < B.Max.Y && A.Max.Y > B.Min.Y;
+	}
+}
+
 UCWMapWidget::UCWMapWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -117,7 +136,20 @@ void UCWMapWidget::ApplyViewModel(const FCWMapViewModel& ViewModel)
 	}
 
 	int32 VisibleCount = 0;
-	TArray<FVector2D> PlacedLabelOffsets;
+	TArray<FBox2D> OccupiedRects;
+	OccupiedRects.Reserve(MaxRows * 2);
+	for (int32 RowIndex = 0; RowIndex < MaxRows; ++RowIndex)
+	{
+		if (!ViewModel.Pois.IsValidIndex(RowIndex) || !ViewModel.Pois[RowIndex].bVisible)
+		{
+			continue;
+		}
+		const FVector2D Px(
+			ViewModel.Pois[RowIndex].NormalizedPosition.X * ViewportDesignW,
+			ViewModel.Pois[RowIndex].NormalizedPosition.Y * ViewportDesignH);
+		OccupiedRects.Emplace(Px - FVector2D(9.0, 9.0), Px + FVector2D(9.0, 9.0));
+	}
+
 	for (int32 RowIndex = 0; RowIndex < MaxRows; ++RowIndex)
 	{
 		const bool bHasRow = ViewModel.Pois.IsValidIndex(RowIndex) && ViewModel.Pois[RowIndex].bVisible;
@@ -159,26 +191,68 @@ void UCWMapWidget::ApplyViewModel(const FCWMapViewModel& ViewModel)
 			Label->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 			if (UCanvasPanelSlot* LabelSlot = Cast<UCanvasPanelSlot>(Label->Slot))
 			{
-				FVector2D LabelPos = Px + FVector2D(14.0, -11.0);
-				for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+				const float LabelWidth = EstimateMapLabelWidth(Poi.Name.ToString());
+				const FVector2D CandidateOffsets[] = {
+					FVector2D(12.0, 8.0),
+					FVector2D(12.0, -26.0),
+					FVector2D(-LabelWidth - 12.0, 8.0),
+					FVector2D(-LabelWidth - 12.0, -26.0),
+					FVector2D(12.0, 34.0),
+					FVector2D(-LabelWidth - 12.0, 34.0),
+					FVector2D(12.0, -52.0),
+					FVector2D(-LabelWidth - 12.0, -52.0),
+				};
+
+				auto BuildLabelRect = [LabelWidth](const FVector2D& Position) -> FBox2D
 				{
-					const bool bCollides = PlacedLabelOffsets.ContainsByPredicate(
-						[&LabelPos](const FVector2D& Other)
+					return FBox2D(Position - FVector2D(10.0, 4.0),
+						Position + FVector2D(LabelWidth + 10.0, 22.0));
+				};
+				auto IsInsideViewport = [this, LabelWidth](const FVector2D& Position) -> bool
+				{
+					return Position.X >= 6.0f
+						&& Position.Y >= 6.0f
+						&& Position.X + LabelWidth <= ViewportDesignW - 6.0f
+						&& Position.Y + 22.0f <= ViewportDesignH - 6.0f;
+				};
+
+				FVector2D LabelPos = Px + CandidateOffsets[0];
+				bool bPlaced = false;
+				for (const FVector2D& CandidateOffset : CandidateOffsets)
+				{
+					const FVector2D Candidate = Px + CandidateOffset;
+					if (!IsInsideViewport(Candidate))
+					{
+						continue;
+					}
+					const FBox2D CandidateRect = BuildLabelRect(Candidate);
+					const bool bCollides = OccupiedRects.ContainsByPredicate(
+						[&CandidateRect](const FBox2D& Occupied)
 						{
-							return FMath::Abs(Other.X - LabelPos.X) < 150.0
-								&& FMath::Abs(Other.Y - LabelPos.Y) < 18.0;
+							return RectanglesOverlap(CandidateRect, Occupied);
 						});
 					if (!bCollides)
 					{
+						LabelPos = Candidate;
+						bPlaced = true;
 						break;
 					}
-					LabelPos.Y += 20.0;
-					if (LabelPos.Y > ViewportDesignH - 24.0)
+				}
+				if (!bPlaced)
+				{
+					for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 					{
-						LabelPos = Px + FVector2D(14.0, -11.0 - (Attempt + 1) * 20.0);
+						const FVector2D Candidate = Px + FVector2D(
+							Attempt % 2 == 0 ? 12.0 : -LabelWidth - 12.0,
+							66.0 + Attempt * 22.0);
+						if (IsInsideViewport(Candidate))
+						{
+							LabelPos = Candidate;
+							break;
+						}
 					}
 				}
-				PlacedLabelOffsets.Add(LabelPos);
+				OccupiedRects.Add(BuildLabelRect(LabelPos));
 				LabelSlot->SetPosition(LabelPos);
 			}
 		}

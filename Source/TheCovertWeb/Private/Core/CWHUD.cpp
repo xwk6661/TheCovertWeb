@@ -39,6 +39,47 @@
 #include "GameplayTagContainer.h"
 #include "UI/CWUITheme.h"
 
+namespace
+{
+	void ApplyJournalPointerMode(ACWHUD* HUD)
+	{
+		APlayerController* PC = HUD ? HUD->GetOwningPlayerController() : nullptr;
+		if (!PC)
+		{
+			return;
+		}
+
+		PC->bShowMouseCursor = true;
+		PC->bEnableClickEvents = true;
+		PC->bEnableMouseOverEvents = true;
+
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(InputMode);
+	}
+
+	void RestoreGameplayInputAfterJournal(ACWHUD* HUD)
+	{
+		if (!HUD)
+		{
+			return;
+		}
+
+		HUD->LastUIClosedTime = FPlatformTime::Seconds();
+		if (APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			if (ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()))
+			{
+				PlayerChar->NotifyUIClosed();
+			}
+			PC->bShowMouseCursor = false;
+			FInputModeGameOnly InputMode;
+			PC->SetInputMode(InputMode);
+		}
+	}
+}
+
 void ACWHUD::DrawShadowedText(const FString& Text, const FLinearColor& Color, float X, float Y,
 	float Scale, float ShadowOffset)
 {
@@ -584,11 +625,13 @@ void ACWHUD::OpenQuestLog()
 	// 任务图谱为只读模态：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsQuestLogActive = true;
+	ApplyJournalPointerMode(this);
 }
 
 void ACWHUD::CloseQuestLog()
 {
 	bIsQuestLogActive = false;
+	RestoreGameplayInputAfterJournal(this);
 }
 
 void ACWHUD::ToggleMap()
@@ -608,11 +651,13 @@ void ACWHUD::OpenMap()
 	// 商路地图与任务图谱同级：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsMapActive = true;
+	ApplyJournalPointerMode(this);
 }
 
 void ACWHUD::CloseMap()
 {
 	bIsMapActive = false;
+	RestoreGameplayInputAfterJournal(this);
 }
 
 void ACWHUD::OpenCharacterSheet()

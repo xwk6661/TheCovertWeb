@@ -25,12 +25,16 @@ ASSET_PATH = f"{ASSET_FOLDER}/{ASSET_NAME}"
 HEADER_WBP_PATH = "/Game/UI/Widgets/Components/WBP_CWDossierHeader"
 
 
-def add_quest_card(bp_obj, list_widget, card_idx):
+def add_quest_card(bp_obj, list_widget, card_idx, right_padding=0.0):
     card_name = f"QuestCard{card_idx}"
     card = st.get_subsystem().create_and_add_widget(bp_obj, unreal.Border, card_name, list_widget)
-    st.set_box_slot(card.slot, padding=(0.0, 0.0, 0.0, 10.0),
-                    halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
-    st.set_border_style(card.widget, "UI_Row_ListCard", (18.0, 12.0, 18.0, 12.0), max_corner_px=10.0)
+    st.set_box_slot(
+        card.slot,
+        padding=(0.0, 0.0, right_padding, 0.0),
+        fill=True,
+        valign=unreal.VerticalAlignment.V_ALIGN_FILL,
+    )
+    st.set_border_style(card.widget, "UI_Panel_SideCard", (22.0, 16.0, 22.0, 18.0), max_corner_px=12.0)
 
     body = st.get_subsystem().create_and_add_widget(bp_obj, unreal.VerticalBox, f"{card_name}Body", card.widget)
     header = st.get_subsystem().create_and_add_widget(bp_obj, unreal.HorizontalBox, f"{card_name}Header", body.widget)
@@ -38,21 +42,29 @@ def add_quest_card(bp_obj, list_widget, card_idx):
 
     title = st.get_subsystem().create_and_add_widget(bp_obj, unreal.TextBlock, f"{card_name}Title", header.widget)
     st.set_box_slot(title.slot, fill=True, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    st.style_text(title.widget, f"任务标题 {card_idx + 1}", 15, st.COL_GOLD)
+    st.style_text(title.widget, f"任务标题 {card_idx + 1}", 17, st.COL_GOLD)
 
-    lifecycle = st.get_subsystem().create_and_add_widget(bp_obj, unreal.TextBlock, f"{card_name}Lifecycle", header.widget)
-    st.set_box_slot(lifecycle.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    st.style_text(lifecycle.widget, "进行中", 11, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
+    lifecycle_pill = st.get_subsystem().create_and_add_widget(
+        bp_obj, unreal.Border, f"{card_name}LifecyclePill", header.widget)
+    st.set_box_slot(lifecycle_pill.slot, padding=(12.0, 0.0, 0.0, 0.0),
+                    valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    lifecycle_pill.widget.set_editor_property("background", st.make_solid_brush((0.10, 0.08, 0.04, 0.72)))
+    lifecycle_pill.widget.set_editor_property("padding", unreal.Margin(
+        left=10.0, top=3.0, right=10.0, bottom=3.0))
+
+    lifecycle = st.get_subsystem().create_and_add_widget(
+        bp_obj, unreal.TextBlock, f"{card_name}Lifecycle", lifecycle_pill.widget)
+    st.style_text(lifecycle.widget, "进行中", 10, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
 
     epoch = st.get_subsystem().create_and_add_widget(bp_obj, unreal.TextBlock, f"{card_name}Epoch", body.widget)
-    st.set_box_slot(epoch.slot, padding=(0.0, 2.0, 0.0, 4.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
-    st.style_text(epoch.widget, "Epoch 1", 10, st.COL_TEXT_SECONDARY)
+    st.set_box_slot(epoch.slot, padding=(0.0, 4.0, 0.0, 6.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
+    st.style_text(epoch.widget, "Epoch 1", 11, st.COL_TEXT_SECONDARY)
 
     for obj_idx in range(4):
         obj = st.get_subsystem().create_and_add_widget(
             bp_obj, unreal.TextBlock, f"{card_name}Obj{obj_idx}", body.widget)
-        st.set_box_slot(obj.slot, padding=(14.0, 2.0, 0.0, 0.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
-        st.style_text(obj.widget, f"○ 目标 {obj_idx + 1}", 12, st.COL_TEXT_PRIMARY, wrap=True)
+        st.set_box_slot(obj.slot, padding=(12.0, 2.0, 0.0, 0.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
+        st.style_text(obj.widget, f"○ 目标 {obj_idx + 1}", 13, st.COL_TEXT_PRIMARY, wrap=True)
     return card
 
 
@@ -109,13 +121,34 @@ def generate():
     st.set_anchors(divider.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (32.0, 90.0, 32.0, 1.0))
     divider.widget.set_brush(st.make_solid_brush(st.COL_HAIRLINE))
 
+    threads_caption = sub.create_and_add_widget(bp, unreal.TextBlock, "ThreadsCaptionText", panel.widget)
+    st.set_canvas_slot(threads_caption, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (40.0, 100.0), (420.0, 22.0))
+    st.style_text(threads_caption.widget, "追踪中的因果链", 12, st.COL_BRASS)
+
+    threads_caption_en = sub.create_and_add_widget(bp, unreal.TextBlock, "ThreadsCaptionEnText", panel.widget)
+    st.set_canvas_slot(threads_caption_en, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-40.0, 102.0), auto_size=True)
+    st.style_text(threads_caption_en.widget, "TRACKED THREADS · DYNAMIC WEB", 10,
+                  st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
+
+    threads_rule = sub.create_and_add_widget(bp, unreal.Image, "ThreadsRule", panel.widget)
+    st.set_anchors(threads_rule.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (32.0, 130.0, 32.0, 1.0))
+    threads_rule.widget.set_brush(st.make_solid_brush(st.COL_HAIRLINE))
+
+    watermark = sub.create_and_add_widget(bp, unreal.Image, "QuestLogWatermark", panel.widget)
+    st.set_canvas_slot(watermark, (1.0, 1.0), (1.0, 1.0), (1.0, 1.0), (-44.0, -56.0), (420.0, 420.0))
+    watermark.widget.set_brush(st.make_catalog_brush("UI_Compass_Rose", tint=(0.85, 0.69, 0.34, 0.05)))
+
     scroll = sub.create_and_add_widget(bp, unreal.ScrollBox, "QuestListScroll", panel.widget)
-    st.set_stretch(scroll, (0.0, 0.0), (1.0, 1.0), (28.0, 106.0, 28.0, 52.0))
+    st.set_stretch(scroll, (0.0, 0.0), (1.0, 1.0), (28.0, 144.0, 28.0, 52.0))
     scroll.widget.set_editor_property("scroll_bar_visibility", unreal.SlateVisibility.VISIBLE)
 
     quest_list = sub.create_and_add_widget(bp, unreal.VerticalBox, "QuestListBox", scroll.widget)
-    for card_idx in range(12):
-        add_quest_card(bp, quest_list.widget, card_idx)
+    for row_idx in range(6):
+        card_row = sub.create_and_add_widget(bp, unreal.HorizontalBox, f"QuestRow{row_idx}", quest_list.widget)
+        st.set_box_slot(card_row.slot, padding=(0.0, 0.0, 0.0, 14.0),
+                        halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
+        add_quest_card(bp, card_row.widget, row_idx * 2, right_padding=12.0)
+        add_quest_card(bp, card_row.widget, row_idx * 2 + 1, right_padding=0.0)
 
     empty = sub.create_and_add_widget(bp, unreal.TextBlock, "EmptyText", panel.widget)
     st.set_canvas_slot(empty, (0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.0, 0.0), (720.0, 32.0))

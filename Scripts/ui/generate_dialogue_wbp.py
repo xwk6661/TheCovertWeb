@@ -270,7 +270,8 @@ def generate_panel_wbp(choice_bp):
     FEATHER_STEPS = 36
     BAND_TOTAL_H = BAND_CONTENT_H + FEATHER_H
     FEATHER_FRAC = FEATHER_H / BAND_TOTAL_H
-    COLUMN_W = 1340.0
+    COLUMN_W = 1500.0
+    DECK_W = 1616.0
     band = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueBottomBand", root.widget)
     set_anchors(band.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0, 0.0, BAND_TOTAL_H), auto_size=False)
 
@@ -304,6 +305,19 @@ def generate_panel_wbp(choice_bp):
     set_anchors(top_hairline.slot, (0.0, FEATHER_FRAC), (1.0, FEATHER_FRAC), (0.0, 0.0), (0.0, 0.0, 0.0, 1.0), auto_size=False)
     top_hairline.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.32)))
 
+    # Floating conversation deck: anchors the wider reading column instead of
+    # leaving dialogue weight clamped to one side of the full-width letterbox.
+    deck = subsystem.create_and_add_widget(bp, unreal.Image, "DialogueDeck", band.widget)
+    set_anchors(
+        deck.slot,
+        (0.5, FEATHER_FRAC),
+        (0.5, 1.0),
+        (0.5, 0.0),
+        (0.0, 6.0, DECK_W, 4.0),
+        auto_size=False,
+    )
+    deck.widget.set_brush(make_catalog_brush("UI_Panel_SideCard", box=True, tint=COL_WHITE, max_corner_px=18.0))
+
     # Centered reading column (single source of truth for header / body / choices).
     content_col = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueContentColumn", band.widget)
     set_anchors(
@@ -325,18 +339,20 @@ def generate_panel_wbp(choice_bp):
     portrait_frame.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     crest = subsystem.create_and_add_widget(bp, unreal.Image, "CrestImage", content_col.widget)
-    set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 78.0), (24.0, 24.0))
+    set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), (52.0, 52.0))
     crest.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     badge_border = subsystem.create_and_add_widget(bp, unreal.Border, "HeaderBadgeBorder", content_col.widget)
-    set_canvas_slot(badge_border, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 78.0), auto_size=True)
-    badge_border.widget.set_editor_property("background", make_solid_brush((0.0, 0.0, 0.0, 0.0)))
+    set_canvas_slot(badge_border, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), auto_size=True)
+    badge_border.widget.set_editor_property("background", make_solid_brush((0.10, 0.08, 0.04, 0.72)))
+    badge_border.widget.set_editor_property("padding", unreal.Margin(
+        left=14.0, top=12.0, right=14.0, bottom=12.0))
     badge_border.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
     badge_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "HeaderBadgeText", badge_border.widget)
-    style_text(badge_txt.widget, "NPC", 10, COL_BRASS)
+    style_text(badge_txt.widget, "NPC", 12, COL_GOLD, justify=unreal.TextJustify.CENTER)
 
     title = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TitleText", content_col.widget)
-    set_anchors(title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (82.0, 0.0, 0.0, 44.0))
+    set_anchors(title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (82.0, 0.0, 240.0, 44.0))
     style_text(title.widget, "渡口管事 · 维恩", 26, COL_GOLD)
 
     emo_icon = subsystem.create_and_add_widget(bp, unreal.Image, "EmotionIcon", content_col.widget)
@@ -344,7 +360,7 @@ def generate_panel_wbp(choice_bp):
     emo_icon.widget.set_brush(make_catalog_brush("UI_Emo_Suspicious", tint=COL_WHITE))
 
     subtitle = subsystem.create_and_add_widget(bp, unreal.TextBlock, "SubtitleText", content_col.widget)
-    set_anchors(subtitle.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (104.0, 46.0, 0.0, 22.0))
+    set_anchors(subtitle.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (104.0, 46.0, 240.0, 22.0))
     style_text(subtitle.widget, "黑河船帮 · 神色戒备", 12, COL_BRASS)
 
     speaker_div = subsystem.create_and_add_widget(bp, unreal.Image, "SpeechAccentBar", content_col.widget)
@@ -365,7 +381,7 @@ def generate_panel_wbp(choice_bp):
 
     body = subsystem.create_and_add_widget(bp, unreal.TextBlock, "BodyText", speech_box.widget)
     set_box_slot(body.slot, halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
-    style_text(body.widget, "货单上写的是橡港谷物，可你的船吃水深得像铅块……说说看，你到底往黑河码头运了什么？", 18, COL_TEXT_PRIMARY, wrap=True)
+    style_text(body.widget, "货单上写的是橡港谷物，可你的船吃水深得像铅块……说说看，你到底往黑河码头运了什么？", 19, COL_TEXT_PRIMARY, wrap=True)
 
     skip_hint = subsystem.create_and_add_widget(bp, unreal.TextBlock, "SkipHintText", content_col.widget)
     set_canvas_slot(skip_hint, (1.0, 1.0), (1.0, 1.0), (1.0, 1.0), (0.0, -2.0), auto_size=True)

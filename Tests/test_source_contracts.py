@@ -436,6 +436,56 @@ def test_hud_owns_inventory_controller_without_global_side_channel() -> None:
     assert "TWeakObjectPtr<UCWInventoryScreenWidget>" not in hud_inventory
 
 
+def test_quest_log_and_map_open_with_pointer_input_mode() -> None:
+    hud_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/CWHUD.cpp")
+    for function_name in ("OpenQuestLog", "OpenMap"):
+        start = hud_cpp.index(f"void ACWHUD::{function_name}()")
+        body = hud_cpp[start:hud_cpp.index("\n}", start)]
+        assert "ApplyJournalPointerMode(this);" in body, function_name
+    for function_name in ("CloseQuestLog", "CloseMap"):
+        start = hud_cpp.index(f"void ACWHUD::{function_name}()")
+        body = hud_cpp[start:hud_cpp.index("\n}", start)]
+        assert "RestoreGameplayInputAfterJournal(this);" in body, function_name
+
+    pointer_mode = hud_cpp.split("void ApplyJournalPointerMode", 1)[1].split(
+        "void RestoreGameplayInputAfterJournal", 1
+    )[0]
+    assert "bShowMouseCursor = true" in pointer_mode
+    assert "FInputModeGameAndUI" in pointer_mode
+    restore_mode = hud_cpp.split("void RestoreGameplayInputAfterJournal", 1)[1]
+    assert "bShowMouseCursor = false" in restore_mode
+    assert "FInputModeGameOnly" in restore_mode
+
+
+def test_dialogue_header_identity_never_overlaps_body_copy() -> None:
+    generator = source("Scripts/ui/generate_dialogue_wbp.py")
+    assert 'set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), (52.0, 52.0))' in generator
+    assert '(0.0, 78.0), (24.0, 24.0)' not in generator
+
+    dialogue_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/UI/CWDialogueWidget.cpp"
+    )
+    assert "const bool bCrestDrawn = CrestImage" in dialogue_cpp
+    assert "&& !bPortraitDrawn" in dialogue_cpp
+    assert "const float HeaderWidth = bPortraitDrawn" in dialogue_cpp
+    assert "((bCrestDrawn || bShowFallbackBadge) ? 52.0f : 0.0f)" in dialogue_cpp
+
+
+def test_quest_log_cards_have_layered_card_chrome_and_watermark() -> None:
+    generator = source("Scripts/ui/generate_quest_log_wbp.py")
+    assert 'st.set_border_style(card.widget, "UI_Panel_SideCard"' in generator
+    assert 'f"{card_name}LifecyclePill"' in generator
+    assert '"QuestLogWatermark"' in generator
+    assert '"UI_Compass_Rose"' in generator
+    assert "(28.0, 144.0, 28.0, 52.0)" in generator
+
+
+def test_map_labels_reserve_horizontal_clearance() -> None:
+    map_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWMapWidget.cpp")
+    assert "Position - FVector2D(10.0, 4.0)" in map_cpp
+    assert "Position + FVector2D(LabelWidth + 10.0, 22.0)" in map_cpp
+
+
 def test_all_ui_viewmodels_are_presentation_only() -> None:
     model_paths = (
         "Source/TheCovertWeb/Public/UI/CWInventoryViewModel.h",

@@ -182,7 +182,7 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	if (TitleText)
 	{
 		TitleText->SetText(ViewModel.TitleText);
-		ApplyFontSize(TitleText, 24.0f * SafeScale);
+		ApplyFontSize(TitleText, 26.0f * SafeScale);
 	}
 	if (SubtitleText)
 	{
@@ -205,14 +205,9 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 			? ESlateVisibility::SelfHitTestInvisible
 			: ESlateVisibility::Collapsed);
 	}
-	const float PortraitWidth = PortraitImage && bPortraitDrawn ? 68.0f : 0.0f;
-	const float HeaderGap = bPortraitDrawn ? 14.0f : 0.0f;
-	const float HeaderLeft = PortraitWidth + HeaderGap;
-	SetHeaderSlotLeft(TitleText, HeaderLeft);
-	SetHeaderSlotLeft(EmotionIcon, HeaderLeft);
-	SetHeaderSlotLeft(SubtitleText, HeaderLeft + 22.0f);
 
 	const bool bCrestDrawn = CrestImage
+		&& !bPortraitDrawn
 		&& ViewModel.bShowCrest
 		&& ApplyUIKitTexture(CrestImage, ViewModel.CrestAssetId, CWUITheme::GoldTitle);
 	if (CrestImage)
@@ -235,6 +230,21 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 			HeaderBadgeText->SetText(ViewModel.HeaderBadgeText);
 		}
 	}
+
+	// Header identity block: portrait > faction crest > letter badge. The text
+	// column shifts right by exactly one identity block so the crest never
+	// collides with the opening quote of the body copy.
+	const bool bShowFallbackBadge = ViewModel.bShowFallbackBadge
+		&& !bPortraitDrawn
+		&& !bCrestDrawn;
+	const float HeaderWidth = bPortraitDrawn
+		? 68.0f
+		: ((bCrestDrawn || bShowFallbackBadge) ? 52.0f : 0.0f);
+	const float HeaderGap = HeaderWidth > 0.0f ? 14.0f : 0.0f;
+	const float HeaderLeft = HeaderWidth + HeaderGap;
+	SetHeaderSlotLeft(TitleText, HeaderLeft);
+	SetHeaderSlotLeft(EmotionIcon, HeaderLeft);
+	SetHeaderSlotLeft(SubtitleText, HeaderLeft + 22.0f);
 
 	const bool bEmotionDrawn = EmotionIcon
 		&& ViewModel.bShowEmotion
@@ -270,7 +280,7 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	{
 		BodyText->SetText(ViewModel.BodyText);
 		BodyText->SetColorAndOpacity(FSlateColor(ViewModel.BodyTextColor));
-		ApplyFontSize(BodyText, 18.0f * SafeScale);
+		ApplyFontSize(BodyText, 19.0f * SafeScale);
 	}
 
 	if (bWasTypewriterComplete && !ViewModel.bTypewriterComplete)
