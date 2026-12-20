@@ -171,7 +171,7 @@ def generate():
 
     footer = sub.create_and_add_widget(bp, unreal.TextBlock, "FooterText", main_canvas.widget)
     st.set_canvas_slot(footer, (0.5, 1.0), (0.5, 1.0), (0.5, 1.0), (0.0, -20.0), auto_size=True)
-    st.style_text(footer.widget, "[M / Esc] 关闭地图", 12, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
+    st.style_text(footer.widget, "[Esc / E] 关闭地图 · 点击页签切换档案页", 12, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
 
     st.compile_and_save(bp, path)
     print(f"[WBP] generated {ASSET_PATH}")

@@ -36,7 +36,7 @@ void UCWMapController::BuildViewModel(ACWHUD* HUD, bool bOpen, FCWMapViewModel& 
 	OutModel.LegendTitleText = FText::FromString(TEXT("地标索引"));
 	OutModel.LegendSubtitleText = FText::FromString(TEXT("TRACKED LOCATIONS"));
 	OutModel.LegendEmptyText = FText::FromString(TEXT("尚未记录任何地标。"));
-	OutModel.FooterText = FText::FromString(TEXT("[M / Esc] 关闭地图　·　点击页签切换档案页"));
+	OutModel.FooterText = FText::FromString(TEXT("[Esc / E] 关闭地图　·　点击页签切换档案页"));
 	OutModel.PlayerLabelText = FText::FromString(TEXT("你"));
 	if (!HUD || !bOpen)
 	{
