@@ -138,6 +138,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "CW|Strategy|Telemetry")
 	FOnCognitiveTelemetryUpdated OnTelemetryUpdated;
 
+	/** @brief 读档时清空管线 B 在途请求表与抑制标志，防止旧档异步回调污染新世界状态 */
+	void CancelAllInFlightForLoad();
+
 protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);

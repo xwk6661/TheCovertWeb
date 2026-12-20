@@ -42,7 +42,7 @@ void UCWInteractionFlowDispatcher::PreviewChannel3Odds(
 	float& OutSuccessProbability,
 	ECWNegotiationBand& OutBand)
 {
-	// 1. 锚点记忆威慑加成：优先读取三层记忆组件，兼顾旧 AnchorLedger 阈值
+	// 1. 锚点记忆威慑加成：统一从权威三层记忆组件读取最高威慑严重度
 	int32 AnchorDeterrenceMod = 0;
 	if (NPCStats)
 	{
@@ -51,16 +51,6 @@ void UCWInteractionFlowDispatcher::PreviewChannel3Odds(
 		if (MemComp && MemComp->GetMaxDeterrenceSeverity() >= 80)
 		{
 			AnchorDeterrenceMod += 15;
-		}
-		else
-		{
-			for (const FCWMemoryEntry& Mem : NPCStats->AnchorLedger)
-			{
-				if (Mem.Severity >= 80)
-				{
-					AnchorDeterrenceMod += 15;
-				}
-			}
 		}
 	}
 

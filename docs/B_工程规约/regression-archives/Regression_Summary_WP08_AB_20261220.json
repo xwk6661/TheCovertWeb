@@ -1,0 +1,8 @@
+{
+  "Scenario": "wp08_strategy_ab",
+  "Status": "PASS",
+  "BudgetGovernance": { "SessionSoftBudgetCap": 36, "GroupB_CombinedCalls": 6, "WithinBudget": true, "GroupB_SalvageCount": 0 },
+  "GroupA_DeterministicOnly": { "PresetQuests": 4, "DynamicBranches": 1, "PlayableDynamicHooks": 1, "SocialDealsAndRumors": 0, "AlternativeResolutions": 0, "LLMCalls": 0 },
+  "GroupB_DualPipelineAB":    { "PresetQuests": 4, "DynamicBranches": 5, "PlayableDynamicHooks": 8, "SocialDealsAndRumors": 3, "AlternativeResolutions": 5, "LLMCalls": 6 },
+  "UpliftDelta": { "DynamicBranchDelta": 4, "PlayableHookDelta": 7, "SocialStrategyDelta": 3, "AlternativeResolutionDelta": 5 }
+}

@@ -14,7 +14,12 @@
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Interaction/CWSmartObjectRegistrySubsystem.h"
 #include "AI/CWAIController.h"
+#include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCMemoryComponent.h"
+#include "AI/CWNPCStrategyService.h"
+#include "AI/CWQuestArbiterService.h"
+#include "Dialogue/CWSemanticProvider.h"
+#include "Interaction/CWInteractableActor.h"
 #include "Core/CWHUD.h"
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
@@ -26,6 +31,7 @@
 #include "Serialization/JsonReader.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Core/CWLog.h"
 
 
@@ -179,6 +185,25 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	}
 	WorldPropsObj->SetBoolField(TEXT("SceneBarrier_Retracted"), bGateBarrierRetracted);
 
+	// 5b. 采集关卡内所有可交互实体状态（门禁/宝箱/尸体/告示板等的激活、开关、锁具与调查态）
+	TArray<TSharedPtr<FJsonValue>> InteractableArray;
+	for (TActorIterator<ACWInteractableActor> IntIt(World); IntIt; ++IntIt)
+	{
+		ACWInteractableActor* Interactable = *IntIt;
+		if (!Interactable || Interactable->InteractableID.IsNone())
+		{
+			continue;
+		}
+		TSharedRef<FJsonObject> IntObj = MakeShared<FJsonObject>();
+		IntObj->SetStringField(TEXT("InteractableID"), Interactable->InteractableID.ToString());
+		IntObj->SetBoolField(TEXT("bIsActive"), Interactable->bIsActive);
+		IntObj->SetBoolField(TEXT("bIsOpened"), Interactable->bIsOpened);
+		IntObj->SetBoolField(TEXT("bIsLocked"), Interactable->bIsLocked);
+		IntObj->SetBoolField(TEXT("bHasBeenInvestigated"), Interactable->bHasBeenInvestigated);
+		IntObj->SetBoolField(TEXT("bHiddenInGame"), Interactable->IsHidden());
+		InteractableArray.Add(MakeShared<FJsonValueObject>(IntObj));
+	}
+
 	// 6. 装配完整 Payload 数据包
 	TSharedRef<FJsonObject> PayloadObj = MakeShared<FJsonObject>();
 	if (WorldDeltaObj.IsValid())
@@ -230,6 +255,7 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	PayloadObj->SetArrayField(TEXT("NPCs"), NPCArray);
 	PayloadObj->SetArrayField(TEXT("WorldItems"), ItemArray);
 	PayloadObj->SetObjectField(TEXT("WorldProps"), WorldPropsObj);
+	PayloadObj->SetArrayField(TEXT("Interactables"), InteractableArray);
 	if (const UCWWorldClockSubsystem* Clock = World->GetSubsystem<UCWWorldClockSubsystem>())
 	{
 		PayloadObj->SetNumberField(TEXT("WorldClockHour"), Clock->GetCurrentHour());
@@ -281,9 +307,35 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	HeaderObj->SetNumberField(TEXT("Health"), PlayerRec.CurrentHealth);
 	HeaderObj->SetNumberField(TEXT("MaxHealth"), 80.0f + (PlayerRec.Endurance * 20.0f));
 	HeaderObj->SetStringField(TEXT("LocationName"), LocationName);
-	HeaderObj->SetStringField(TEXT("ActiveQuestSummary"),
-		UCWContentRegistrySubsystem::ResolveMetadataString(
-			Manager, FName(TEXT("Save.ActiveQuestSummary.Default")), TEXT("Quest in progress")));
+	FString ResolvedQuestSummary;
+	if (const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
+	{
+		const TArray<FCWQuestRuntimeState> ActiveQuests = QuestWeb->GetActiveQuestsSnapshot(GM->WorldState);
+		if (ActiveQuests.Num() > 0)
+		{
+			ResolvedQuestSummary = QuestWeb->GetQuestTitle(ActiveQuests[0].QuestID);
+			if (ResolvedQuestSummary.IsEmpty())
+			{
+				ResolvedQuestSummary = ActiveQuests[0].QuestID.ToString();
+			}
+		}
+	}
+	if (ResolvedQuestSummary.IsEmpty())
+	{
+		ResolvedQuestSummary = UCWContentRegistrySubsystem::ResolveMetadataString(
+			Manager, FName(TEXT("Save.ActiveQuestSummary.Default")), TEXT("Quest in progress"));
+	}
+	HeaderObj->SetStringField(TEXT("ActiveQuestSummary"), ResolvedQuestSummary);
+	HeaderObj->SetStringField(TEXT("MapName"), UGameplayStatics::GetCurrentLevelName(World, true));
+	FString ActivePackIDStr;
+	if (const UCWContentRegistrySubsystem* ContentReg = UCWContentRegistrySubsystem::Get(World))
+	{
+		if (!ContentReg->GetActivePackID().IsNone())
+		{
+			ActivePackIDStr = ContentReg->GetActivePackID().ToString();
+		}
+	}
+	HeaderObj->SetStringField(TEXT("PackID"), ActivePackIDStr);
 	HeaderObj->SetNumberField(TEXT("Checksum"), static_cast<double>(Manager->ComputePayloadChecksum(PayloadString)));
 
 	// 8. 组装根对象并执行原子磁盘写入 (.tmp -> .bak -> target)
@@ -462,6 +514,63 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+	// 0. 跨内容包安全校验（若存档头与当前场景均携带有效 PackID 且不一致，拒绝误读）
+	{
+		const TSharedPtr<FJsonObject>* PreCheckHeader = nullptr;
+		FString SavedPackID;
+		if (RootObject->TryGetObjectField(TEXT("Header"), PreCheckHeader) && PreCheckHeader && (*PreCheckHeader).IsValid())
+		{
+			(*PreCheckHeader)->TryGetStringField(TEXT("PackID"), SavedPackID);
+		}
+		if (!SavedPackID.IsEmpty())
+		{
+			if (const UCWContentRegistrySubsystem* ContentReg = UCWContentRegistrySubsystem::Get(World))
+			{
+				const FName ActivePack = ContentReg->GetActivePackID();
+				if (!ActivePack.IsNone() && !ActivePack.ToString().Equals(SavedPackID, ESearchCase::IgnoreCase))
+				{
+					UE_LOG(LogCW, Warning, TEXT("[SaveManager] 拒绝跨内容包读档：存档=%s，当前场景=%s"),
+						*SavedPackID, *ActivePack.ToString());
+					if (APlayerController* GuardPC = World->GetFirstPlayerController())
+					{
+						if (ACWHUD* GuardHUD = Cast<ACWHUD>(GuardPC->GetHUD()))
+						{
+							GuardHUD->ShowNotification(
+								FString::Printf(TEXT("【系统读取】存档所属场景（%s）与当前关卡不匹配，已拦截！"), *SavedPackID),
+								FLinearColor(1.0f, 0.35f, 0.35f));
+						}
+					}
+					return false;
+				}
+			}
+		}
+	}
+
+	// 0b. 取消全部在途异步 LLM 请求与仲裁/策略任务，防止旧档回调污染新世界状态
+	if (GM->SemanticProvider)
+	{
+		GM->SemanticProvider->CancelAllRequests();
+	}
+	if (UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>())
+	{
+		StrategySvc->CancelAllInFlightForLoad();
+	}
+	if (UCWQuestArbiterService* ArbiterSvc = World->GetSubsystem<UCWQuestArbiterService>())
+	{
+		ArbiterSvc->CancelAllInFlightForLoad();
+	}
+	if (APlayerController* PrePC = World->GetFirstPlayerController())
+	{
+		if (ACWHUD* PreHUD = Cast<ACWHUD>(PrePC->GetHUD()); PreHUD && PreHUD->IsAnyModalOpen())
+		{
+			PreHUD->CloseAllModalStates();
+			PrePC->bShowMouseCursor = false;
+			FInputModeGameOnly GameOnlyMode;
+			PrePC->SetInputMode(GameOnlyMode);
+			UGameplayStatics::SetGamePaused(World, false);
+		}
+	}
+
 	// 1. 恢复 WorldSimulation 增量因果状态
 	bool bWorldRestored = false;
 	const TSharedPtr<FJsonObject>* PayloadObj;
@@ -520,6 +629,10 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			if (UCWNPCMemoryComponent* MemComp = LoadedNPC->GetMemoryComponent())
 			{
 				MemComp->LoadFromWorldState(GM->WorldState);
+			}
+			if (UCWNPCCognitiveComponent* CogComp = LoadedNPC->GetCognitiveComponent())
+			{
+				CogComp->ResetRuntimeStateForLoad();
 			}
 		}
 	}
@@ -811,6 +924,56 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 						ActIt->SetActorEnableCollision(!bRetracted);
 						break;
 					}
+				}
+			}
+		}
+	}
+
+	// 5b. 恢复关卡内所有可交互实体状态（门禁/宝箱/尸体/告示板等）
+	if (PayloadObj && PayloadObj->IsValid())
+	{
+		const TArray<TSharedPtr<FJsonValue>>* InteractableArray = nullptr;
+		if ((*PayloadObj)->TryGetArrayField(TEXT("Interactables"), InteractableArray) && InteractableArray)
+		{
+			TMap<FName, TSharedPtr<FJsonObject>> SavedInteractables;
+			for (const TSharedPtr<FJsonValue>& Val : *InteractableArray)
+			{
+				TSharedPtr<FJsonObject> IntObj = Val.IsValid() ? Val->AsObject() : nullptr;
+				FString IntIDStr;
+				if (IntObj.IsValid() && IntObj->TryGetStringField(TEXT("InteractableID"), IntIDStr) && !IntIDStr.IsEmpty())
+				{
+					SavedInteractables.Add(FName(*IntIDStr), IntObj);
+				}
+			}
+
+			for (TActorIterator<ACWInteractableActor> IntIt(World); IntIt; ++IntIt)
+			{
+				ACWInteractableActor* Interactable = *IntIt;
+				if (!Interactable)
+				{
+					continue;
+				}
+				if (const TSharedPtr<FJsonObject>* FoundObj = SavedInteractables.Find(Interactable->InteractableID); FoundObj && FoundObj->IsValid())
+				{
+					bool bSavedActive = Interactable->bIsActive;
+					bool bSavedOpened = Interactable->bIsOpened;
+					bool bSavedLocked = Interactable->bIsLocked;
+					bool bSavedInvestigated = Interactable->bHasBeenInvestigated;
+					(*FoundObj)->TryGetBoolField(TEXT("bIsActive"), bSavedActive);
+					(*FoundObj)->TryGetBoolField(TEXT("bIsOpened"), bSavedOpened);
+					(*FoundObj)->TryGetBoolField(TEXT("bIsLocked"), bSavedLocked);
+					(*FoundObj)->TryGetBoolField(TEXT("bHasBeenInvestigated"), bSavedInvestigated);
+					Interactable->ApplySavedState(bSavedActive, bSavedOpened, bSavedLocked, bSavedInvestigated);
+					bool bHidden = false;
+					if ((*FoundObj)->TryGetBoolField(TEXT("bHiddenInGame"), bHidden))
+					{
+						Interactable->SetActorHiddenInGame(bHidden);
+						Interactable->SetActorEnableCollision(!bHidden);
+					}
+				}
+				if (Interactable->IsContainerLikeType())
+				{
+					Interactable->SyncOpenedStateFromContainer(GM->WorldState);
 				}
 			}
 		}

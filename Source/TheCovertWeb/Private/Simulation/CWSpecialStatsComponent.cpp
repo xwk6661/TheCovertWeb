@@ -59,64 +59,6 @@ int32 UCWSpecialStatsComponent::GetDerivedSkill(FName SkillName) const
 	return FMath::Clamp(BaseValue + LevelUpVal + ModVal, 0, 100);
 }
 
-void UCWSpecialStatsComponent::AddMemory(const FCWMemoryEntry& NewMemory)
-{
-	if (NewMemory.Severity >= 50)
-	{
-		// 严重度 >= 50: 记入底账 AnchorLedger (容量上限 2 条)
-		bool bFound = false;
-		for (FCWMemoryEntry& Existing : AnchorLedger)
-		{
-			// 若同主体已有恩怨，取严重度更高者覆盖
-			if (Existing.SubjectID == NewMemory.SubjectID)
-			{
-				if (NewMemory.Severity > Existing.Severity)
-				{
-					Existing = NewMemory;
-				}
-				bFound = true;
-				break;
-			}
-		}
-
-		if (!bFound)
-		{
-			// 槽位已满时，淘汰严重度最低的一条
-			if (AnchorLedger.Num() >= 2)
-			{
-				int32 LowestIdx = 0;
-				for (int32 i = 1; i < AnchorLedger.Num(); ++i)
-				{
-					if (AnchorLedger[i].Severity < AnchorLedger[LowestIdx].Severity)
-					{
-						LowestIdx = i;
-					}
-				}
-				AnchorLedger.RemoveAt(LowestIdx);
-			}
-			AnchorLedger.Add(NewMemory);
-		}
-	}
-	else
-	{
-		// 严重度 < 50: 记入近期滑动窗 RecentWindow (容量上限 3 条，标准 FIFO 淘汰)
-		if (RecentWindow.Num() >= 3)
-		{
-			RecentWindow.RemoveAt(0);
-		}
-		RecentWindow.Add(NewMemory);
-	}
-
-	// WP-06: 同步吸收进同宿主 NPC 的三层记忆组件（统一长期检索与存档）
-	if (const AActor* OwnerActor = GetOwner())
-	{
-		if (UCWNPCMemoryComponent* MemComp = OwnerActor->FindComponentByClass<UCWNPCMemoryComponent>())
-		{
-			MemComp->IngestLegacyMemoryEntry(NewMemory);
-		}
-	}
-}
-
 void UCWSpecialStatsComponent::ArchiveSettledMemories(FName QuestID, UCWWorldSimulation* WorldSimulation)
 {
 	if (const AActor* OwnerActor = GetOwner())
@@ -126,39 +68,6 @@ void UCWSpecialStatsComponent::ArchiveSettledMemories(FName QuestID, UCWWorldSim
 			MemComp->MarkQuestMemoriesSettled(QuestID, WorldSimulation);
 		}
 	}
-	// 任务结案时，将属于该任务的恩怨转化为全局因果事实，并从底账中移除
-	for (int32 i = AnchorLedger.Num() - 1; i >= 0; --i)
-	{
-		if (AnchorLedger[i].LinkedQuestID == QuestID)
-		{
-			if (WorldSimulation)
-			{
-				FCWSemanticEntry Fact;
-				Fact.EntryID = FName(*FString::Printf(TEXT("Settled_%s_%s"), *QuestID.ToString(), *AnchorLedger[i].SubjectID.ToString()));
-				Fact.PayloadType = ECWPayloadType::WorldFact;
-				Fact.DisplayName = FText::FromString(FString::Printf(TEXT("恩怨已了结：%s"), *AnchorLedger[i].EventTag.ToString()));
-				Fact.AtomicTuple.CategoryTag = FGameplayTag::RequestGameplayTag(TEXT("Cat.Fact.WorldAction"));
-				Fact.AtomicTuple.SubjectEntityID = AnchorLedger[i].SubjectID;
-				Fact.AtomicTuple.ActionOrEffectTag = AnchorLedger[i].EventTag;
-				Fact.AtomicTuple.StateOrAuthTag = FGameplayTag::RequestGameplayTag(TEXT("Mod.Verified_Fact"));
-				WorldSimulation->AddGlobalFact(Fact);
-			}
-			AnchorLedger.RemoveAt(i);
-		}
-	}
-}
-
-void UCWSpecialStatsComponent::AddSemanticPayload(const FCWSemanticEntry& Entry)
-{
-	for (FCWSemanticEntry& Existing : SemanticEntries)
-	{
-		if (Existing.EntryID == Entry.EntryID)
-		{
-			Existing.StackCount += Entry.StackCount;
-			return;
-		}
-	}
-	SemanticEntries.Add(Entry);
 }
 
 uint64 UCWSpecialStatsComponent::ComputeCheckSeed(int64 SaveGameSeed, const FGuid& InNPCGuid, FName QuestNodeID)
@@ -187,13 +96,16 @@ bool UCWSpecialStatsComponent::EvaluateNegotiationCheck(
 {
 	bOutTriggeredFloorProtection = false;
 
-	// 1. 统计底账中的严重恩怨威慑减益 (Severity >= 80 导致难度增加 +15)
+	// 1. 从权威三层记忆组件查询严重恩怨威慑减益 (Severity >= 80 导致难度抵扣 +15)
 	int32 AnchorDeterrenceMod = 0;
-	for (const FCWMemoryEntry& Mem : AnchorLedger)
+	if (const AActor* OwnerActor = GetOwner())
 	{
-		if (Mem.Severity >= 80)
+		if (const UCWNPCMemoryComponent* MemComp = OwnerActor->FindComponentByClass<UCWNPCMemoryComponent>())
 		{
-			AnchorDeterrenceMod += 15;
+			if (MemComp->GetMaxDeterrenceSeverity() >= 80)
+			{
+				AnchorDeterrenceMod += 15;
+			}
 		}
 	}
 
@@ -498,15 +410,16 @@ ECWDispositionLevel UCWSpecialStatsComponent::GetDispositionLevelTowards(const U
 		}
 	}
 
-	// 2. 检查底账仇恨记忆 (AnchorLedger: 铭心恩怨)
+	// 2. 从权威三层记忆组件检查针对对方的仇恨/威慑记忆
 	if (OtherChar)
 	{
-		FName OtherID = OtherChar->RoleName;
-		for (const FCWMemoryEntry& Mem : AnchorLedger)
+		if (const AActor* OwnerActor = GetOwner())
 		{
-			if (Mem.SubjectID == OtherID || Mem.SubjectID == FName(TEXT("Player")))
+			if (const UCWNPCMemoryComponent* MemComp = OwnerActor->FindComponentByClass<UCWNPCMemoryComponent>())
 			{
-				if (Mem.Severity >= 50)
+				const int32 SeverityOther = OtherChar->RoleName.IsNone() ? 0 : MemComp->GetMaxDeterrenceSeverity(OtherChar->RoleName);
+				const int32 SeverityPlayer = MemComp->GetMaxDeterrenceSeverity(FName(TEXT("Player")));
+				if (FMath::Max(SeverityOther, SeverityPlayer) >= 50)
 				{
 					return ECWDispositionLevel::Hostile;
 				}
@@ -556,26 +469,4 @@ ECWDispositionLevel UCWSpecialStatsComponent::GetDispositionLevelTowards(const U
 	}
 
 	return ECWDispositionLevel::Neutral;
-}
-
-void UCWSpecialStatsComponent::RecordGrievance(FName InSourceEntity, FText InDescription, int32 Severity)
-{
-	FCWMemoryEntry NewEntry;
-	NewEntry.Timestamp = FDateTime::UtcNow().ToUnixTimestamp();
-	NewEntry.SubjectID = InSourceEntity;
-	NewEntry.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Grievance"), false);
-	NewEntry.Description = InDescription;
-	NewEntry.Severity = FMath::Clamp(Severity, 1, 100);
-	AddMemory(NewEntry);
-}
-
-void UCWSpecialStatsComponent::RecordFavor(FName InSourceEntity, FText InDescription, int32 Benefit)
-{
-	FCWMemoryEntry NewEntry;
-	NewEntry.Timestamp = FDateTime::UtcNow().ToUnixTimestamp();
-	NewEntry.SubjectID = InSourceEntity;
-	NewEntry.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Act.Favor.Received"), false);
-	NewEntry.Description = InDescription;
-	NewEntry.Severity = FMath::Clamp(Benefit, 1, 100);
-	AddMemory(NewEntry);
 }

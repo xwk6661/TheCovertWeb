@@ -237,7 +237,6 @@ FGuid UCWHttpSemanticProvider::RequestCognitivePlanAsync(
 	const float RequestedTimeout = (TimeoutSecOverride > 0.1f) ? TimeoutSecOverride : Client->DefaultTimeoutSeconds;
 	const float EffectiveTimeout = FMath::Clamp(RequestedTimeout, 3.5f, 30.0f);
 	const int32 EffectiveTokens = FMath::Clamp(MaxTokens > 0 ? MaxTokens : 1536, 64, 4096);
-	Client->bDisableThinking = true;
 
 	return Client->SendChatCompletionAsync(
 		SysPrompt,

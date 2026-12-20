@@ -1,0 +1,15 @@
+{
+  "Scenario": "blackriver_trade",
+  "Status": "ALL_PASS",
+  "BlackRiverTradeSuite": true,
+  "Passed": 6,
+  "Total": 6,
+  "Cases": [
+    {"CaseID": "BR-01_BootAndEntities", "Passed": true, "ElapsedMs": 1.16, "Detail": "MissingNPCs=0 MissingProps=0 Coins=80 Quests=4 TruthClean=1"},
+    {"CaseID": "BR-02_Q1_LegalEvidencePath", "Passed": true, "ElapsedMs": 0.63, "Detail": "Chose=1 Q1Resolved=1"},
+    {"CaseID": "BR-03_TradeAndBribeRules", "Passed": true, "ElapsedMs": 0.44, "Detail": "Lockpick=1 Charter=1 Token=1 Spent=120"},
+    {"CaseID": "BR-04_Q2_HerbDestructionTruth", "Passed": true, "ElapsedMs": 1.98, "Detail": "Destroyed=1 TruthSet=1 ItemGone=1"},
+    {"CaseID": "BR-05_Q4_UpheavalConvergence", "Passed": true, "ElapsedMs": 24.47, "Detail": "ZoneCtrl=1 SupplyRestored=1 Q2Resolved=1"},
+    {"CaseID": "BR-06_SaveLoadRoundtrip", "Passed": true, "ElapsedMs": 90.76, "Detail": "Loaded=1 Q1Restored=1 TruthRestored=1 LockpickRestored=1"}
+  ]
+}

@@ -362,36 +362,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CW|UIKit")
 	bool HasUIKitTexture(FName AssetId);
 
-	/** @brief 拉伸绘制一张素材（整图，非九宫格） */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	bool DrawUIKitTexture(FName AssetId, float X, float Y, float W, float H,
-		const FLinearColor& Tint = FLinearColor::White, float Rotation = 0.0f);
-
-	/** @brief 九宫格拉伸绘制（面板/框体/槽位/条形件；MaxCornerPx>0 时限制角块最大视觉像素） */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	bool DrawUIKitBrush(FName AssetId, float X, float Y, float W, float H,
-		const FLinearColor& Tint = FLinearColor::White, float MaxCornerPx = 0.0f);
-
-	/** @brief 动态测宽胶囊标签（自动按 GetTextSize 计算宽度并右对齐，杜绝文字溢出） */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	void DrawUIKitTagPill(const FString& Label, const FLinearColor& TextColor,
-		float RightX, float CenterY, float Height = 24.0f, float Scale = 0.86f, float MinWidth = 72.0f);
-
-	/** @brief 等比缩放居中绘制（图标/头像/纹章：不拉伸变形） */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	bool DrawUIKitIcon(FName AssetId, float X, float Y, float W, float H,
-		const FLinearColor& Tint = FLinearColor::White);
-
-	/** @brief 状态条成对绘制（底槽九宫格 + 填充条着色）；任一素材缺失返回 false */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	bool DrawUIKitBar(FName TrackId, FName FillId, float X, float Y, float W, float H,
-		float Percent, const FLinearColor& FillTint);
-
-	/** @brief 方形图标快捷入口 */
-	UFUNCTION(BlueprintCallable, Category = "CW|UIKit")
-	bool DrawUIKitIconSize(FName AssetId, float X, float Y, float Size,
-		const FLinearColor& Tint = FLinearColor::White);
-
 	/** @brief 本次运行已成功解析的素材数量（诊断/日志用） */
 	UFUNCTION(BlueprintPure, Category = "CW|UIKit")
 	int32 GetUIKitLoadedCount() const;
@@ -710,10 +680,7 @@ public:
 	 * @return 绘制的总行数
 	 */
 	/** @brief 统一的亮/暗场景高可读文本、精准居中与右对齐绘制 */
-	void DrawShadowedText(const FString& Text, const FLinearColor& Color, float X, float Y,
-		float Scale = 1.0f, float ShadowOffset = 1.2f);
-	void DrawTextCentered(const FString& Text, const FLinearColor& Color,
-		float RectX, float RectY, float RectW, float RectH, float Scale = 1.0f, bool bShadow = true);
+
 
 	/** @brief 清空打字机状态并为下一条回复重新开始逐字播放 */
 	void ResetDialogueTypewriterForNextReply()

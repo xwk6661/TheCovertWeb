@@ -1,0 +1,16 @@
+{
+  "Scenario": "wp09_stress",
+  "Status": "PASS",
+  "WP09_SpatialThrottlingAnd72hStress": true,
+  "Metrics": {
+    "TotalRegisteredNPCs": 48,
+    "SimulatedGameHours": 72,
+    "WallTimeMs": 33.49,
+    "TotalEventsEmitted": 2595,
+    "BoundedEventLogSize": 2048,
+    "WindowEvictedAsExpected": true,
+    "SessionSoftBudgetCap": 36,
+    "PriorityDropFallbackCount": 1,
+    "CircuitBreakerRemainedClosed": true
+  }
+}

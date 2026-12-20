@@ -302,46 +302,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Faction")
 	ECWDispositionLevel GetDispositionLevelTowards(const UCWSpecialStatsComponent* OtherChar, int32 BountyAmount = 0) const;
 
-	/** @deprecated [P2-5] 影子结构 API，请改用 UCWNPCMemoryComponent::RecordEpisodicMemory（v4.2 删除） */
-	UE_DEPRECATED(5.6, "[P2-5] Use UCWNPCMemoryComponent::RecordEpisodicMemory; scheduled removal in v4.2")
-	UFUNCTION(BlueprintCallable, Category = "Memory", meta = (DeprecatedFunction, DeprecationMessage = "Use UCWNPCMemoryComponent memory API"))
-	void RecordGrievance(FName InSourceEntity, FText InDescription, int32 Severity = 60);
 
-	/** @deprecated [P2-5] 影子结构 API，请改用 UCWNPCMemoryComponent::PushWorkingMemory（v4.2 删除） */
-	UE_DEPRECATED(5.6, "[P2-5] Use UCWNPCMemoryComponent::PushWorkingMemory; scheduled removal in v4.2")
-	UFUNCTION(BlueprintCallable, Category = "Memory", meta = (DeprecatedFunction, DeprecationMessage = "Use UCWNPCMemoryComponent memory API"))
-	void RecordFavor(FName InSourceEntity, FText InDescription, int32 Benefit = 40);
-
-	// ---------------------------------------------------------------------------
-	// 双层情境记忆系统 (Dual-Layer Memory)
-	// ---------------------------------------------------------------------------
-
-	/**
-	 * @deprecated [P2-5] 影子结构：权威记忆为 UCWNPCMemoryComponent 三层记忆（v4.2 删除）
-	 * 底账 AnchorLedger: 最多容纳 2 条高严重度铭心恩怨 (Severity >= 50)
-	 */
-	UE_DEPRECATED(5.6, "[P2-5] Shadow memory retired; use UCWNPCMemoryComponent")
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Memory")
-	TArray<FCWMemoryEntry> AnchorLedger;
-
-	/**
-	 * @deprecated [P2-5] 影子结构：权威记忆为 UCWNPCMemoryComponent 三层记忆（v4.2 删除）
-	 * 近期滑动窗 RecentWindow: 最多容纳 3 条日常短暂事件 (FIFO 队列淘汰)
-	 */
-	UE_DEPRECATED(5.6, "[P2-5] Shadow memory retired; use UCWNPCMemoryComponent")
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Memory")
-	TArray<FCWMemoryEntry> RecentWindow;
-
-	// ---------------------------------------------------------------------------
-	// 语义载荷背包 (随身携带的实体道具、线索与事实)
-	// ---------------------------------------------------------------------------
-	/**
-	 * @deprecated [R5] 死存储：全仓零调用方（权威载体为 WorldState 容器/全局事实）。
-	 * 计划 v4.2 移除；保留一版用于存档字段兼容。
-	 */
-	UE_DEPRECATED(5.6, "[R5] Dead storage (zero callers); scheduled removal in v4.2")
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Payloads")
-	TArray<FCWSemanticEntry> SemanticEntries;
 
 	// ---------------------------------------------------------------------------
 	// 核心业务计算函数
@@ -384,19 +345,9 @@ public:
 		int32 ItemValue,
 		bool bTargetAsleep = false);
 
-	/** @deprecated [P2-5] 影子结构 API，请改用 UCWNPCMemoryComponent::IngestLegacyMemoryEntry（v4.2 删除） */
-	UE_DEPRECATED(5.6, "[P2-5] Use UCWNPCMemoryComponent::IngestLegacyMemoryEntry; scheduled removal in v4.2")
-	UFUNCTION(BlueprintCallable, Category = "Memory", meta = (DeprecatedFunction, DeprecationMessage = "Use UCWNPCMemoryComponent memory API"))
-	void AddMemory(const FCWMemoryEntry& NewMemory);
-
-	/** 当特定任务结案达成时，将底账中的恩怨沉淀归档至全局事实库 */
+	/** 当特定任务结案达成时，将三层记忆组件中关联该任务的恩怨沉淀归档至全局事实库 */
 	UFUNCTION(BlueprintCallable, Category = "Memory")
 	void ArchiveSettledMemories(FName QuestID, class UCWWorldSimulation* WorldSimulation);
-
-	/** @deprecated [R5] 请改用 UCWWorldSimulation::AddGlobalFact（v4.2 移除） */
-	UE_DEPRECATED(5.6, "[R5] Use UCWWorldSimulation::AddGlobalFact; scheduled removal in v4.2")
-	UFUNCTION(BlueprintCallable, Category = "Payloads", meta = (DeprecatedFunction, DeprecationMessage = "Use UCWWorldSimulation::AddGlobalFact"))
-	void AddSemanticPayload(const FCWSemanticEntry& Entry);
 
 	/**
 	 * 防 S/L 随机种子计算算法

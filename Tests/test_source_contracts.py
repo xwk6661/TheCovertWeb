@@ -1034,3 +1034,113 @@ def test_modular_sub_widgets_are_presentation_only() -> None:
         text = code_without_comments(path)
         hits = [tok for tok in forbidden if tok in text]
         assert hits == [], f"{path} violates sub-widget purity: {hits}"
+
+
+def test_llm_transport_respects_disable_thinking_config() -> None:
+    import json
+
+    transport_h = code_without_comments(
+        "Source/TheCovertWeb/Public/Dialogue/CWLLMTransportClient.h"
+    )
+    transport_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWLLMTransportClient.cpp"
+    )
+    provider_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWHttpSemanticProvider.cpp"
+    )
+    assert "bool bDisableThinking = false;" in transport_h
+    assert "CW_LLM_DISABLE_THINKING" in transport_cpp
+    assert "<EMPTY_OR_NULL_MESSAGE_CONTENT>" in transport_cpp
+    assert "Client->bDisableThinking = true" not in provider_cpp
+
+    example_cfg = json.loads(
+        (ROOT / "Config" / "aiworld_llm.json.example").read_text(encoding="utf-8")
+    )
+    assert example_cfg["disable_thinking"] is False
+
+
+def test_save_load_cancels_inflight_llm_and_persists_interactables_and_pack_id() -> None:
+    serializer_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Core/CWSaveSerializer.cpp"
+    )
+    save_mgr_h = code_without_comments(
+        "Source/TheCovertWeb/Public/Core/CWSaveManager.h"
+    )
+    save_mgr_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Core/CWSaveManager.cpp"
+    )
+    cog_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWNPCCognitiveComponent.cpp"
+    )
+    interactable_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Interaction/CWInteractableActor.cpp"
+    )
+
+    for token in (
+        'TEXT("Interactables")',
+        'TEXT("MapName")',
+        'TEXT("PackID")',
+        "GetActiveQuestsSnapshot",
+        "CancelAllRequests()",
+        "CancelAllInFlightForLoad()",
+        "ResetRuntimeStateForLoad()",
+        "ApplySavedState(",
+        "CloseAllModalStates()",
+    ):
+        assert token in serializer_cpp, f"CWSaveSerializer.cpp missing {token}"
+
+    assert "FString MapName;" in save_mgr_h
+    assert "FString PackID;" in save_mgr_h
+    assert 'TryGetStringField(TEXT("PackID"), OutMeta.PackID)' in save_mgr_cpp
+    assert "void UCWNPCCognitiveComponent::ResetRuntimeStateForLoad()" in cog_cpp
+    assert "void ACWInteractableActor::ApplySavedState(" in interactable_cpp
+
+
+def test_ui_hud_skips_double_inventory_refresh_and_retires_dead_canvas_draw() -> None:
+    overlays = code_without_comments(
+        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_HudOverlays.cpp"
+    )
+    assert "else if (RootInventoryController" in overlays
+    assert "bShowCharacterSheetPanel || bLastCharacterSheetVisible" in overlays
+    assert "bShowQuestLogPanel || bLastQuestLogVisible" in overlays
+    assert "bShowPausePanel || bLastPauseVisible" in overlays
+
+    hud_h = code_without_comments("Source/TheCovertWeb/Public/Core/CWHUD.h")
+    hud_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/CWHUD.cpp")
+    for dead_fn in (
+        "DrawUIKitTexture",
+        "DrawUIKitBrush",
+        "DrawUIKitTagPill",
+        "DrawUIKitIcon",
+        "DrawUIKitBar",
+        "DrawShadowedText",
+        "DrawTextCentered",
+    ):
+        assert dead_fn not in hud_h, f"CWHUD.h still declares dead {dead_fn}"
+        assert dead_fn not in hud_cpp, f"CWHUD.cpp still defines dead {dead_fn}"
+
+
+def test_special_stats_deprecated_shadow_memory_retired() -> None:
+    stats_h = code_without_comments(
+        "Source/TheCovertWeb/Public/Simulation/CWSpecialStatsComponent.h"
+    )
+    stats_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Simulation/CWSpecialStatsComponent.cpp"
+    )
+    dispatcher_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Interaction/CWInteractionFlowDispatcher.cpp"
+    )
+    assert "UE_DEPRECATED" not in stats_h
+    for retired in (
+        "RecordGrievance",
+        "RecordFavor",
+        "AnchorLedger",
+        "RecentWindow",
+        "SemanticEntries",
+        "AddMemory",
+        "AddSemanticPayload",
+    ):
+        assert retired not in stats_h, f"CWSpecialStatsComponent.h still has {retired}"
+        assert retired not in stats_cpp, f"CWSpecialStatsComponent.cpp still has {retired}"
+    assert "AnchorLedger" not in dispatcher_cpp
+    assert stats_cpp.count("GetMaxDeterrenceSeverity") >= 2

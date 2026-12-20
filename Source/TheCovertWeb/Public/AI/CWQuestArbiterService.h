@@ -98,6 +98,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "CW|QuestArbiter|Telemetry")
 	FOnQuestArbiterTelemetryUpdated OnArbiterTelemetryUpdated;
 
+	/** @brief 读档时清空管线 A 在途请求与冷却表，防止旧档仲裁回调落盘到新档 */
+	void CancelAllInFlightForLoad();
+
 protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);

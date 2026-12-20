@@ -818,3 +818,10 @@ void UCWQuestArbiterService::EmitTelemetryRecord(
 		OnArbiterTelemetryUpdated.Broadcast(Rec);
 	}
 }
+
+void UCWQuestArbiterService::CancelAllInFlightForLoad()
+{
+	InFlightRequests.Empty();
+	LastQuestDispatchTime.Empty();
+	bProcessingEscalations = false;
+}

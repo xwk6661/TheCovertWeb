@@ -1,0 +1,5 @@
+{
+  "Scenario": "wp07_htn",
+  "Status": "PASS",
+  "WP07_DeterministicHTNAndPlanStack": true
+}

@@ -984,6 +984,37 @@ void ACWInteractableActor::TriggerOpenGate()
 	}
 }
 
+void ACWInteractableActor::ApplySavedState(bool bInActive, bool bInOpened, bool bInLocked, bool bInInvestigated)
+{
+	bIsActive = bInActive;
+	bIsOpened = bInOpened;
+	bIsLocked = bInLocked;
+	bHasBeenInvestigated = bInInvestigated;
+
+	if (IsGateLikeType())
+	{
+		if (bIsOpened)
+		{
+			CurrentGateYaw = GateOpenTargetYaw;
+			bIsOpeningGateAnimation = true;
+			if (GateDoorMesh)
+			{
+				GateDoorMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+			}
+		}
+		else
+		{
+			CurrentGateYaw = 0.0f;
+			bIsOpeningGateAnimation = false;
+			if (GateDoorMesh)
+			{
+				GateDoorMesh->SetRelativeRotation(InitialGateRelativeRotation);
+				GateDoorMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			}
+		}
+	}
+}
+
 void ACWInteractableActor::OnWorldEventReceived(const FCWWorldEvent& EmittedEvent)
 {
 	if (IsGateLikeType())

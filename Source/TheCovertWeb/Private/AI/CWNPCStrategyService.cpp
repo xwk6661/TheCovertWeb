@@ -481,3 +481,9 @@ void UCWNPCStrategyService::EmitTelemetryRecord(
 		OnTelemetryUpdated.Broadcast(Rec);
 	}
 }
+
+void UCWNPCStrategyService::CancelAllInFlightForLoad()
+{
+	InFlightRequestMeta.Empty();
+	bSuppressEventReentrancy = false;
+}

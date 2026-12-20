@@ -1,0 +1,5 @@
+{
+  "Scenario": "wp09_stress",
+  "Status": "PASS",
+  "WP09_SpatialThrottlingAnd72hStress": true
+}

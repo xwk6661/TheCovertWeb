@@ -1,0 +1,5 @@
+{
+  "Scenario": "minimal_sandbox",
+  "Status": "PASS",
+  "MinimalDataDrivenSandbox": true
+}

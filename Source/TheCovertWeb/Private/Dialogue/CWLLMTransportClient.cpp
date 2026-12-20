@@ -210,6 +210,18 @@ void UCWLLMTransportClient::EnsureConfigLoaded(bool bForceReload)
 	{
 		ModelName = EnvModel;
 	}
+	const FString EnvDisableThinking = FPlatformMisc::GetEnvironmentVariable(TEXT("CW_LLM_DISABLE_THINKING")).TrimStartAndEnd();
+	if (!EnvDisableThinking.IsEmpty())
+	{
+		if (EnvDisableThinking.Equals(TEXT("1")) || EnvDisableThinking.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+		{
+			bDisableThinking = true;
+		}
+		else if (EnvDisableThinking.Equals(TEXT("0")) || EnvDisableThinking.Equals(TEXT("false"), ESearchCase::IgnoreCase))
+		{
+			bDisableThinking = false;
+		}
+	}
 
 	bConfigLoaded = true;
 }
@@ -374,7 +386,11 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 						const TSharedPtr<FJsonObject>* MsgObj = nullptr;
 						if (FirstChoice.IsValid() && FirstChoice->TryGetObjectField(TEXT("message"), MsgObj) && MsgObj)
 						{
-							bOk = (*MsgObj)->TryGetStringField(TEXT("content"), RawContent);
+							bOk = (*MsgObj)->TryGetStringField(TEXT("content"), RawContent) && !RawContent.TrimStartAndEnd().IsEmpty();
+							if (!bOk)
+							{
+								RawContent = TEXT("<EMPTY_OR_NULL_MESSAGE_CONTENT>");
+							}
 						}
 					}
 				}

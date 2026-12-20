@@ -180,13 +180,17 @@ bool UCWBenchmarkMemorySuite::RunMemorySuite(UCWBenchmarkRunner* Runner)
 		return false;
 	}
 
-	// 验证 SpecialStats 桥接吸收
-	if (Vance->SpecialStats)
+	// 验证 MemoryComponent 吸收传统 FCWMemoryEntry 路径（原 SpecialStats 影子记忆已退役）
 	{
-		Vance->SpecialStats->RecordGrievance(FName(TEXT("Player")), FText::FromString(TEXT("BribeAttemptRefused")), 82);
+		FCWMemoryEntry LegacyGrievance;
+		LegacyGrievance.SubjectID = FName(TEXT("Player"));
+		LegacyGrievance.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Grievance"), false);
+		LegacyGrievance.Description = FText::FromString(TEXT("BribeAttemptRefused"));
+		LegacyGrievance.Severity = 82;
+		VanceMem->IngestLegacyMemoryEntry(LegacyGrievance);
 		if (!VanceMem->HasMatchingPredicateMemory(ECWPredicateOp::EntityStateEquals, FName(TEXT("Player"))))
 		{
-			UE_LOG(LogCW, Error, TEXT("[WP06 FAIL 5] SpecialStats::RecordGrievance 未同步吸收进 MemoryComponent"));
+			UE_LOG(LogCW, Error, TEXT("[WP06 FAIL 5] MemoryComponent::IngestLegacyMemoryEntry 未落盘到情景记忆"));
 			return false;
 		}
 	}

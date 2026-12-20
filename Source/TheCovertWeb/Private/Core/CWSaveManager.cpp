@@ -208,6 +208,8 @@ bool UCWSaveManager::ReadSaveHeader(const FString& FilePath, FCWSaveSlotMetadata
 
 		(*HeaderObj)->TryGetStringField(TEXT("LocationName"), OutMeta.LocationName);
 		(*HeaderObj)->TryGetStringField(TEXT("ActiveQuestSummary"), OutMeta.ActiveQuestSummary);
+		(*HeaderObj)->TryGetStringField(TEXT("MapName"), OutMeta.MapName);
+		(*HeaderObj)->TryGetStringField(TEXT("PackID"), OutMeta.PackID);
 		OutMeta.bIsCorrupted = false;
 		return true;
 	}

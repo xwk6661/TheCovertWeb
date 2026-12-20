@@ -88,9 +88,17 @@ struct THECOVERTWEB_API FCWSaveSlotMetadata
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SaveMetadata")
 	FString LocationName;
 
-	/** @brief 当前正在追踪的主线任务简述（[P0-2] 由内容包 MetadataStrings 填充） */
+	/** @brief 当前正在追踪的主线任务简述（优先取真实活跃任务标题，空时回退内容包默认文案） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SaveMetadata")
 	FString ActiveQuestSummary;
+
+	/** @brief 存档生成时的关卡名称（用于跨关卡读档校验与诊断） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SaveMetadata")
+	FString MapName;
+
+	/** @brief 存档生成时的内容包标识（PackID，防止跨内容包误读污染世界状态） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SaveMetadata")
+	FString PackID;
 
 	/** @brief 存档结构版本号（用于向后兼容迁移） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SaveMetadata")

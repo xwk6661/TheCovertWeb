@@ -36,8 +36,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM|Transport")
 	float DefaultTemperature = 0.2f;
 
+	/** @brief 仅针对支持 chat_template_kwargs.enable_thinking 的后端（如 vLLM/Qwen3/SGLang）启用；标准 OpenAI 兼容接口保持 false */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM|Transport")
-	bool bDisableThinking = true;
+	bool bDisableThinking = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LLM|Transport")
 	FString ApiKeyOverride;

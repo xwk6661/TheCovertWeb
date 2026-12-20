@@ -60,6 +60,31 @@ void UCWNPCCognitiveComponent::InvalidateCachedBrief()
 	CachedGreetingBrief.Empty();
 }
 
+void UCWNPCCognitiveComponent::ResetRuntimeStateForLoad()
+{
+	IncrementEpoch(TEXT("LoadGame"));
+	InFlightRequestId.Invalidate();
+	bHasInFlightRequest = false;
+	InFlightStartWorldTime = 0.0;
+	InFlightSnapshotSeqID = 0;
+	bHasPendingDirtyBeliefs = false;
+	LastPlanCompletedWorldTime = -100.0;
+	AccumulatedSalience = 0.0f;
+
+	ActiveGoal = ECWCognitiveGoal::MaintainRoutine;
+	ActiveGoalTargetID = FName(TEXT("None"));
+	ActiveGoalPriority = GetGoalPriority(ECWCognitiveGoal::MaintainRoutine);
+	CommitmentUntilWorldTime = 0.0;
+	TwoBeatStage = ECWTwoBeatStage::Idle;
+
+	CachedBarkLine.Empty();
+	InvalidateCachedBrief();
+	ActiveRumorStrategy = ECWRumorStrategy::None;
+	ActiveDealTerms.Empty();
+	ActiveDealProposal = FCWDealProposal();
+	RecentPerceivedEvents.Reset();
+}
+
 int32 UCWNPCCognitiveComponent::GetGoalPriority(ECWCognitiveGoal Goal)
 {
 	switch (Goal)

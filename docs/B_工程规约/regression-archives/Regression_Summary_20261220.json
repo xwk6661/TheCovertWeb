@@ -1,0 +1,20 @@
+{
+  "Scenario": "tes_features",
+  "Status": "PASS",
+  "Suites": {
+    "SimulationAuthority": true,
+    "SpecialStatsAndMath": true,
+    "TagMatcherAndEquivalence": true,
+    "DeclarativeQuestJump": true,
+    "CanonicalIntegrationCases": true,
+    "ImmersionMechanics": true,
+    "ThreeChannelNegotiation": true,
+    "RPGInventoryAndDeltaSave": true,
+    "DeclarativeDialogueAndSegmentedFeedback": true,
+    "CombatFrameworkAndDamageAuthority": true,
+    "P1CoreFrameworkAndMechanics": true,
+    "StealthAndPickpocketingMechanics": true,
+    "GenericBehaviorTreeAIFramework": true,
+    "SoulsCombatAndPrecisionTrace": true
+  }
+}

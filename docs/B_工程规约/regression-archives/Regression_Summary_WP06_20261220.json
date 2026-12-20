@@ -1,0 +1,5 @@
+{
+  "Scenario": "wp06_memory",
+  "Status": "PASS",
+  "WP06_ThreeTierMemoryAndSerialization": true
+}

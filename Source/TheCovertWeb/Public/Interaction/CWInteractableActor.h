@@ -294,6 +294,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|Gate")
 	void TriggerOpenGate();
 
+	/** @brief 读档恢复交互物持久化状态（激活、开关、锁具、调查完成态及门扇视觉/碰撞） */
+	void ApplySavedState(bool bInActive, bool bInOpened, bool bInLocked, bool bInInvestigated);
+
 	/** @brief 响应单写者广播的全局因果事件 */
 	UFUNCTION()
 	void OnWorldEventReceived(const FCWWorldEvent& EmittedEvent);

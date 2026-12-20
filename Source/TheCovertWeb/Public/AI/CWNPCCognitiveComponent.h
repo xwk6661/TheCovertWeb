@@ -42,6 +42,9 @@ public:
 
 	void InvalidateCachedBrief();
 
+	/** @brief 读档时清空在途请求、显著性累积、缓存台词与挂起交易提案，并推进认知纪元阻断旧回调 */
+	void ResetRuntimeStateForLoad();
+
 	/** @brief 获取当前两拍演出阶段 */
 	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
 	ECWTwoBeatStage GetTwoBeatStage() const { return TwoBeatStage; }

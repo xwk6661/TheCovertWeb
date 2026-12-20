@@ -522,22 +522,25 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 			RefreshNotifications(Status, ViewW, S);
 		}
 	}
-	if (QuestLogController)
+	if (QuestLogController && (bShowQuestLogPanel || bLastQuestLogVisible))
 	{
-		QuestLogController->Refresh(HUD, bQuestLogOpen && bQuestLogUMGActive);
+		QuestLogController->Refresh(HUD, bShowQuestLogPanel);
 		RefreshQuestLog(QuestLogController->GetViewModel(), ViewW, ViewH, S);
 	}
 	if (CustomMapWidget && MapController)
 	{
-		MapController->Refresh(HUD, bShowMapPanel);
-		RefreshMap(MapController->GetViewModel());
-		bLastMapVisible = bShowMapPanel;
+		if (bShowMapPanel || bLastMapVisible)
+		{
+			MapController->Refresh(HUD, bShowMapPanel);
+			RefreshMap(MapController->GetViewModel());
+			bLastMapVisible = bShowMapPanel;
+		}
 	}
 	else
 	{
 		bLastMapVisible = false;
 	}
-	if (CustomDialogueWidget)
+	if (CustomDialogueWidget && (bShowDialoguePanel || bLastDialogueVisible))
 	{
 		if (!CustomDialogueController)
 		{
@@ -548,41 +551,48 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 		RefreshDialogue(
 			CustomDialogueController->GetViewModel(), ViewW, ViewH, S);
 	}
-	else if (RootDialogueController)
+	else if (!CustomDialogueWidget && RootDialogueController && (bShowDialoguePanel || bLastDialogueVisible))
 	{
 		RootDialogueController->Refresh(HUD, bShowDialoguePanel, S);
 		RefreshDialogue(
 			RootDialogueController->GetViewModel(), ViewW, ViewH, S);
 	}
-	if (LootingController)
+	if (LootingController && (bShowLootPanel || bLastLootVisible || bShowPickpocketPanel || bLastPickpocketVisible))
 	{
-		LootingController->Refresh(HUD,
-			bLootingOpen && bLootingUMGActive,
-			bPickpocketOpen && bPickpocketUMGActive);
+		LootingController->Refresh(HUD, bShowLootPanel, bShowPickpocketPanel);
 		RefreshLooting(LootingController->GetLootingViewModel(), ViewW, ViewH, S);
 		RefreshPickpocketing(LootingController->GetPickpocketViewModel(), ViewW, ViewH, S);
 	}
-	if (PauseMenuController)
+	if (PauseMenuController && (bShowPausePanel || bLastPauseVisible))
 	{
-		PauseMenuController->Refresh(HUD, bPauseOpen && bPauseUMGActive);
+		PauseMenuController->Refresh(HUD, bShowPausePanel);
 		RefreshPauseMenu(PauseMenuController->GetViewModel(), ViewW, ViewH, S);
 	}
-	if (CustomInventoryScreenWidget && InventoryController && bShowInventoryPanel)
+	if (CustomInventoryScreenWidget && InventoryController)
 	{
-		InventoryController->Refresh(HUD);
+		if (bShowInventoryPanel)
+		{
+			InventoryController->Refresh(HUD);
+		}
+		if (bShowInventoryPanel || bLastInventoryVisible)
+		{
+			CustomInventoryScreenWidget->SetVisibility(
+				bShowInventoryPanel ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			bLastInventoryVisible = bShowInventoryPanel;
+		}
 	}
-	if (RootInventoryController)
+	else if (RootInventoryController && (bShowInventoryPanel || bLastInventoryVisible))
 	{
 		RootInventoryController->Refresh(HUD);
 		RefreshInventory(RootInventoryController->GetViewModel(),
 			bShowInventoryPanel, ViewW, ViewH, S);
 	}
-	if (DocumentController)
+	if (DocumentController && (bShowDocumentPanel || bLastDocumentVisible))
 	{
-		DocumentController->Refresh(HUD, bDocumentOpen && bDocumentUMGActive);
+		DocumentController->Refresh(HUD, bShowDocumentPanel);
 		RefreshDocument(DocumentController->GetViewModel(), ViewW, ViewH, S);
 	}
-	if (CharacterSheetController)
+	if (CharacterSheetController && (bShowCharacterSheetPanel || bLastCharacterSheetVisible))
 	{
 		CharacterSheetController->Refresh(HUD);
 		RefreshCharacterSheet(CharacterSheetController->GetViewModel(),
