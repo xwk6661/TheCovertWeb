@@ -156,12 +156,12 @@ void UCWSkillRowWidget::ApplyViewModel(const FCWSkillUIData& Data, bool bVisible
 	{
 		RowValue->SetText(FText::FromString(FString::Printf(TEXT("%d / 100"), Data.CurrentValue)));
 	}
-	if (BarFill)
+	TargetRatio = FMath::Clamp(static_cast<float>(Data.CurrentValue) / 100.0f, 0.0f, 1.0f);
+	if (BarFill && FMath::IsNearlyEqual(DisplayedRatio, TargetRatio, 0.001f))
 	{
 		if (UCanvasPanelSlot* FillSlot = Cast<UCanvasPanelSlot>(BarFill->Slot))
 		{
-			const float Ratio = FMath::Clamp(static_cast<float>(Data.CurrentValue) / 100.0f, 0.0f, 1.0f);
-			const float FillW = MaxBarWidth * Ratio;
+			const float FillW = MaxBarWidth * TargetRatio;
 			FVector2D Size = FillSlot->GetSize();
 			Size.X = FillW;
 			FillSlot->SetSize(Size);
@@ -180,6 +180,33 @@ void UCWSkillRowWidget::ApplyViewModel(const FCWSkillUIData& Data, bool bVisible
 	{
 		PlusButton->SetVisibility(Data.bCanIncrease
 			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UCWSkillRowWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!BarFill || FMath::IsNearlyEqual(DisplayedRatio, TargetRatio, 0.001f))
+	{
+		return;
+	}
+	DisplayedRatio = FMath::FInterpTo(DisplayedRatio, TargetRatio, FMath::Clamp(InDeltaTime, 0.0f, 0.05f), 10.0f);
+	const float FillW = MaxBarWidth * FMath::Clamp(DisplayedRatio, 0.0f, 1.0f);
+	if (UCanvasPanelSlot* FillSlot = Cast<UCanvasPanelSlot>(BarFill->Slot))
+	{
+		FVector2D Size = FillSlot->GetSize();
+		Size.X = FillW;
+		FillSlot->SetSize(Size);
+	}
+	if (BarCap)
+	{
+		if (UCanvasPanelSlot* CapSlot = Cast<UCanvasPanelSlot>(BarCap->Slot))
+		{
+			FVector2D CapPos = CapSlot->GetPosition();
+			CapPos.X = BarStartX + FillW;
+			CapSlot->SetPosition(CapPos);
+		}
 	}
 }
 

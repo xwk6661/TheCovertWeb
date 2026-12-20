@@ -231,18 +231,18 @@ def generate_choice_wbp():
     hotkey_txt.slot.set_vertical_alignment(unreal.VerticalAlignment.V_ALIGN_CENTER)
     style_text(hotkey_txt.widget, "1", 12, COL_GOLD, justify=unreal.TextJustify.CENTER)
 
-    choice_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "ChoiceText", row.widget)
-    set_box_slot(choice_txt.slot, fill=True, padding=(0.0, 0.0, 10.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    style_text(choice_txt.widget, "表明来意并递上渡口货单", 14, COL_TEXT_PRIMARY)
-
     tag_pill = subsystem.create_and_add_widget(bp, unreal.Border, "TagPill", row.widget)
-    set_box_slot(tag_pill.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    tag_pill.widget.set_editor_property("background", make_catalog_brush("UI_Pill_Tag", box=True, tint=COL_WHITE, max_corner_px=8.0))
-    tag_pill.widget.set_editor_property("padding", unreal.Margin(left=8.0, top=2.0, right=8.0, bottom=2.0))
+    set_box_slot(tag_pill.slot, padding=(0.0, 0.0, 8.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    tag_pill.widget.set_editor_property("background", make_solid_brush((0.18, 0.14, 0.06, 0.65)))
+    tag_pill.widget.set_editor_property("padding", unreal.Margin(left=6.0, top=2.0, right=6.0, bottom=2.0))
     tag_pill.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     tag_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TagText", tag_pill.widget)
-    style_text(tag_txt.widget, "话术", 10, COL_GOLD)
+    style_text(tag_txt.widget, "[话术]", 11, COL_GOLD)
+
+    choice_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "ChoiceText", row.widget)
+    set_box_slot(choice_txt.slot, fill=True, padding=(0.0, 0.0, 10.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    style_text(choice_txt.widget, "表明来意并递上渡口货单", 14, COL_TEXT_PRIMARY)
 
     if not subsystem.compile_widget_blueprint(bp):
         raise RuntimeError(f"{CHOICE_NAME} compile failed")
@@ -262,55 +262,88 @@ def generate_panel_wbp(choice_bp):
     root = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueRootCanvas")
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
-    # Bottom cinematic dark translucent band (~290px tall, upper 73% open)
+    # Bottom cinematic dark translucent band pinned flush to screen bottom.
+    # The extra top strip is reserved for a smooth multi-step alpha feather into the 3D scene.
+    BAND_CONTENT_H = 292.0
+    FEATHER_H = 112.0
+    FEATHER_STEPS = 36
+    BAND_TOTAL_H = BAND_CONTENT_H + FEATHER_H
+    FEATHER_FRAC = FEATHER_H / BAND_TOTAL_H
     band = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueBottomBand", root.widget)
-    set_anchors(band.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, -292.0, 0.0, 292.0), auto_size=False)
+    set_anchors(band.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0, 0.0, BAND_TOTAL_H), auto_size=False)
+
+    for i in range(FEATHER_STEPS):
+        t0 = i / float(FEATHER_STEPS)
+        t1 = (i + 1) / float(FEATHER_STEPS)
+        step_alpha = 0.88 * (t1 ** 1.25)
+        strip = subsystem.create_and_add_widget(bp, unreal.Image, f"BottomBandFeather{i:02d}", band.widget)
+        set_anchors(
+            strip.slot,
+            (0.0, FEATHER_FRAC * t0),
+            (1.0, FEATHER_FRAC * t1),
+            (0.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0),
+            auto_size=False,
+        )
+        strip.widget.set_brush(make_solid_brush((0.008, 0.011, 0.017, step_alpha)))
 
     band_bg = subsystem.create_and_add_widget(bp, unreal.Image, "BottomBandScrim", band.widget)
-    set_fill(band_bg)
-    band_bg.widget.set_brush(make_solid_brush((0.008, 0.011, 0.017, 0.85)))
+    set_anchors(
+        band_bg.slot,
+        (0.0, FEATHER_FRAC),
+        (1.0, 1.0),
+        (0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+        auto_size=False,
+    )
+    band_bg.widget.set_brush(make_solid_brush((0.008, 0.011, 0.017, 0.88)))
 
     top_hairline = subsystem.create_and_add_widget(bp, unreal.Image, "BottomBandTopLine", band.widget)
-    set_anchors(top_hairline.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 0.0, 0.0, 1.0), auto_size=False)
-    top_hairline.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.48)))
+    set_anchors(top_hairline.slot, (0.0, FEATHER_FRAC), (1.0, FEATHER_FRAC), (0.0, 0.0), (64.0, 0.0, 64.0, 1.0), auto_size=False)
+    top_hairline.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.40)))
 
     # Bottom-Left Speaker Column: 4%..48% width, 24px..24px vertical margins
     left_col = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueSpeakerCol", band.widget)
-    set_stretch(left_col, (0.0, 0.0), (0.48, 1.0), (64.0, 22.0, 24.0, 20.0))
+    set_stretch(left_col, (0.0, FEATHER_FRAC), (0.48, 1.0), (64.0, 22.0, 24.0, 20.0))
 
     portrait = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitImage", left_col.widget)
-    set_canvas_slot(portrait, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (56.0, 56.0))
+    set_canvas_slot(portrait, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (68.0, 68.0))
     portrait.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
+    portrait_frame = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitFrameImage", left_col.widget)
+    set_canvas_slot(portrait_frame, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (68.0, 68.0))
+    portrait_frame.widget.set_brush(make_catalog_brush("UI_Frame_Portrait", box=True, tint=COL_WHITE, max_corner_px=14.0))
+    portrait_frame.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
+
     crest = subsystem.create_and_add_widget(bp, unreal.Image, "CrestImage", left_col.widget)
-    set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (24.0, 24.0))
+    set_canvas_slot(crest, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-4.0, 4.0), (24.0, 24.0))
     crest.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     badge_border = subsystem.create_and_add_widget(bp, unreal.Border, "HeaderBadgeBorder", left_col.widget)
-    set_canvas_slot(badge_border, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 36.0), auto_size=True)
+    set_canvas_slot(badge_border, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-4.0, 4.0), auto_size=True)
     badge_border.widget.set_editor_property("background", make_solid_brush((0.0, 0.0, 0.0, 0.0)))
     badge_border.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
     badge_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "HeaderBadgeText", badge_border.widget)
     style_text(badge_txt.widget, "NPC", 10, COL_BRASS)
 
     title = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TitleText", left_col.widget)
-    set_anchors(title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 0.0, 0.0, 34.0))
-    style_text(title.widget, "渡口管事 · 维恩", 24, COL_GOLD)
+    set_anchors(title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (82.0, 0.0, 0.0, 46.0))
+    style_text(title.widget, "渡口管事 · 维恩", 28, COL_GOLD)
 
     emo_icon = subsystem.create_and_add_widget(bp, unreal.Image, "EmotionIcon", left_col.widget)
-    set_canvas_slot(emo_icon, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 39.0), (18.0, 18.0))
+    set_canvas_slot(emo_icon, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (82.0, 48.0), (16.0, 16.0))
     emo_icon.widget.set_brush(make_catalog_brush("UI_Emo_Suspicious", tint=COL_WHITE))
 
     subtitle = subsystem.create_and_add_widget(bp, unreal.TextBlock, "SubtitleText", left_col.widget)
-    set_anchors(subtitle.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (26.0, 39.0, 0.0, 20.0))
+    set_anchors(subtitle.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (104.0, 48.0, 0.0, 22.0))
     style_text(subtitle.widget, "黑河船帮 · 神色戒备", 12, COL_BRASS)
 
     speaker_div = subsystem.create_and_add_widget(bp, unreal.Image, "SpeechAccentBar", left_col.widget)
-    set_anchors(speaker_div.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 65.0, 0.0, 1.5))
+    set_anchors(speaker_div.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 78.0, 0.0, 1.5))
     speaker_div.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.48)))
 
     speech_btn = subsystem.create_and_add_widget(bp, unreal.Button, "SpeechSkipButton", left_col.widget)
-    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, 74.0, 0.0, 22.0))
+    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, 86.0, 0.0, 22.0))
     style_button(speech_btn.widget, None, None, transparent=True)
 
     speech_box = subsystem.create_and_add_widget(bp, unreal.VerticalBox, "SpeechContentBox", speech_btn.widget)
@@ -332,7 +365,7 @@ def generate_panel_wbp(choice_bp):
 
     # Bottom-Right Choices Column: 50%..100% width, 20px top/bottom, 64px right margin
     right_col = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "DialogueChoicesCol", band.widget)
-    set_stretch(right_col, (0.50, 0.0), (1.0, 1.0), (24.0, 18.0, 64.0, 18.0))
+    set_stretch(right_col, (0.50, FEATHER_FRAC), (1.0, 1.0), (24.0, 18.0, 64.0, 18.0))
 
     util_row = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, "DialogueUtilityBar", right_col.widget)
     set_canvas_slot(util_row, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 0.0), auto_size=True)
@@ -358,14 +391,14 @@ def generate_panel_wbp(choice_bp):
 
     hist_btn = subsystem.create_and_add_widget(bp, unreal.Button, "HistoryToggleButton", util_row.widget)
     set_box_slot(hist_btn.slot, padding=(0.0, 0.0, 8.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    style_button(hist_btn.widget, "UI_Btn_PrimaryNormal", "UI_Btn_PrimaryHover", max_corner_px=8.0)
+    style_button(hist_btn.widget, None, None, transparent=True)
     hist_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "HistoryToggleText", hist_btn.widget)
     fill_button_slot(hist_txt, (10.0, 3.0, 10.0, 3.0))
     style_text(hist_txt.widget, "记录 (0)", 11, COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
 
     close_btn = subsystem.create_and_add_widget(bp, unreal.Button, "CloseButton", util_row.widget)
     set_box_slot(close_btn.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    style_button(close_btn.widget, "UI_Btn_DangerNormal", "UI_Btn_DangerHover", max_corner_px=8.0)
+    style_button(close_btn.widget, None, None, transparent=True)
     close_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "CloseButtonText", close_btn.widget)
     fill_button_slot(close_txt, (10.0, 3.0, 10.0, 3.0))
     style_text(close_txt.widget, "离开 [Esc]", 11, COL_TEXT_PRIMARY, justify=unreal.TextJustify.CENTER)

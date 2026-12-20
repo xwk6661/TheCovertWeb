@@ -73,6 +73,8 @@ def generate_screen_wbp(slot_bp):
 
     root = sub.create_and_add_widget(bp, unreal.CanvasPanel, "InventoryRootCanvas")
 
+    st.add_background_blur(bp, root.widget, "InventoryBackdropBlur", strength=8.0)
+
     scrim = sub.create_and_add_widget(bp, unreal.Image, "InventoryScrim", root.widget)
     st.set_fill(scrim)
     scrim.widget.set_brush(st.make_solid_brush(st.COL_DOSSIER_SCRIM))
@@ -135,15 +137,35 @@ def generate_screen_wbp(slot_bp):
     st.set_anchors(cat_line.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 72.0, 0.0, 1.0))
     cat_line.widget.set_brush(st.make_solid_brush(st.COL_HAIRLINE))
 
+    col_hdr = sub.create_and_add_widget(bp, unreal.CanvasPanel, "LedgerColumnHeader", left_canvas.widget)
+    st.set_anchors(col_hdr.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 80.0, 0.0, 24.0))
+    hdr_name = sub.create_and_add_widget(bp, unreal.TextBlock, "HeaderColName", col_hdr.widget)
+    st.set_canvas_slot(hdr_name, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (14.0, 0.0), (240.0, 18.0))
+    st.style_text(hdr_name.widget, "名称  NAME", 11, st.COL_TEXT_SECONDARY)
+    hdr_status = sub.create_and_add_widget(bp, unreal.TextBlock, "HeaderColStatus", col_hdr.widget)
+    st.set_canvas_slot(hdr_status, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (-58.0, 0.0), (80.0, 18.0))
+    st.style_text(hdr_status.widget, "状态", 11, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
+    hdr_qty = sub.create_and_add_widget(bp, unreal.TextBlock, "HeaderColQty", col_hdr.widget)
+    st.set_canvas_slot(hdr_qty, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (-12.0, 0.0), (42.0, 18.0))
+    st.style_text(hdr_qty.widget, "数量", 11, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
+
+    hdr_line = sub.create_and_add_widget(bp, unreal.Image, "LedgerHeaderHairline", left_canvas.widget)
+    st.set_anchors(hdr_line.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 106.0, 0.0, 1.0))
+    hdr_line.widget.set_brush(st.make_solid_brush(st.COL_HAIRLINE))
+
+    watermark = sub.create_and_add_widget(bp, unreal.Image, "LedgerWatermark", left_canvas.widget)
+    st.set_canvas_slot(watermark, (0.5, 0.62), (0.5, 0.62), (0.5, 0.5), (0.0, 0.0), (340.0, 340.0))
+    watermark.widget.set_brush(st.make_catalog_brush("UI_Compass_Rose", tint=(0.85, 0.69, 0.34, 0.05)))
+
     grid = sub.create_and_add_widget(bp, unreal.UniformGridPanel, "SlotGrid", left_canvas.widget)
-    st.set_stretch(grid, (0.0, 0.0), (1.0, 1.0), (0.0, 86.0, 0.0, 0.0))
-    grid.widget.set_slot_padding(unreal.Margin(left=4.0, top=4.0, right=4.0, bottom=4.0))
+    st.set_stretch(grid, (0.0, 0.0), (1.0, 1.0), (0.0, 114.0, 0.0, 0.0))
+    grid.widget.set_slot_padding(unreal.Margin(left=0.0, top=2.0, right=0.0, bottom=2.0))
 
     slot_cls = slot_bp.generated_class()
     for idx in range(20):
         slot_w = sub.create_and_add_widget(bp, slot_cls, f"InventorySlot{idx}", grid.widget)
-        slot_w.slot.set_row(idx // 2)
-        slot_w.slot.set_column(idx % 2)
+        slot_w.slot.set_row(idx)
+        slot_w.slot.set_column(0)
         slot_w.slot.set_horizontal_alignment(unreal.HorizontalAlignment.H_ALIGN_FILL)
 
     # Vertical divider between left ledger and right showcase (matches CharacterSheet column rhythm)
@@ -156,8 +178,8 @@ def generate_screen_wbp(slot_bp):
     st.set_stretch(right_panel, (0.0, 0.0), (1.0, 1.0), (948.0, 96.0, 64.0, 64.0))
 
     reticle = sub.create_and_add_widget(bp, unreal.Image, "ShowcaseReticleBg", right_panel.widget)
-    st.set_canvas_slot(reticle, (0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.0, -172.0), (300.0, 300.0))
-    reticle.widget.set_brush(st.make_catalog_brush("UI_Compass_Rose", tint=(0.85, 0.69, 0.34, 0.14)))
+    st.set_canvas_slot(reticle, (0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.0, -172.0), (340.0, 340.0))
+    reticle.widget.set_brush(st.make_catalog_brush("UI_Compass_Rose", tint=(0.85, 0.69, 0.34, 0.28)))
 
     insp_icon = sub.create_and_add_widget(bp, unreal.Image, "InspectorIcon", right_panel.widget)
     st.set_canvas_slot(insp_icon, (0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.0, -172.0), (210.0, 210.0))
@@ -178,7 +200,7 @@ def generate_screen_wbp(slot_bp):
 
     insp_line = sub.create_and_add_widget(bp, unreal.Image, "InspectorDivider", right_panel.widget)
     st.set_canvas_slot(insp_line, (0.5, 0.5), (0.5, 0.5), (0.5, 0.0), (0.0, 90.0), (540.0, 4.0))
-    insp_line.widget.set_brush(st.make_catalog_brush("UI_Divider_Gold", box=True, tint=st.COL_BRASS, max_corner_px=4.0))
+    insp_line.widget.set_brush(st.make_solid_brush(st.COL_BRASS, (540.0, 1.5)))
 
     insp_desc_title = sub.create_and_add_widget(bp, unreal.TextBlock, "InspectorDescTitle", right_panel.widget)
     st.set_canvas_slot(insp_desc_title, (0.5, 0.5), (0.5, 0.5), (0.5, 0.0), (0.0, 104.0), (580.0, 18.0))
@@ -211,7 +233,7 @@ def generate_screen_wbp(slot_bp):
     # Identical centered bottom footer as CharacterSheet
     footer = sub.create_and_add_widget(bp, unreal.TextBlock, "FooterText", main_canvas.widget)
     st.set_canvas_slot(footer, (0.5, 1.0), (0.5, 1.0), (0.5, 1.0), (0.0, -24.0), (800.0, 24.0))
-    st.style_text(footer.widget, "[TAB / I] 关闭行囊   [K] 角色档案   [ESC] 返回游戏", 11, st.COL_BRASS, justify=unreal.TextJustify.CENTER)
+    st.style_text(footer.widget, "[TAB / I] 关闭行囊   [K] 角色档案   [ESC] 返回游戏", 12, st.COL_BRASS, justify=unreal.TextJustify.CENTER)
 
     return st.compile_and_save(bp, path)
 

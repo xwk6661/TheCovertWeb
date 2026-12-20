@@ -686,7 +686,7 @@ void UCWHUDStatusController::BuildCombat(
 		Stats->GetMaxHealth(), Stats->GetMaxActionPoints(), MaxStamina, MaxPoise
 	};
 	const FLinearColor Colors[4] = {
-		CWUITheme::VitalHP, CWUITheme::VitalAP, CWUITheme::SkillFill,
+		CWUITheme::VitalHP, CWUITheme::VitalAP, CWUITheme::VitalStamina,
 		(CurrentPoise <= 25.0f) ? CWUITheme::VitalDanger : CWUITheme::VitalCarry
 	};
 	const TCHAR* Labels[4] = { TEXT("生命"), TEXT("行动"), TEXT("精力"), TEXT("架势") };

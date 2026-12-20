@@ -113,6 +113,32 @@ void UCWHUDVitalBarWidget::SetIconAssetId(FName AssetId)
 	}
 }
 
+void UCWHUDVitalBarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	const float SafeDt = FMath::Clamp(InDeltaTime, 0.0f, 0.05f);
+	if (BarFill && !FMath::IsNearlyEqual(DisplayedPercent, TargetPercent, 0.001f))
+	{
+		DisplayedPercent = FMath::FInterpTo(DisplayedPercent, TargetPercent, SafeDt, 11.0f);
+		if (UCanvasPanelSlot* FillSlot = Cast<UCanvasPanelSlot>(BarFill->Slot))
+		{
+			FVector2D FillSize = FillSlot->GetSize();
+			FillSize.X = DesignFillMaxWidth * FMath::Clamp(DisplayedPercent, 0.0f, 1.0f);
+			FillSlot->SetSize(FillSize);
+		}
+	}
+	if (bIsLowState && BarFill)
+	{
+		LowPulseTime += SafeDt;
+		BarFill->SetRenderOpacity(0.72f + 0.28f * (0.5f + 0.5f * FMath::Sin(LowPulseTime * 6.5f)));
+	}
+	else if (BarFill && BarFill->GetRenderOpacity() < 0.99f)
+	{
+		BarFill->SetRenderOpacity(1.0f);
+	}
+}
+
 void UCWHUDVitalBarWidget::ApplyViewModel(const FCWHUDCombatVitalViewModel& Data, bool bVisible)
 {
 	SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -121,13 +147,33 @@ void UCWHUDVitalBarWidget::ApplyViewModel(const FCWHUDCombatVitalViewModel& Data
 		return;
 	}
 
+	const bool bIsPoiseBar = (DefaultIconAssetId == FName(TEXT("UI_Vital_Poise")));
+	TargetPercent = FMath::Clamp(Data.Percent, 0.0f, 1.0f);
+	bIsLowState = Data.bLow;
+	if (!bHasAppliedOnce)
+	{
+		DisplayedPercent = TargetPercent;
+		bHasAppliedOnce = true;
+		if (bIsPoiseBar)
+		{
+			if (UCanvasPanelSlot* BgSlot = BarBg ? Cast<UCanvasPanelSlot>(BarBg->Slot) : nullptr)
+			{
+				BgSlot->SetSize(FVector2D(BgSlot->GetSize().X, 5.0f));
+			}
+			if (UCanvasPanelSlot* FillSlot = BarFill ? Cast<UCanvasPanelSlot>(BarFill->Slot) : nullptr)
+			{
+				FillSlot->SetSize(FVector2D(DesignFillMaxWidth * DisplayedPercent, 3.0f));
+			}
+		}
+	}
+
 	const FLinearColor LabelColor = Data.bLow ? CWUITheme::VitalDanger : CWUITheme::TextPrimary;
 	if (BarFill)
 	{
 		if (UCanvasPanelSlot* FillSlot = Cast<UCanvasPanelSlot>(BarFill->Slot))
 		{
 			FVector2D FillSize = FillSlot->GetSize();
-			FillSize.X = DesignFillMaxWidth * FMath::Clamp(Data.Percent, 0.0f, 1.0f);
+			FillSize.X = DesignFillMaxWidth * FMath::Clamp(DisplayedPercent, 0.0f, 1.0f);
 			FillSlot->SetSize(FillSize);
 		}
 		BarFill->SetColorAndOpacity(Data.FillColor);
@@ -139,9 +185,18 @@ void UCWHUDVitalBarWidget::ApplyViewModel(const FCWHUDCombatVitalViewModel& Data
 	}
 	if (VitalValue)
 	{
-		VitalValue->SetText(Data.Value);
-		VitalValue->SetColorAndOpacity(FSlateColor(
-			Data.bLow ? CWUITheme::VitalDanger : CWUITheme::TextSecondary));
+		// Match 01_HUD.jpg: 4th poise bar is a sleek accent bar without cluttered trailing digits
+		if (bIsPoiseBar)
+		{
+			VitalValue->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else
+		{
+			VitalValue->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			VitalValue->SetText(Data.Value);
+			VitalValue->SetColorAndOpacity(FSlateColor(
+				Data.bLow ? CWUITheme::VitalDanger : FLinearColor(0.95f, 0.93f, 0.88f, 1.0f)));
+		}
 	}
 }
 
@@ -220,14 +275,18 @@ void UCWHUDCompassWidget::ApplyViewModel(const FCWCompassSurfaceViewModel& ViewM
 			continue;
 		}
 
-		const float X = (DeltaYaw / HalfFOV) * TrackInnerHalf;
+		const float Norm = DeltaYaw / HalfFOV;
+		const float EdgeAlpha = FMath::Clamp((1.0f - FMath::Abs(Norm)) * 3.5f, 0.0f, 1.0f);
+		const float X = Norm * TrackInnerHalf;
 		const float TickH = Heading.bMajor ? 8.0f : 4.0f;
-		const FLinearColor TickColor = Heading.bIsNorth ? CWUITheme::VitalDanger : CWUITheme::TextPrimary;
+		const FLinearColor TickColor = Heading.bIsNorth ? CWUITheme::VitalDanger : FLinearColor(0.95f, 0.93f, 0.88f, 1.0f);
 		CompassTickMarks[Index]->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		CompassTickMarks[Index]->SetColorAndOpacity(TickColor);
+		CompassTickMarks[Index]->SetRenderOpacity(EdgeAlpha);
 		SetSlotPosSizeLocal(CompassTickMarks[Index], FVector2D(X, 3.0f), FVector2D(1.5f, TickH));
 		CompassTickLabels[Index]->SetText(Heading.Label);
 		CompassTickLabels[Index]->SetColorAndOpacity(FSlateColor(TickColor));
+		CompassTickLabels[Index]->SetRenderOpacity(EdgeAlpha);
 		CompassTickLabels[Index]->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		SetSlotPosLocal(CompassTickLabels[Index], FVector2D(X, TickH + 4.0f));
 		++LastVisibleTickCount;
@@ -589,6 +648,42 @@ void UCWHUDVitalsWidget::ApplyViewModel(const FCWHUDCombatViewModel& Combat, boo
 	{
 		CombatStateText->SetText(Combat.StateText);
 		CombatStateText->SetColorAndOpacity(FSlateColor(Combat.StateColor));
+	}
+
+	bool bAllFull = !Combat.bShowState && !bShowControlsHelp;
+	for (const FCWHUDCombatVitalViewModel& V : Combat.Vitals)
+	{
+		if (V.Percent < 0.995f || V.bLow)
+		{
+			bAllFull = false;
+			break;
+		}
+	}
+	bAllVitalsFullAndIdle = bAllFull;
+	if (!bAllVitalsFullAndIdle)
+	{
+		IdleFullDuration = 0.0f;
+	}
+}
+
+void UCWHUDVitalsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!CombatBorder || CombatBorder->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return;
+	}
+	const float SafeDt = FMath::Clamp(InDeltaTime, 0.0f, 0.05f);
+	if (bAllVitalsFullAndIdle)
+	{
+		IdleFullDuration += SafeDt;
+	}
+	const float TargetOpacity = (bAllVitalsFullAndIdle && IdleFullDuration >= 2.5f) ? 0.42f : 1.0f;
+	if (!FMath::IsNearlyEqual(CurrentVitalsOpacity, TargetOpacity, 0.005f))
+	{
+		CurrentVitalsOpacity = FMath::FInterpTo(CurrentVitalsOpacity, TargetOpacity, SafeDt, bAllVitalsFullAndIdle ? 2.5f : 12.0f);
+		CombatBorder->SetRenderOpacity(CurrentVitalsOpacity);
 	}
 }
 

@@ -28,6 +28,8 @@ void UCWDialogueChoiceWidget::NativeOnInitialized()
 	if (ChoiceButton)
 	{
 		ChoiceButton->OnClicked.AddUniqueDynamic(this, &UCWDialogueChoiceWidget::HandleChoiceButtonClicked);
+		ChoiceButton->OnHovered.AddUniqueDynamic(this, &UCWDialogueChoiceWidget::HandleChoiceHovered);
+		ChoiceButton->OnUnhovered.AddUniqueDynamic(this, &UCWDialogueChoiceWidget::HandleChoiceUnhovered);
 	}
 }
 
@@ -43,9 +45,12 @@ void UCWDialogueChoiceWidget::ApplyViewModel(const FCWDialogueChoiceViewModel& V
 		return;
 	}
 
+	BaseButtonTint = ViewModel.ButtonTint;
+	bBaseShowAccent = ViewModel.bShowAccent;
 	if (ChoiceButton)
 	{
-		ChoiceButton->SetBackgroundColor(ViewModel.ButtonTint);
+		const FLinearColor WarmHover(1.16f, 1.08f, 0.90f, 1.0f);
+		ChoiceButton->SetBackgroundColor(FMath::Lerp(BaseButtonTint, WarmHover, HoverAlpha));
 	}
 
 	if (ChoiceText)
@@ -57,12 +62,15 @@ void UCWDialogueChoiceWidget::ApplyViewModel(const FCWDialogueChoiceViewModel& V
 
 	if (AccentBar)
 	{
-		AccentBar->SetVisibility(ViewModel.bShowAccent
+		const bool bShowBar = ViewModel.bShowAccent || bIsHovered;
+		AccentBar->SetVisibility(bShowBar
 			? ESlateVisibility::SelfHitTestInvisible
 			: ESlateVisibility::Collapsed);
-		if (ViewModel.bShowAccent)
+		if (bShowBar)
 		{
-			AccentBar->SetColorAndOpacity(ViewModel.AccentColor);
+			AccentBar->SetColorAndOpacity(ViewModel.bShowAccent
+				? ViewModel.AccentColor
+				: FLinearColor(0.88f, 0.72f, 0.36f, 0.95f));
 		}
 	}
 
@@ -99,6 +107,43 @@ void UCWDialogueChoiceWidget::ApplyViewModel(const FCWDialogueChoiceViewModel& V
 		ViewModel.bShowAccent,
 		ViewModel.AccentColor,
 		ViewModel.TagText.ToString());
+}
+
+void UCWDialogueChoiceWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	const float Target = bIsHovered ? 1.0f : 0.0f;
+	if (FMath::IsNearlyEqual(HoverAlpha, Target, 0.005f))
+	{
+		return;
+	}
+	HoverAlpha = FMath::FInterpTo(HoverAlpha, Target, FMath::Clamp(InDeltaTime, 0.0f, 0.05f), 16.0f);
+	if (ChoiceButton)
+	{
+		ChoiceButton->SetRenderTranslation(FVector2D(HoverAlpha * 5.0f, 0.0f));
+		const FLinearColor WarmHover(1.16f, 1.08f, 0.90f, 1.0f);
+		ChoiceButton->SetBackgroundColor(FMath::Lerp(BaseButtonTint, WarmHover, HoverAlpha));
+	}
+}
+
+void UCWDialogueChoiceWidget::HandleChoiceHovered()
+{
+	bIsHovered = true;
+	if (AccentBar && !bBaseShowAccent)
+	{
+		AccentBar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		AccentBar->SetColorAndOpacity(FLinearColor(0.88f, 0.72f, 0.36f, 0.95f));
+	}
+}
+
+void UCWDialogueChoiceWidget::HandleChoiceUnhovered()
+{
+	bIsHovered = false;
+	if (AccentBar && !bBaseShowAccent)
+	{
+		AccentBar->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void UCWDialogueChoiceWidget::HandleChoiceButtonClicked()

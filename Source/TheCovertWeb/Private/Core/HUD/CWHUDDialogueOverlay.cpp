@@ -602,9 +602,18 @@ void UCWHUDDialogueOverlay::ExecuteChannelOption(ACWHUD* HUD, int32 OptionIndex)
 		return;
 	}
 
+	if (!HUD->bDialogueTypewriterComplete)
+	{
+		return;
+	}
+
 	if (HUD->CurrentDialogueInteractable)
 	{
 		ExecuteSceneInteractableOption(HUD, OptionIndex);
+		if (HUD->bIsDialogueActive)
+		{
+			HUD->ResetDialogueTypewriterForNextReply();
+		}
 		return;
 	}
 
@@ -657,6 +666,8 @@ void UCWHUDDialogueOverlay::ExecuteChannelOption(ACWHUD* HUD, int32 OptionIndex)
 				HUD->CloseDialogue();
 				return;
 			}
+			// 选中选项后立即重置打字机：先隐藏选项、仅播放回复正文，播完后再展现下一批选项
+			HUD->ResetDialogueTypewriterForNextReply();
 			// Automatically refreshed in next DrawHUD!
 			HUD->HoveredOptionIndex = -1;
 			return;

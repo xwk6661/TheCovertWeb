@@ -172,6 +172,7 @@ class THECOVERTWEB_API ACWHUD : public AHUD
 	friend class UCWQuestLogController;
 	friend class UCWHUDStatusController;
 	friend class UCWUIManagerSubsystem;
+	friend class UCWVisualProbeSubsystem;
 
 public:
 	ACWHUD();
@@ -693,6 +694,17 @@ public:
 		float Scale = 1.0f, float ShadowOffset = 1.2f);
 	void DrawTextCentered(const FString& Text, const FLinearColor& Color,
 		float RectX, float RectY, float RectW, float RectH, float Scale = 1.0f, bool bShadow = true);
+
+	/** @brief 清空打字机状态并为下一条回复重新开始逐字播放 */
+	void ResetDialogueTypewriterForNextReply()
+	{
+		DialogueTypewriterFullText.Empty();
+		DialogueTypewriterVisibleCount = 0;
+		DialogueTypewriterLastTickTime = FPlatformTime::Seconds();
+		DialogueTypewriterCharBudget = 0.0f;
+		DialogueTypewriterPauseTimer = 0.0f;
+		bDialogueTypewriterComplete = false;
+	}
 
 private:
 

@@ -111,9 +111,17 @@ def flat_color(value):
     return color
 
 
-def set_font(widget, size):
+def set_font(widget, size, outline_size=0):
     font = widget.get_editor_property("font")
     font.set_editor_property("size", float(size))
+    if outline_size and int(outline_size) > 0:
+        try:
+            outline = font.get_editor_property("outline_settings")
+            outline.set_editor_property("outline_size", int(outline_size))
+            outline.set_editor_property("outline_color", unreal.LinearColor(0.004, 0.006, 0.012, 0.92))
+            font.set_editor_property("outline_settings", outline)
+        except Exception:
+            pass
     widget.set_editor_property("font", font)
 
 
@@ -149,16 +157,29 @@ def fill_button_slot(child_info, padding=(0.0, 0.0, 0.0, 0.0)):
     ))
 
 
-def style_text(widget, text, size, color, *, wrap=False, justify=None, shadow=True):
+def style_text(widget, text, size, color, *, wrap=False, justify=None, shadow=True, outline=0):
     widget.set_editor_property("text", text)
-    set_font(widget, size)
+    set_font(widget, size, outline_size=outline)
     widget.set_color_and_opacity(flat_color(color))
     widget.set_editor_property("auto_wrap_text", bool(wrap))
     if justify is not None:
         widget.set_editor_property("justification", justify)
     if shadow:
-        widget.set_editor_property("shadow_offset", unreal.Vector2D(1.0, 1.0))
-        widget.set_editor_property("shadow_color_and_opacity", unreal.LinearColor(0.004, 0.006, 0.012, 0.85))
+        off = 1.5 if outline > 0 else 1.0
+        widget.set_editor_property("shadow_offset", unreal.Vector2D(off, off))
+        widget.set_editor_property("shadow_color_and_opacity", unreal.LinearColor(0.004, 0.006, 0.012, 0.92))
+
+
+def add_background_blur(bp, parent_widget, name="BackdropBlur", strength=8.0):
+    sub = get_subsystem()
+    blur = sub.create_and_add_widget(bp, unreal.BackgroundBlur, name, parent_widget)
+    set_fill(blur)
+    blur.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
+    try:
+        blur.widget.set_editor_property("blur_strength", float(strength))
+    except Exception:
+        pass
+    return blur
 
 
 def set_box_slot(slot, *, padding=None, fill=False, halign=None, valign=None):

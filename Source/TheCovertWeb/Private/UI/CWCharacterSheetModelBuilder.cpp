@@ -140,11 +140,10 @@ namespace CWCharacterSheetModelBuilder
 		const int32 MaxXP = FMath::Max(100, Stats->CharacterLevel * 100);
 		OutModel.NameText = FText::FromString(TEXT("无名旅人"));
 		OutModel.ClassText = FText::FromString(FString::Printf(
-			TEXT("等阶: Lv.%d 调查者"), Stats->CharacterLevel));
+			TEXT("经验 %d / %d"), Stats->CurrentXP, MaxXP));
 		OutModel.CoinsText = FText::FromString(FString::Printf(TEXT("随身银币: %d 枚"), CoinsAmount));
 		OutModel.LevelText = FText::FromString(FString::Printf(
-			TEXT("LV.%d  流浪调查者 · 经验 %d / %d"),
-			Stats->CharacterLevel, Stats->CurrentXP, MaxXP));
+			TEXT("LV.%d  调查者"), Stats->CharacterLevel));
 		OutModel.PortraitAssetId = CWUIKitMap::PortraitForPlayer();
 		OutModel.FactionAssetId = FName(TEXT("UI_Fac_Neutral"));
 
@@ -211,7 +210,7 @@ namespace CWCharacterSheetModelBuilder
 			? FLinearColor(0.22f, 0.05f, 0.06f, 0.90f)
 			: FLinearColor(0.05f, 0.11f, 0.14f, 0.90f);
 		OutModel.ReputationTitleColor = OutModel.bWanted
-			? CWUITheme::VitalDanger : CWUITheme::MutedTeal;
+			? CWUITheme::VitalDanger : CWUITheme::GoldTitle;
 
 		FString PerkLine = bKnowsPoison
 			? TEXT("✔ [毒理实证] 已掌握乌头碱投毒真相")

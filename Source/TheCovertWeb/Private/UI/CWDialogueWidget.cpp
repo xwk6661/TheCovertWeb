@@ -2,6 +2,7 @@
 
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
@@ -22,6 +23,20 @@ namespace
 		FSlateFontInfo FontInfo = TextWidget->GetFont();
 		FontInfo.Size = FMath::Max(6, FMath::RoundToInt(Size));
 		TextWidget->SetFont(FontInfo);
+	}
+
+	void SetHeaderSlotLeft(UWidget* Widget, float Left)
+	{
+		if (!Widget)
+		{
+			return;
+		}
+		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
+		{
+			FMargin Offsets = CanvasSlot->GetOffsets();
+			Offsets.Left = Left;
+			CanvasSlot->SetOffsets(Offsets);
+		}
 	}
 }
 
@@ -147,18 +162,21 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	if (!bWasVisible)
 	{
 		bWasVisible = true;
+		PanelOpenElapsed = 0.0f;
+		SetRenderOpacity(0.0f);
+		SetRenderTranslation(FVector2D(0.0f, 12.0f));
 		BP_OnDialogueOpened(ViewModel.TitleText, ViewModel.bSceneMode);
 	}
 
 	if (TitleText)
 	{
 		TitleText->SetText(ViewModel.TitleText);
-		ApplyFontSize(TitleText, 18.0f * SafeScale);
+		ApplyFontSize(TitleText, 24.0f * SafeScale);
 	}
 	if (SubtitleText)
 	{
 		SubtitleText->SetText(ViewModel.SubtitleText);
-		ApplyFontSize(SubtitleText, 11.0f * SafeScale);
+		ApplyFontSize(SubtitleText, 13.0f * SafeScale);
 	}
 
 	const bool bPortraitDrawn = PortraitImage
@@ -170,6 +188,18 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 			? ESlateVisibility::SelfHitTestInvisible
 			: ESlateVisibility::Collapsed);
 	}
+	if (PortraitFrameImage)
+	{
+		PortraitFrameImage->SetVisibility(bPortraitDrawn
+			? ESlateVisibility::SelfHitTestInvisible
+			: ESlateVisibility::Collapsed);
+	}
+	const float PortraitWidth = PortraitImage && bPortraitDrawn ? 68.0f : 0.0f;
+	const float HeaderGap = bPortraitDrawn ? 14.0f : 0.0f;
+	const float HeaderLeft = PortraitWidth + HeaderGap;
+	SetHeaderSlotLeft(TitleText, HeaderLeft);
+	SetHeaderSlotLeft(EmotionIcon, HeaderLeft);
+	SetHeaderSlotLeft(SubtitleText, HeaderLeft + 22.0f);
 
 	const bool bCrestDrawn = CrestImage
 		&& ViewModel.bShowCrest
@@ -222,23 +252,35 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 		if (ViewModel.bShowCue)
 		{
 			CueText->SetText(ViewModel.CueText);
-			ApplyFontSize(CueText, 12.0f * SafeScale);
+			ApplyFontSize(CueText, 13.0f * SafeScale);
 		}
 	}
 	if (BodyText)
 	{
 		BodyText->SetText(ViewModel.BodyText);
 		BodyText->SetColorAndOpacity(FSlateColor(ViewModel.BodyTextColor));
-		ApplyFontSize(BodyText, 14.0f * SafeScale);
+		ApplyFontSize(BodyText, 16.0f * SafeScale);
 	}
 
 	if (bWasTypewriterComplete && !ViewModel.bTypewriterComplete)
 	{
 		bWasTypewriterComplete = false;
+		bChoicesAnimActive = false;
+		SkipPulseTime = 0.0f;
 	}
 	if (ViewModel.bTypewriterComplete && !bWasTypewriterComplete)
 	{
 		bWasTypewriterComplete = true;
+		bChoicesAnimActive = true;
+		ChoicesRevealElapsed = 0.0f;
+		for (UCWDialogueChoiceWidget* ChoiceWidget : ChoiceWidgetPool)
+		{
+			if (ChoiceWidget)
+			{
+				ChoiceWidget->SetRenderOpacity(0.0f);
+				ChoiceWidget->SetRenderTranslation(FVector2D(14.0f, 0.0f));
+			}
+		}
 		BP_OnTypewriterCompleted();
 	}
 
@@ -341,6 +383,68 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	ProbeSnapshot.bSceneMode = ViewModel.bSceneMode;
 	ProbeSnapshot.bHistoryOpen = ViewModel.bHistoryOpen;
 	ProbeSnapshot.bTypewriterComplete = ViewModel.bTypewriterComplete;
+}
+
+void UCWDialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!bWasVisible)
+	{
+		return;
+	}
+
+	const float SafeDt = FMath::Clamp(InDeltaTime, 0.0f, 0.05f);
+
+	// 1. Smooth dialogue panel open fade + subtle upward glide (0.18s)
+	if (PanelOpenElapsed < 0.18f)
+	{
+		PanelOpenElapsed = FMath::Min(0.18f, PanelOpenElapsed + SafeDt);
+		const float Alpha = FMath::InterpEaseOut(0.0f, 1.0f, PanelOpenElapsed / 0.18f, 2.2f);
+		SetRenderOpacity(Alpha);
+		SetRenderTranslation(FVector2D(0.0f, FMath::Lerp(12.0f, 0.0f, Alpha)));
+	}
+
+	// 2. Gentle breathing pulse on SkipHintText while typewriter is running
+	if (!bWasTypewriterComplete && SkipHintText && SkipHintText->GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		SkipPulseTime += SafeDt;
+		const float Pulse = 0.48f + 0.42f * (0.5f + 0.5f * FMath::Sin(SkipPulseTime * 4.2f));
+		SkipHintText->SetRenderOpacity(Pulse);
+	}
+
+	// 3. Disco Elysium-style staggered choice reveal after text finishes playing
+	if (bChoicesAnimActive)
+	{
+		ChoicesRevealElapsed += SafeDt;
+		constexpr float BeatDelay = 0.05f;
+		constexpr float StaggerStep = 0.045f;
+		constexpr float ItemDuration = 0.18f;
+		bool bAllFinished = true;
+
+		for (int32 i = 0; i < ChoiceWidgetPool.Num(); ++i)
+		{
+			UCWDialogueChoiceWidget* ChoiceWidget = ChoiceWidgetPool[i];
+			if (!ChoiceWidget || ChoiceWidget->GetVisibility() == ESlateVisibility::Collapsed)
+			{
+				continue;
+			}
+			const float LocalT = (ChoicesRevealElapsed - BeatDelay - i * StaggerStep) / ItemDuration;
+			if (LocalT < 1.0f)
+			{
+				bAllFinished = false;
+			}
+			const float Clamped = FMath::Clamp(LocalT, 0.0f, 1.0f);
+			const float Eased = FMath::InterpEaseOut(0.0f, 1.0f, Clamped, 2.4f);
+			ChoiceWidget->SetRenderOpacity(Eased);
+			ChoiceWidget->SetRenderTranslation(FVector2D(FMath::Lerp(14.0f, 0.0f, Eased), 0.0f));
+		}
+
+		if (bAllFinished)
+		{
+			bChoicesAnimActive = false;
+		}
+	}
 }
 
 void UCWDialogueWidget::HandleCloseClicked()

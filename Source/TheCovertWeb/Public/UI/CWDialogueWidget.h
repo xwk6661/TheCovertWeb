@@ -30,7 +30,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
  * - 蓝图子类（WBP_CWDialoguePanel）负责控件树排版、4 个 WBP_CWDialogueChoice 选项实例、
  *   6 条历史行、九宫格底图、字体/间距与进出场动效；
  * - 强制绑定控件（BindWidget）：TitleText、SubtitleText、BodyText、CloseButton、ChoicesContainer；
- * - 可选绑定控件（BindWidgetOptional）：PortraitImage、CrestImage、HeaderBadgeBorder/Text、EmotionIcon、
+ * - 可选绑定控件（BindWidgetOptional）：PortraitImage、PortraitFrameImage、CrestImage、HeaderBadgeBorder/Text、EmotionIcon、
  *   SpeechAccentBar、CueText、SkipHintText、SpeechSkipButton、HistoryToggleButton/Text、
  *   ScrollUpButton、ScrollDownButton、ScrollHintText、HistoryPanel、HistoryListContainer、
  *   HistoryEmptyText、HistoryUpButton、HistoryDownButton。
@@ -42,6 +42,7 @@ class THECOVERTWEB_API UCWDialogueWidget : public UCWUserWidget
 
 public:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	/** @brief 将只读呈现模型应用到对话面板 */
 	void ApplyViewModel(const FCWDialogueViewModel& ViewModel);
@@ -88,6 +89,9 @@ protected:
 	// ---- 可选绑定控件（BindWidgetOptional）----
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue", meta = (BindWidgetOptional))
 	TObjectPtr<UImage> PortraitImage = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> PortraitFrameImage = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue", meta = (BindWidgetOptional))
 	TObjectPtr<UImage> CrestImage = nullptr;
@@ -180,4 +184,8 @@ private:
 	FCWDialogueProbeSnapshot ProbeSnapshot;
 	bool bWasVisible = false;
 	bool bWasTypewriterComplete = true;
+	bool bChoicesAnimActive = false;
+	float PanelOpenElapsed = 1.0f;
+	float ChoicesRevealElapsed = 1.0f;
+	float SkipPulseTime = 0.0f;
 };

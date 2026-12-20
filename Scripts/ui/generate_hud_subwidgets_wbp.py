@@ -29,9 +29,13 @@ def generate_compass():
     root = sub.create_and_add_widget(bp, unreal.CanvasPanel, "CompassHost")
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
+    scrim_top = sub.create_and_add_widget(bp, unreal.Image, "CompassTopBackdrop", root.widget)
+    st.set_canvas_slot(scrim_top, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 12.0), (640.0, 68.0))
+    scrim_top.widget.set_brush(st.make_solid_brush((0.008, 0.011, 0.018, 0.42)))
+
     track = sub.create_and_add_widget(bp, unreal.Image, "CompassTrack", root.widget)
-    st.set_canvas_slot(track, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 20.0), (560.0, 28.0))
-    track.widget.set_brush(st.make_catalog_brush("UI_Compass_Track", box=True, tint=st.COL_WHITE, max_corner_px=12.0))
+    st.set_canvas_slot(track, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 32.0), (560.0, 2.0))
+    track.widget.set_brush(st.make_solid_brush((0.85, 0.78, 0.62, 0.55), (560.0, 2.0)))
 
     ptr = sub.create_and_add_widget(bp, unreal.Image, "CompassPointer", root.widget)
     st.set_canvas_slot(ptr, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 44.0), (18.0, 12.0))
@@ -48,13 +52,13 @@ def generate_compass():
 
         label = sub.create_and_add_widget(bp, unreal.TextBlock, f"CompassTickLabel_{i}", root.widget)
         st.set_canvas_slot(label, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (tx, 30.0), auto_size=True)
-        st.style_text(label.widget, sample_ticks[i][0] if i < len(sample_ticks) else "N", 11, tcol)
+        st.style_text(label.widget, sample_ticks[i][0] if i < len(sample_ticks) else "N", 12, tcol, outline=1)
         label.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE if i < len(sample_ticks) else unreal.SlateVisibility.COLLAPSED)
 
     for i in range(8):
         poi = sub.create_and_add_widget(bp, unreal.TextBlock, f"CompassPoiLabel_{i}", root.widget)
         st.set_canvas_slot(poi, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 62.0), auto_size=True)
-        st.style_text(poi.widget, "黑河渡口" if i == 0 else f"POI {i}", 11, st.COL_GOLD)
+        st.style_text(poi.widget, "黑河渡口" if i == 0 else f"POI {i}", 12, st.COL_GOLD, outline=1)
         poi.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE if i == 0 else unreal.SlateVisibility.COLLAPSED)
 
     return st.compile_and_save(bp, path)
@@ -121,7 +125,7 @@ def generate_interaction_prompt():
     prompt_keycap.widget.set_brush(st.make_catalog_brush("UI_Key_E", tint=st.COL_WHITE))
     prompt_text = sub.create_and_add_widget(bp, unreal.TextBlock, "PromptText", prompt_row.widget)
     st.set_box_slot(prompt_text.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
-    st.style_text(prompt_text.widget, "交谈", 13, st.COL_TEXT_PRIMARY)
+    st.style_text(prompt_text.widget, "交谈", 14, st.COL_TEXT_PRIMARY, outline=1)
 
     prompt_anchor = sub.create_and_add_widget(bp, unreal.TextBlock, "PromptAnchorGlyph", root.widget)
     st.set_canvas_slot(prompt_anchor, (0.0, 0.0), (0.0, 0.0), (0.5, 0.5), (960.0, 676.0), auto_size=True)
@@ -148,10 +152,18 @@ def generate_situation():
 
     sit_border = sub.create_and_add_widget(bp, unreal.Border, "SituationBorder", root.widget)
     st.set_canvas_slot(sit_border, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-28.0, 28.0), auto_size=True)
-    st.set_border_style(sit_border.widget, "UI_Panel_SideCard", st.SIDE_CARD_PADDING, tint=st.COL_WHITE, max_corner_px=12.0)
+    sit_border.widget.set_editor_property("background", st.make_solid_brush((0.010, 0.014, 0.022, 0.72)))
+    sit_border.widget.set_editor_property("padding", unreal.Margin(left=0.0, top=10.0, right=16.0, bottom=10.0))
 
-    sit_size = sub.create_and_add_widget(bp, unreal.SizeBox, "SituationSizeBox", sit_border.widget)
-    sit_size.widget.set_width_override(330.0)
+    sit_row = sub.create_and_add_widget(bp, unreal.HorizontalBox, "SituationAccentRow", sit_border.widget)
+    sit_bar_box = sub.create_and_add_widget(bp, unreal.SizeBox, "SituationGoldBarBox", sit_row.widget)
+    sit_bar_box.widget.set_width_override(3.0)
+    st.set_box_slot(sit_bar_box.slot, padding=(0.0, 2.0, 14.0, 2.0), valign=unreal.VerticalAlignment.V_ALIGN_FILL)
+    sit_bar = sub.create_and_add_widget(bp, unreal.Image, "SituationGoldBar", sit_bar_box.widget)
+    sit_bar.widget.set_brush(st.make_solid_brush(st.COL_GOLD, (3.0, 80.0)))
+
+    sit_size = sub.create_and_add_widget(bp, unreal.SizeBox, "SituationSizeBox", sit_row.widget)
+    sit_size.widget.set_width_override(320.0)
     sit_vbox = sub.create_and_add_widget(bp, unreal.VerticalBox, "SituationVBox", sit_size.widget)
 
     sit_title = sub.create_and_add_widget(bp, unreal.TextBlock, "SituationTitle", sit_vbox.widget)
@@ -173,7 +185,7 @@ def generate_situation():
     for i in range(6):
         line = sub.create_and_add_widget(bp, unreal.TextBlock, f"SituationLine_{i}", sit_body.widget)
         st.set_box_slot(line.slot, padding=(0.0, 0.0, 0.0, 3.0))
-        st.style_text(line.widget, preview_lines[i] if i < len(preview_lines) else "", 12, st.COL_TEXT_PRIMARY, wrap=True)
+        st.style_text(line.widget, preview_lines[i] if i < len(preview_lines) else "", 13, st.COL_TEXT_PRIMARY, wrap=True, outline=1)
         line.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE if i < len(preview_lines) else unreal.SlateVisibility.COLLAPSED)
 
     sit_footer = sub.create_and_add_widget(bp, unreal.TextBlock, "SituationFooter", sit_vbox.widget)
@@ -219,8 +231,9 @@ def generate_vitals():
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
     combat_border = sub.create_and_add_widget(bp, unreal.Border, "CombatBorder", root.widget)
-    st.set_canvas_slot(combat_border, (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (28.0, -28.0), (356.0, 112.0))
-    st.set_border_style(combat_border.widget, None, (0.0, 0.0, 0.0, 0.0))
+    st.set_canvas_slot(combat_border, (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (24.0, -24.0), (368.0, 122.0))
+    combat_border.widget.set_editor_property("background", st.make_solid_brush((0.008, 0.011, 0.018, 0.52)))
+    combat_border.widget.set_editor_property("padding", unreal.Margin(left=10.0, top=8.0, right=10.0, bottom=8.0))
 
     vitals_vbox = sub.create_and_add_widget(bp, unreal.VerticalBox, "VitalsStackBox", combat_border.widget)
     vital_icons = ["UI_Vital_HP", "UI_Vital_AP", "UI_Vital_Stamina", "UI_Vital_Poise"]
@@ -284,7 +297,7 @@ def generate_combat_overlay():
 
     enemy_text = sub.create_and_add_widget(bp, unreal.TextBlock, "EnemyText", enemy_canvas.widget)
     st.set_canvas_slot(enemy_text, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (6.0, -16.0), (268.0, 16.0))
-    st.style_text(enemy_text.widget, "敌对目标", 11, st.COL_TEXT_PRIMARY)
+    st.style_text(enemy_text.widget, "敌对目标", 12, st.COL_TEXT_PRIMARY, outline=1)
 
     enemy_poise_bg = sub.create_and_add_widget(bp, unreal.Image, "EnemyPoiseBg", enemy_canvas.widget)
     st.set_canvas_slot(enemy_poise_bg, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 14.0), (280.0, 6.0))
@@ -310,7 +323,7 @@ def generate_combat_overlay():
     for i in range(8):
         dmg = sub.create_and_add_widget(bp, unreal.TextBlock, f"FloatingDamage_{i}", root.widget)
         st.set_canvas_slot(dmg, (0.0, 0.0), (0.0, 0.0), (0.5, 0.5), (960.0, 460.0), auto_size=True)
-        st.style_text(dmg.widget, "-24", 16, st.COL_VITAL_DANGER)
+        st.style_text(dmg.widget, "-24", 16, st.COL_VITAL_DANGER, outline=1)
         dmg.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     return st.compile_and_save(bp, path)

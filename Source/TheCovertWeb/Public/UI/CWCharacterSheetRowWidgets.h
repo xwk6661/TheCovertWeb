@@ -55,6 +55,8 @@ private:
 	TArray<TObjectPtr<UImage>> PipImages;
 
 	FName BoundName = NAME_None;
+	float TargetRatio = 0.0f;
+	float DisplayedRatio = 0.0f;
 };
 
 /**
@@ -69,6 +71,7 @@ public:
 	UCWSkillRowWidget(const FObjectInitializer& ObjectInitializer);
 
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	void ApplyViewModel(const FCWSkillUIData& Data, bool bVisible);
 
@@ -99,5 +102,7 @@ private:
 
 	float MaxBarWidth = 586.0f;
 	float BarStartX = 2.0f;
+	float TargetRatio = 0.0f;
+	float DisplayedRatio = 0.0f;
 	FName BoundName = NAME_None;
 };

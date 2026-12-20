@@ -620,9 +620,10 @@ void UCWDialogueController::BuildPresentationModel(
 		}
 	}
 
-	OutModel.bShowChoices = !HUD->bShowDialogueHistory;
+	const bool bChoicesReady = !HUD->bShowDialogueHistory && HUD->bDialogueTypewriterComplete;
+	OutModel.bShowChoices = bChoicesReady;
 	OutModel.ChoiceCount = TotalChoices;
-	OutModel.VisibleChoiceCount = HUD->bShowDialogueHistory ? 0 : VisibleCount;
+	OutModel.VisibleChoiceCount = bChoicesReady ? VisibleCount : 0;
 	OutModel.Choices.SetNum(4);
 	for (int32 SlotIndex = 0; SlotIndex < OutModel.Choices.Num(); ++SlotIndex)
 	{
@@ -630,7 +631,7 @@ void UCWDialogueController::BuildPresentationModel(
 		ChoiceModel.SlotIndex = SlotIndex;
 		ChoiceModel.UIScale = SafeScale;
 		const int32 ChoiceIndex = HUD->DialogueScrollOffset + SlotIndex;
-		ChoiceModel.bVisible = !HUD->bShowDialogueHistory
+		ChoiceModel.bVisible = bChoicesReady
 			&& SlotIndex < VisibleCount
 			&& Choices.IsValidIndex(ChoiceIndex);
 		if (!ChoiceModel.bVisible)
@@ -659,7 +660,7 @@ void UCWDialogueController::BuildPresentationModel(
 		ChoiceModel.TagTextColor = Theme.TagTextColor;
 	}
 
-	OutModel.bShowScrollControls = bNeedScrollBar && !HUD->bShowDialogueHistory;
+	OutModel.bShowScrollControls = bNeedScrollBar && bChoicesReady;
 	OutModel.bCanScrollUp = HUD->DialogueScrollOffset > 0;
 	OutModel.bCanScrollDown = HUD->DialogueScrollOffset < MaxScrollOffset;
 	if (OutModel.bShowScrollControls)
@@ -759,7 +760,10 @@ void UCWDialogueController::DispatchAction(ECWDialogueAction Action, int32 Value
 		++BoundHUD->DialogueHistoryScrollOffset;
 		break;
 	case ECWDialogueAction::SelectChoice:
-		(void)Value;
+		if (!BoundHUD->bDialogueTypewriterComplete)
+		{
+			break;
+		}
 		BoundHUD->ExecuteChannelOption(Value + 1);
 		break;
 	default:

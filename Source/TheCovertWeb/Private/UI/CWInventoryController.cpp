@@ -197,14 +197,17 @@ void UCWInventoryController::Refresh(ACWHUD* InHUD)
 		const FString UnitWeight = bTinyWeight
 			? FString::Printf(TEXT("%.2f kg"), SelectedStack.UnitWeight)
 			: FString::Printf(TEXT("%.1f kg"), SelectedStack.UnitWeight);
+		const TCHAR* TradeFlag = (SelectedMeta.Category == ECWItemCategory::Consumable)
+			? TEXT("常规补给")
+			: TEXT("可作交涉筹码");
 		Inspector.StatsText = FText::FromString(FString::Printf(
-			TEXT("持有数量    %d 件\n单件重量    %s\n堆叠总重    %.2f kg\n估值单价    %d 枚\n总估值      %d 枚\n可交涉筹码  %s"),
+			TEXT("数量 %d 件   |   总重 %.2f kg   |   总估值 %d 枚\n单重 %s   •   单价 %d 枚   •   %s"),
 			SelectedStack.Count,
-			*UnitWeight,
 			SelectedStack.UnitWeight * SelectedStack.Count,
-			SelectedStack.UnitValue,
 			SelectedStack.UnitValue * SelectedStack.Count,
-			SelectedMeta.Category == ECWItemCategory::Consumable ? TEXT("常规补给") : TEXT("是")));
+			*UnitWeight,
+			SelectedStack.UnitValue,
+			TradeFlag));
 		Inspector.DescriptionText = SelectedMeta.Description;
 		Inspector.bShowDescriptionTitle = true;
 		Inspector.bShowUseButton = SelectedMeta.bUsable;

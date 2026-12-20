@@ -138,12 +138,20 @@ void UCWPauseMenuWidget::ApplyViewModel(const FCWPauseMenuViewModel& ViewModel)
 	if (!bShow)
 	{
 		bWasVisible = false;
+		SetRenderOpacity(1.0f);
+		SetRenderTranslation(FVector2D::ZeroVector);
 		return;
 	}
 
-	if (!bWasVisible && Anim_OpenFade)
+	if (!bWasVisible)
 	{
-		PlayAnimation(Anim_OpenFade);
+		PanelFadeElapsed = 0.0f;
+		SetRenderOpacity(0.0f);
+		SetRenderTranslation(FVector2D(0.0f, 8.0f));
+		if (Anim_OpenFade)
+		{
+			PlayAnimation(Anim_OpenFade);
+		}
 	}
 	bWasVisible = true;
 
@@ -185,6 +193,21 @@ void UCWPauseMenuWidget::ApplyViewModel(const FCWPauseMenuViewModel& ViewModel)
 
 	ApplySaveRows(ViewModel.SaveRows);
 	ApplyLoadRows(ViewModel.LoadRows);
+}
+
+void UCWPauseMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!bWasVisible || PanelFadeElapsed >= 0.16f)
+	{
+		return;
+	}
+	const float SafeDt = FMath::Clamp(InDeltaTime, 0.0f, 0.05f);
+	PanelFadeElapsed = FMath::Min(0.16f, PanelFadeElapsed + SafeDt);
+	const float Alpha = FMath::InterpEaseOut(0.0f, 1.0f, PanelFadeElapsed / 0.16f, 2.2f);
+	SetRenderOpacity(Alpha);
+	SetRenderTranslation(FVector2D(0.0f, FMath::Lerp(8.0f, 0.0f, Alpha)));
 }
 
 void UCWPauseMenuWidget::ApplySaveRows(const TArray<FCWSaveSlotRowViewModel>& Rows)

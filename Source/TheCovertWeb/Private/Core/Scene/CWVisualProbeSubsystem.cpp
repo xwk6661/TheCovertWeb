@@ -659,11 +659,20 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			}
 		}
 	});
-	ScheduleAt(7.0f, [Snapshot]() { Snapshot(TEXT("08_Dialogue_UI"), true); });
+	// Complete the typewriter shortly after open so the probe records the full reply and choice cards.
+	ScheduleAt(6.62f, [WeakPC]()
+	{
+		if (!WeakPC.IsValid()) { return; }
+		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+		{
+			HUD->SkipDialogueTypewriter();
+		}
+	});
+	ScheduleAt(7.25f, [Snapshot]() { Snapshot(TEXT("08_Dialogue_UI"), true); });
 
 	// 09~11：2D 素材接入后的三块高频窗口（行囊 / 角色档案 / 暂停菜单），
 	// 用于逐屏核对九宫格边框、槽位与按钮皮肤是否变形或缺边。
-	ScheduleAt(7.3f, [WeakPC]()
+	ScheduleAt(7.55f, [WeakPC]()
 	{
 		if (!WeakPC.IsValid()) { return; }
 		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
@@ -672,9 +681,9 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			HUD->OpenInventory();
 		}
 	});
-	ScheduleAt(7.9f, [Snapshot]() { Snapshot(TEXT("09_Inventory_UI"), true); });
+	ScheduleAt(7.95f, [Snapshot]() { Snapshot(TEXT("09_Inventory_UI"), true); });
 
-	ScheduleAt(8.2f, [WeakPC]()
+	ScheduleAt(8.25f, [WeakPC]()
 	{
 		if (!WeakPC.IsValid()) { return; }
 		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
@@ -683,9 +692,9 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			HUD->OpenCharacterSheet();
 		}
 	});
-	ScheduleAt(8.8f, [Snapshot]() { Snapshot(TEXT("10_CharacterSheet_UI"), true); });
+	ScheduleAt(8.75f, [Snapshot]() { Snapshot(TEXT("10_CharacterSheet_UI"), true); });
 
-	ScheduleAt(9.1f, [WeakPC]()
+	ScheduleAt(9.05f, [WeakPC]()
 	{
 		if (!WeakPC.IsValid()) { return; }
 		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
@@ -694,7 +703,7 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			HUD->OpenPauseMenu();
 		}
 	});
-	ScheduleAt(9.7f, [Snapshot]() { Snapshot(TEXT("11_PauseMenu_UI"), true); });
+	ScheduleAt(9.65f, [Snapshot]() { Snapshot(TEXT("11_PauseMenu_UI"), true); });
 
 	ScheduleAt(10.3f, [WeakCam, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
 	{

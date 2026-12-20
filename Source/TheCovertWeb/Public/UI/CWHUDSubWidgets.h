@@ -26,6 +26,7 @@ public:
 	UCWHUDVitalBarWidget(const FObjectInitializer& ObjectInitializer);
 
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	void ApplyViewModel(const FCWHUDCombatVitalViewModel& Data, bool bVisible);
 	void SetIconAssetId(FName AssetId);
 
@@ -50,6 +51,11 @@ protected:
 
 private:
 	float DesignFillMaxWidth = 204.0f;
+	float TargetPercent = 1.0f;
+	float DisplayedPercent = 1.0f;
+	bool bHasAppliedOnce = false;
+	bool bIsLowState = false;
+	float LowPulseTime = 0.0f;
 };
 
 /**
@@ -232,6 +238,7 @@ public:
 	UCWHUDVitalsWidget(const FObjectInitializer& ObjectInitializer);
 
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	void ApplyViewModel(const FCWHUDCombatViewModel& Combat, bool bShowControlsHelp);
 	const FString& GetLastCombatState() const { return LastCombatState; }
 
@@ -253,6 +260,9 @@ private:
 	TArray<TObjectPtr<UCWHUDVitalBarWidget>> VitalBars;
 
 	FString LastCombatState;
+	bool bAllVitalsFullAndIdle = false;
+	float IdleFullDuration = 0.0f;
+	float CurrentVitalsOpacity = 1.0f;
 };
 
 /**

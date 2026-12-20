@@ -43,7 +43,7 @@ def generate_hud_vital_bar():
     inset_y = 1.5
     bar_bg = sub.create_and_add_widget(bp, unreal.Image, "BarBg", canvas.widget)
     st.set_canvas_slot(bar_bg, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (30.0, 0.0), (210.0, bar_h))
-    bar_bg.widget.set_brush(st.make_catalog_brush("UI_Bar_TrackFrame", box=True, tint=st.COL_WHITE, max_corner_px=4.0))
+    bar_bg.widget.set_brush(st.make_solid_brush((0.015, 0.020, 0.030, 0.88), (210.0, bar_h)))
 
     bar_fill = sub.create_and_add_widget(bp, unreal.Image, "BarFill", canvas.widget)
     st.set_canvas_slot(bar_fill, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (30.0 + inset_x, 0.0), (210.0 - inset_x * 2.0, bar_h - inset_y * 2.0))
@@ -52,7 +52,7 @@ def generate_hud_vital_bar():
 
     val = sub.create_and_add_widget(bp, unreal.TextBlock, "VitalValue", canvas.widget)
     st.set_canvas_slot(val, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (250.0, 0.0), (98.0, 18.0))
-    st.style_text(val.widget, "168 / 220", 12, st.COL_TEXT_PRIMARY, justify=unreal.TextJustify.LEFT)
+    st.style_text(val.widget, "168 / 220", 13, st.COL_TEXT_PRIMARY, justify=unreal.TextJustify.LEFT, outline=1)
 
     return st.compile_and_save(bp, path)
 
@@ -99,16 +99,22 @@ def generate_dossier_header():
     st.set_box_slot(char_ul.slot, padding=(0.0, 4.0, 0.0, 0.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
     char_ul.widget.set_brush(st.make_solid_brush(st.COL_GOLD, (72.0, 2.0)))
 
+    # Visual peer tabs (Quests & Map) matching 04_CharacterSheet.jpg
+    for tab_key, tab_label in [("QuestsTab", "任务"), ("MapTab", "地图")]:
+        t_txt = sub.create_and_add_widget(bp, unreal.TextBlock, f"{tab_key}Text", nav_row.widget)
+        st.set_box_slot(t_txt.slot, padding=(28.0, 4.0, 0.0, 2.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+        st.style_text(t_txt.widget, tab_label, 16, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
+
     status = sub.create_and_add_widget(bp, unreal.TextBlock, "StatusSummaryText", canvas.widget)
     st.set_canvas_slot(status, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (-154.0, 0.0), auto_size=True)
     st.style_text(status.widget, "银币 40  •  负重 0.4 / 210.0 kg", 13, st.COL_GOLD, justify=unreal.TextJustify.RIGHT)
 
     close_btn = sub.create_and_add_widget(bp, unreal.Button, "CloseButton", canvas.widget)
     st.set_canvas_slot(close_btn, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (-64.0, 0.0), (76.0, 28.0))
-    st.style_button(close_btn.widget, "UI_Btn_DangerNormal", "UI_Btn_DangerHover", max_corner_px=8.0)
+    st.style_button(close_btn.widget, None, None, transparent=True)
     close_txt = sub.create_and_add_widget(bp, unreal.TextBlock, "CloseButtonText", close_btn.widget)
     st.fill_button_slot(close_txt)
-    st.style_text(close_txt.widget, "关闭", 12, st.COL_TEXT_PRIMARY, justify=unreal.TextJustify.CENTER)
+    st.style_text(close_txt.widget, "✕ 关闭", 12, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.CENTER)
 
     hairline = sub.create_and_add_widget(bp, unreal.Image, "HeaderHairline", canvas.widget)
     st.set_anchors(hairline.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (64.0, 0.0, 64.0, 1.0))
@@ -138,13 +144,22 @@ def generate_attribute_row():
     st.set_canvas_slot(val_txt, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (174.0, 0.0), (26.0, 20.0))
     st.style_text(val_txt.widget, "6", 12, st.COL_TEXT_PRIMARY, justify=unreal.TextJustify.RIGHT)
 
+    br_l = sub.create_and_add_widget(bp, unreal.TextBlock, "PipBracketLeft", canvas.widget)
+    st.set_canvas_slot(br_l, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (206.0, -1.0), (10.0, 18.0))
+    st.style_text(br_l.widget, "[", 12, st.COL_TEXT_SECONDARY, shadow=False)
+
     for pip_idx in range(10):
         pip = sub.create_and_add_widget(bp, unreal.Image, f"Pip{pip_idx}", canvas.widget)
-        st.set_canvas_slot(pip, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (216.0 + pip_idx * 13.0, 0.0), (9.0, 9.0))
+        st.set_canvas_slot(pip, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (218.0 + pip_idx * 13.0, 0.0), (9.0, 9.0))
         pip.widget.set_brush(st.make_solid_brush(st.COL_WHITE, (9.0, 9.0)))
         pip.widget.set_color_and_opacity(unreal.LinearColor(*(st.COL_PIP_ON if pip_idx < 6 else st.COL_PIP_OFF)))
 
+    br_r = sub.create_and_add_widget(bp, unreal.TextBlock, "PipBracketRight", canvas.widget)
+    st.set_canvas_slot(br_r, (0.0, 0.5), (0.0, 0.5), (0.0, 0.5), (349.0, -1.0), (10.0, 18.0))
+    st.style_text(br_r.widget, "]", 12, st.COL_TEXT_SECONDARY, shadow=False)
+
     plus_btn = sub.create_and_add_widget(bp, unreal.Button, "PlusButton", canvas.widget)
+    plus_btn.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
     st.set_canvas_slot(plus_btn, (1.0, 0.5), (1.0, 0.5), (1.0, 0.5), (0.0, 0.0), (26.0, 22.0))
     st.style_button(plus_btn.widget, "UI_Btn_PrimaryNormal", "UI_Btn_PrimaryHover", max_corner_px=6.0)
     plus_txt = sub.create_and_add_widget(bp, unreal.TextBlock, "PlusButtonText", plus_btn.widget)
@@ -176,6 +191,7 @@ def generate_skill_row():
     st.style_text(val_txt.widget, "64 / 100", 13, st.COL_TEXT_PRIMARY, justify=unreal.TextJustify.RIGHT)
 
     plus_btn = sub.create_and_add_widget(bp, unreal.Button, "PlusButton", canvas.widget)
+    plus_btn.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
     st.set_canvas_slot(plus_btn, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 0.0), (26.0, 22.0))
     st.style_button(plus_btn.widget, "UI_Btn_PrimaryNormal", "UI_Btn_PrimaryHover", max_corner_px=6.0)
     plus_txt = sub.create_and_add_widget(bp, unreal.TextBlock, "PlusButtonText", plus_btn.widget)
@@ -185,7 +201,7 @@ def generate_skill_row():
     bar_w = 590.0
     bar_bg = sub.create_and_add_widget(bp, unreal.Image, "BarBg", canvas.widget)
     st.set_canvas_slot(bar_bg, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 32.0), (bar_w, 10.0))
-    bar_bg.widget.set_brush(st.make_catalog_brush("UI_Bar_TrackFrame", box=True, tint=st.COL_WHITE, max_corner_px=4.0))
+    bar_bg.widget.set_brush(st.make_solid_brush((0.015, 0.020, 0.030, 0.88), (bar_w, 10.0)))
 
     fill_w = bar_w * 0.64
     bar_fill = sub.create_and_add_widget(bp, unreal.Image, "BarFill", canvas.widget)

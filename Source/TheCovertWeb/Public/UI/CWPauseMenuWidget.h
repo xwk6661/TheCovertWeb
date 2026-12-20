@@ -28,6 +28,7 @@ public:
 	UCWPauseMenuWidget(const FObjectInitializer& ObjectInitializer);
 
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	void ApplyViewModel(const FCWPauseMenuViewModel& ViewModel);
 
 	UPROPERTY(BlueprintAssignable, Category = "CW|UI|PauseMenu")
@@ -163,4 +164,5 @@ private:
 	TArray<int32> SaveRowSourceIndices;
 	TArray<int32> LoadRowSourceIndices;
 	bool bWasVisible = false;
+	float PanelFadeElapsed = 1.0f;
 };

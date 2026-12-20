@@ -40,8 +40,9 @@ namespace CWUITheme
 	inline const FLinearColor TextShadow(0.005f, 0.008f, 0.015f, 0.88f);
 
 	// ---- 语义状态色（柔和翡翠 / 青钢 / 朱砂，不使用荧光色）----
-	inline const FLinearColor VitalHP(0.42f, 0.06f, 0.06f, 1.0f);
-	inline const FLinearColor VitalAP(0.08f, 0.25f, 0.12f, 1.0f);
+	inline const FLinearColor VitalHP(0.68f, 0.14f, 0.14f, 1.0f);
+	inline const FLinearColor VitalAP(0.20f, 0.46f, 0.70f, 1.0f);
+	inline const FLinearColor VitalStamina(0.22f, 0.56f, 0.30f, 1.0f);
 	inline const FLinearColor VitalAmber(0.48f, 0.28f, 0.06f, 1.0f);
 	inline const FLinearColor VitalCarry = VitalAmber;
 	inline const FLinearColor VitalDanger(0.56f, 0.10f, 0.08f, 1.0f);

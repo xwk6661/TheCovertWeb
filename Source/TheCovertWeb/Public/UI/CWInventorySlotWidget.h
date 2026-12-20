@@ -32,6 +32,12 @@ protected:
 	UFUNCTION()
 	void HandleSlotButtonClicked();
 
+	UFUNCTION()
+	void HandleSlotHovered();
+
+	UFUNCTION()
+	void HandleSlotUnhovered();
+
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
 	TObjectPtr<UButton> SlotButton = nullptr;
 
@@ -60,4 +66,6 @@ private:
 
 	ESlateVisibility DefaultSlotIconVisibility = ESlateVisibility::Collapsed;
 	bool bSlotIconCached = false;
+	bool bIsSelected = false;
+	bool bIsHovered = false;
 };

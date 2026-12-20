@@ -28,6 +28,7 @@ class THECOVERTWEB_API UCWDialogueChoiceWidget : public UCWUserWidget
 
 public:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	/** @brief 将只读呈现模型应用到选项卡控件 */
 	void ApplyViewModel(const FCWDialogueChoiceViewModel& ViewModel);
@@ -43,6 +44,12 @@ public:
 protected:
 	UFUNCTION()
 	void HandleChoiceButtonClicked();
+
+	UFUNCTION()
+	void HandleChoiceHovered();
+
+	UFUNCTION()
+	void HandleChoiceUnhovered();
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue", meta = (BindWidget))
 	TObjectPtr<UButton> ChoiceButton = nullptr;
@@ -67,4 +74,8 @@ protected:
 
 private:
 	int32 BoundSlotIndex = 0;
+	bool bIsHovered = false;
+	bool bBaseShowAccent = false;
+	float HoverAlpha = 0.0f;
+	FLinearColor BaseButtonTint = FLinearColor::White;
 };
