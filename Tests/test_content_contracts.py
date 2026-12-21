@@ -71,7 +71,7 @@ def minimal_pack() -> dict:
 
 @pytest.mark.parametrize(
     "name",
-    ["BlackRiverTrade.json", "MirehavenAbbey.json", "TownSandbox.json"],
+    ["BlackRiverTrade.json", "TownSandbox.json"],
 )
 def test_real_content_packs_are_strictly_valid(name: str) -> None:
     report = contracts.validate_content_pack(load_pack(name))
@@ -376,7 +376,7 @@ def test_blackriver_validator_rejects_unknown_item_references() -> None:
 
 
 def test_all_npc_content_packs_have_greeting_default_and_no_opening_prompt() -> None:
-    for pack_name in ("BlackRiverTrade.json", "MirehavenAbbey.json"):
+    for pack_name in ("BlackRiverTrade.json",):
         pack = json.loads(
             (ROOT / "Content" / "Data" / "ContentPacks" / pack_name).read_text(encoding="utf-8")
         )
@@ -406,7 +406,7 @@ def test_blackriver_metadata_binds_claim_and_provoke_rule_keys() -> None:
 
 
 def test_shallow_dialogue_tree_anchors_and_validator_guards() -> None:
-    for pack_name in ("BlackRiverTrade.json", "MirehavenAbbey.json"):
+    for pack_name in ("BlackRiverTrade.json",):
         pack = json.loads(
             (ROOT / "Content" / "Data" / "ContentPacks" / pack_name).read_text(encoding="utf-8")
         )

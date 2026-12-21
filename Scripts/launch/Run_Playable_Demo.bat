@@ -4,7 +4,7 @@ setlocal
 for %%I in ("%~dp0..\..") do set "REPO_ROOT=%%~fI\"
 echo ================================================================
 echo   TheCovertWeb [Step 1] 北门哨卡城镇沙盒与类魂战斗 (L_Town)
-echo   启动独立窗口化体验 (1280x720) — Step 2 修道院请用 Scripts\launch\Run_Mirehaven_Abbey.bat
+echo   启动独立窗口化体验 (1280x720)
 echo ================================================================
 echo 【类魂格斗与解剖学判定 (Souls-Like Combat)】:
 echo   [Q / 鼠标中键]  目标锁定 (Lock-On): 镜头自适应对准前锋敌人，切换八向平移

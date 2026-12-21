@@ -22,6 +22,10 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 - `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 六组用例，输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`。
 - `Scripts/launch/Run_BlackRiver_Probe.bat`：抓取 11 机位截图（01–07 场景、08–11 UI），写出 `Saved/TheCovertWeb/Probe_BlackRiver_Summary.json`，并校验 12 名 NPC 无缺位、无掉出地面。
 
+## 关卡归档
+
+当前可玩与开发主线只保留黑河商路（`L_BlackRiverTrade`）。黑盐修道院（`L_MirehavenAbbey`）及其内容包、旧对话表、专属 GameplayTags、烘焙/启动/探针脚本与 Step 2 / Step 3 基准已归档到 `docs/Z_历史归档/MirehavenAbbey_2026-12-21/`，不再参与主线启动、构建与回归（`Scripts/launch/Run_Immersion_Benchmark.bat` 现在只运行 Step 1 与 WP-05~WP-10）；归档清单与恢复方法见该目录 `README.md`。
+
 ## Content 与导入规范（强制）
 
 顶层按「资产性质」统一为 6 个目录（`Scripts/audit/audit_content_policy.py` 强制校验）：

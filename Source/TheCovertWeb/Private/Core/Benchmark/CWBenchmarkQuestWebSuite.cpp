@@ -359,11 +359,9 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 	}
 
 	// =========================================================================
-	// Part C: 强制负向拦截测试 (NEG-1 ~ NEG-7)
+	// Part C: 强制负向拦截测试 (NEG-1 ~ NEG-7)，统一使用黑河商路内容包
 	// =========================================================================
-
-	// NEG-1: 切入 MirehavenAbbey.json 验证 Forbidden 节点 (Q3_EscapeAbbey) 100% 拦截跳过
-	Owner->SetupContentPackScene(TEXT("Data/ContentPacks/MirehavenAbbey.json"));
+	Owner->SetupContentPackScene(TEXT("Data/ContentPacks/BlackRiverTrade.json"));
 	WS = Owner->WorldState;
 	Sim = Owner->WorldSimulation;
 	Arbiter->BindToWorldSimulation(Sim);
@@ -371,15 +369,16 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 	CogSched->BindToWorldSimulation(Sim);
 	CogSched->ResetCircuitBreakerForTest();
 
+	// NEG-1: 黑河商路 Forbidden 节点 (Q4_Obj_LeaveOrStabilize) 100% 拦截跳过
 	{
-		const int32 EpQ3 = WS->FindQuestState(FName(TEXT("Q3_LockdownEscape"))) ? WS->FindQuestState(FName(TEXT("Q3_LockdownEscape")))->QuestEpoch : 1;
+		const int32 EpQ4 = WS->FindQuestState(FName(TEXT("Q4_BlackRiverUpheaval"))) ? WS->FindQuestState(FName(TEXT("Q4_BlackRiverUpheaval")))->QuestEpoch : 1;
 		const FString BadSkipForbiddenJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q3_LockdownEscape\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
-				"\"Actions\":[{\"ActionType\":\"SkipObjective\",\"ObjectiveID\":\"Q3_EscapeAbbey\"}]}"),
-			EpQ3, WS->GetCurrentSeqID());
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q4_BlackRiverUpheaval\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+				"\"Actions\":[{\"ActionType\":\"SkipObjective\",\"ObjectiveID\":\"Q4_Obj_LeaveOrStabilize\"}]}"),
+			EpQ4, WS->GetCurrentSeqID());
 		const FCWQuestArbiterEscalation EscForb = CWBenchmarkWP05Detail::MakeEscalation(
-			FName(TEXT("Q3_LockdownEscape")), FName(TEXT("AttemptSkipForbidden")),
-			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("Q3_LockdownEscape")));
+			FName(TEXT("Q4_BlackRiverUpheaval")), FName(TEXT("AttemptSkipForbidden")),
+			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("Q4_BlackRiverUpheaval")));
 		const FCWQuestArbiterVerdict VForb = Arbiter->EvaluateProposalForTest(EscForb, WS->GetCurrentSeqID(), BadSkipForbiddenJson, false, false, 150);
 		if (VForb.bApproved || VForb.RejectReason != ECWCognitiveRejectReason::ForbiddenNodeViolation)
 		{
@@ -391,15 +390,15 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 
 	// NEG-2: 拦截 Pipeline A 越权直接篡改 IsolatedNPCBeliefs
 	{
-		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_PoisonCase"))) ? WS->FindQuestState(FName(TEXT("Q1_PoisonCase")))->QuestEpoch : 1;
+		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_TradeDispute"))) ? WS->FindQuestState(FName(TEXT("Q1_TradeDispute")))->QuestEpoch : 1;
 		const FString BadBeliefWriteJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
-				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_ExamineScene\"}],"
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_Obj_InspectCaravan\"}],"
 				"\"BeliefUpdates\":[{\"key\":\"Belief.OmniscientLeak\",\"value\":\"true\"}]}"),
 			EpQ1, WS->GetCurrentSeqID());
 		const FCWQuestArbiterEscalation EscLeak = CWBenchmarkWP05Detail::MakeEscalation(
-			FName(TEXT("Q1_PoisonCase")), FName(TEXT("PipelineALeakTest")),
-			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("NPC_InquisitorVael")));
+			FName(TEXT("Q1_TradeDispute")), FName(TEXT("PipelineALeakTest")),
+			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("NPC_ClerkHale")));
 		const FCWQuestArbiterVerdict VLeak = Arbiter->EvaluateProposalForTest(EscLeak, WS->GetCurrentSeqID(), BadBeliefWriteJson, false, false, 120);
 		if (VLeak.bApproved || VLeak.RejectReason != ECWCognitiveRejectReason::EpistemicLeak)
 		{
@@ -410,20 +409,20 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 	}
 
 	// NEG-3: 拦截挂接已死亡 NPC 的 Hook (D2) 与缺少 InvalidationPredicateGroups 的 Hook (D4)
-	Sim->MarkEntityDead(FName(TEXT("NPC_AbbotCorvus")));
+	Sim->MarkEntityDead(FName(TEXT("NPC_ApprenticeLina")));
 	{
-		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_PoisonCase"))) ? WS->FindQuestState(FName(TEXT("Q1_PoisonCase")))->QuestEpoch : 1;
+		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_TradeDispute"))) ? WS->FindQuestState(FName(TEXT("Q1_TradeDispute")))->QuestEpoch : 1;
 		const int64 SeqNow = WS->GetCurrentSeqID();
 		const FString DeadHookJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
 				"\"Actions\":[{\"ActionType\":\"AddDynamicObjective\",\"ObjectiveID\":\"Q1_DeadHookObj\",\"LogSummary\":\"DeadHook\","
 				"\"CompletionPredicateGroups\":[{\"Predicates\":[{\"Op\":\"GlobalFactPresent\",\"TagOrKey\":\"Fact.Test.DeadHook\"}]}],"
-				"\"InteractionHooks\":[{\"HookID\":\"Hook_DeadAbbot\",\"QuestID\":\"Q1_PoisonCase\",\"TargetNPCOrPropID\":\"NPC_AbbotCorvus\","
-				"\"PlayerOptionLabel\":\"[Talk to Dead Abbot]\",\"InvalidationPredicateGroups\":[{\"Predicates\":[{\"Op\":\"EntityDead\",\"SubjectID\":\"NPC_AbbotCorvus\"}]}]}]}]}"),
+				"\"InteractionHooks\":[{\"HookID\":\"Hook_DeadContact\",\"QuestID\":\"Q1_TradeDispute\",\"TargetNPCOrPropID\":\"NPC_ApprenticeLina\","
+				"\"PlayerOptionLabel\":\"[Talk to Dead Contact]\",\"InvalidationPredicateGroups\":[{\"Predicates\":[{\"Op\":\"EntityDead\",\"SubjectID\":\"NPC_ApprenticeLina\"}]}]}]}]}"),
 			EpQ1, SeqNow);
 		const FCWQuestArbiterVerdict VDead = UCWActionValidator::ValidateQuestArbiterProposal(WS, QuestWeb, SeqNow, DeadHookJson);
 		if (VDead.bApproved || VDead.RejectReason != ECWCognitiveRejectReason::HardGateTargetInvalid ||
-			!VDead.RejectDetail.Contains(TEXT("NPC_AbbotCorvus")))
+			!VDead.RejectDetail.Contains(TEXT("NPC_ApprenticeLina")))
 		{
 			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-3a] 挂接已死亡 NPC 的 Hook 未被 D2 拦截 (Reason=%d Detail=%s)"),
 				static_cast<int32>(VDead.RejectReason), *VDead.RejectDetail);
@@ -431,10 +430,10 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 		}
 
 		const FString NoInvHookJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
 				"\"Actions\":[{\"ActionType\":\"AddDynamicObjective\",\"ObjectiveID\":\"Q1_NoInvObj\",\"LogSummary\":\"NoInv\","
 				"\"CompletionPredicateGroups\":[{\"Predicates\":[{\"Op\":\"GlobalFactPresent\",\"TagOrKey\":\"Fact.Test.NoInv\"}]}],"
-				"\"InteractionHooks\":[{\"HookID\":\"Hook_NoInvalidation\",\"QuestID\":\"Q1_PoisonCase\",\"TargetNPCOrPropID\":\"NPC_InquisitorVael\","
+				"\"InteractionHooks\":[{\"HookID\":\"Hook_NoInvalidation\",\"QuestID\":\"Q1_TradeDispute\",\"TargetNPCOrPropID\":\"NPC_ClerkHale\","
 				"\"PlayerOptionLabel\":\"[Unbounded Hook]\",\"InvalidationPredicateGroups\":[]}]}]}"),
 			EpQ1, SeqNow);
 		const FCWQuestArbiterVerdict VNoInv = UCWActionValidator::ValidateQuestArbiterProposal(WS, QuestWeb, SeqNow, NoInvHookJson);
@@ -449,11 +448,11 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 	// NEG-4: 验证 D1 Epoch 过期拦截 & bOutWindowEvicted=true 环形窗覆盖漂移拦截
 	{
 		const int64 StaleSeq = WS->GetCurrentSeqID();
-		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_PoisonCase"))) ? WS->FindQuestState(FName(TEXT("Q1_PoisonCase")))->QuestEpoch : 1;
+		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_TradeDispute"))) ? WS->FindQuestState(FName(TEXT("Q1_TradeDispute")))->QuestEpoch : 1;
 		// Stale Epoch check
 		const FString WrongEpochJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
-				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_ExamineScene\"}]}"),
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_Obj_InspectCaravan\"}]}"),
 			EpQ1 + 9, StaleSeq);
 		const FCWQuestArbiterVerdict VStaleEp = UCWActionValidator::ValidateQuestArbiterProposal(WS, QuestWeb, StaleSeq, WrongEpochJson);
 		if (VStaleEp.bApproved || VStaleEp.RejectReason != ECWCognitiveRejectReason::StaleEpochDropped)
@@ -467,11 +466,11 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 		const FGameplayTag MinorTag = FGameplayTag::RequestGameplayTag(TEXT("Act.Player.Move"), false);
 		for (int32 ev = 0; ev < 2100; ++ev)
 		{
-			Sim->EmitEvent(MinorTag, FName(TEXT("Player")), FName(TEXT("Zone_Cloister")));
+			Sim->EmitEvent(MinorTag, FName(TEXT("Player")), FName(TEXT("Zone_CrossroadMarket")));
 		}
 		const FString ValidNowJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
-				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_ExamineScene\"}]}"),
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+				"\"Actions\":[{\"ActionType\":\"SatisfyObjective\",\"ObjectiveID\":\"Q1_Obj_InspectCaravan\"}]}"),
 			EpQ1, StaleSeq);
 		const FCWQuestArbiterVerdict VEvicted = UCWActionValidator::ValidateQuestArbiterProposal(WS, QuestWeb, StaleSeq, ValidNowJson);
 		if (VEvicted.bApproved || VEvicted.RejectReason != ECWCognitiveRejectReason::StaleWorldDrift)
@@ -484,30 +483,30 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 
 	// NEG-5: Pipeline B 值级认知锚定校验 —— 合法 EvidenceTag 键 + 幻觉 Value / 虚假 AnchorMemoryID 必须返回 REJECT_EPISTEMIC_UNANCHORED
 	{
-		ACWNPCCharacter* Nera = nullptr;
+		ACWNPCCharacter* Sera = nullptr;
 		for (TActorIterator<ACWNPCCharacter> It(World); It; ++It)
 		{
-			if (*It && (*It)->NPCID == FName(TEXT("NPC_ApothecaryNera")))
+			if (*It && (*It)->NPCID == FName(TEXT("NPC_HerbalistSera")))
 			{
-				Nera = *It;
+				Sera = *It;
 				break;
 			}
 		}
-		if (!Nera)
+		if (!Sera)
 		{
-			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-5] 找不到 NPC_ApothecaryNera"));
+			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-5] 找不到 NPC_HerbalistSera"));
 			return false;
 		}
 
-		Sim->SetIsolatedNPCBelief(FName(TEXT("NPC_ApothecaryNera")), FName(TEXT("Belief.Nera.HerbShortage")), TEXT("Cloister herbs missing"), 0.9f);
-		FCWCognitiveSnapshot NeraSnap = CogSched->BuildNPCSnapshot(Nera, TEXT("ValueAnchorNegTest"));
-		NeraSnap.MemoryEntryIDs.Add(FName(TEXT("Mem_Nera_Valid01")));
+		Sim->SetIsolatedNPCBelief(FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Belief.Sera.HerbShortage")), TEXT("Herbs missing from stall"), 0.9f);
+		FCWCognitiveSnapshot SeraSnap = CogSched->BuildNPCSnapshot(Sera, TEXT("ValueAnchorNegTest"));
+		SeraSnap.MemoryEntryIDs.Add(FName(TEXT("Mem_Sera_Valid01")));
 
 		const FString HallucinatedValueJson = TEXT(
-			"{\"goal\":\"InspectTarget\",\"target_id\":\"Player\",\"evidence_tag\":\"Belief.Nera.HerbShortage\","
-			"\"belief_updates\":[{\"key\":\"Belief.Nera.Suspect\",\"value\":\"NPC_PhantomCulprit destroyed Truth.Secret_Vault\",\"anchor_memory_id\":\"Mem_Nera_Valid01\",\"confidence\":0.9}],"
+			"{\"goal\":\"InspectTarget\",\"target_id\":\"Player\",\"evidence_tag\":\"Belief.Sera.HerbShortage\","
+			"\"belief_updates\":[{\"key\":\"Belief.Sera.Suspect\",\"value\":\"NPC_PhantomCulprit destroyed Truth.Secret_Vault\",\"anchor_memory_id\":\"Mem_Sera_Valid01\",\"confidence\":0.9}],"
 			"\"relation_deltas\":[],\"bark_line\":\"我怀疑另有隐情\",\"greeting_brief\":\"草药库有问题\"}");
-		const FCWCognitiveVerdict VUnanchored = UCWActionValidator::ValidateCognitiveProposal(WS, NeraSnap, HallucinatedValueJson);
+		const FCWCognitiveVerdict VUnanchored = UCWActionValidator::ValidateCognitiveProposal(WS, SeraSnap, HallucinatedValueJson);
 		if (VUnanchored.bApproved || VUnanchored.RejectReason != ECWCognitiveRejectReason::EpistemicUnanchored)
 		{
 			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-5a] 合法Key+幻觉Value未返回 REJECT_EPISTEMIC_UNANCHORED (Got=%s)"),
@@ -516,10 +515,10 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 		}
 
 		const FString HallucinatedMemJson = TEXT(
-			"{\"goal\":\"InspectTarget\",\"target_id\":\"Player\",\"evidence_tag\":\"Belief.Nera.HerbShortage\","
-			"\"belief_updates\":[{\"key\":\"Belief.Nera.Observation\",\"value\":\"HerbShortage\",\"anchor_memory_id\":\"Mem_FAKE_HALLUCINATION\",\"confidence\":0.9}],"
+			"{\"goal\":\"InspectTarget\",\"target_id\":\"Player\",\"evidence_tag\":\"Belief.Sera.HerbShortage\","
+			"\"belief_updates\":[{\"key\":\"Belief.Sera.Observation\",\"value\":\"HerbShortage\",\"anchor_memory_id\":\"Mem_FAKE_HALLUCINATION\",\"confidence\":0.9}],"
 			"\"relation_deltas\":[],\"bark_line\":\"让我查查\",\"greeting_brief\":\"草药有异样\"}");
-		const FCWCognitiveVerdict VBadMem = UCWActionValidator::ValidateCognitiveProposal(WS, NeraSnap, HallucinatedMemJson);
+		const FCWCognitiveVerdict VBadMem = UCWActionValidator::ValidateCognitiveProposal(WS, SeraSnap, HallucinatedMemJson);
 		if (VBadMem.bApproved || VBadMem.RejectReason != ECWCognitiveRejectReason::EpistemicUnanchored)
 		{
 			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-5b] 虚假 AnchorMemoryID 未返回 REJECT_EPISTEMIC_UNANCHORED (Got=%s)"),
@@ -531,13 +530,13 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 	// NEG-6: 熔断器与门禁纠错彻底分离（连续 4 次门禁语义拒绝不触发网络熔断器；3 次模拟超时才开启熔断器且保底不断档）
 	{
 		Arbiter->ResetStateForTest();
-		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_PoisonCase"))) ? WS->FindQuestState(FName(TEXT("Q1_PoisonCase")))->QuestEpoch : 1;
+		const int32 EpQ1 = WS->FindQuestState(FName(TEXT("Q1_TradeDispute"))) ? WS->FindQuestState(FName(TEXT("Q1_TradeDispute")))->QuestEpoch : 1;
 		const FCWQuestArbiterEscalation EscBrk = CWBenchmarkWP05Detail::MakeEscalation(
-			FName(TEXT("Q1_PoisonCase")), FName(TEXT("BreakerSeparationTest")),
-			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("NPC_InquisitorVael")));
+			FName(TEXT("Q1_TradeDispute")), FName(TEXT("BreakerSeparationTest")),
+			TEXT("Act.Crime"), FName(TEXT("Player")), FName(TEXT("NPC_ClerkHale")));
 		const FString BadSemanticJson = FString::Printf(
-			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_PoisonCase\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
-				"\"Actions\":[{\"ActionType\":\"SkipObjective\",\"ObjectiveID\":\"Q3_EscapeAbbey\"}],"
+			TEXT("{\"SchemaVersion\":2,\"QuestID\":\"Q1_TradeDispute\",\"QuestEpoch\":%d,\"SnapshotSeqID\":%lld,"
+				"\"Actions\":[{\"ActionType\":\"SkipObjective\",\"ObjectiveID\":\"Q1_Obj_InspectCaravan\"}],"
 				"\"BeliefUpdates\":[{\"key\":\"Belief.Leak\",\"value\":\"x\"}]}"),
 			EpQ1, WS->GetCurrentSeqID());
 
@@ -579,12 +578,14 @@ bool UCWBenchmarkQuestWebSuite::RunQuestWebSuite(UCWBenchmarkRunner* Runner)
 			return false;
 		}
 		Telemetry->ActivateTelemetryOverlay();
-		if (!Telemetry->GetSyncMonitorSummary().Contains(TEXT("/24")) ||
+		const int32 ExpectedBudgetCap = UCWNPCStrategyService::GetSessionSoftBudgetCap(World);
+		const FString ExpectedBudgetToken = FString::Printf(TEXT("/%d"), ExpectedBudgetCap);
+		if (!Telemetry->GetSyncMonitorSummary().Contains(ExpectedBudgetToken) ||
 			!Telemetry->GetQuestWebSummary().Contains(TEXT("[Quest")) ||
 			Telemetry->GetCachedProposalCount() == 0)
 		{
-			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-7] F8 Telemetry 未同步显示 Budget/24、QuestWeb 节点或 Pipeline A 裁决流水\nSync=%s\nQuest=%s\nArbCount=%d"),
-				*Telemetry->GetSyncMonitorSummary(), *Telemetry->GetQuestWebSummary(), Telemetry->GetCachedProposalCount());
+			UE_LOG(LogCW, Error, TEXT("[WP05 FAIL NEG-7] F8 Telemetry 未同步显示 Budget/%d、QuestWeb 节点或 Pipeline A 裁决流水\nSync=%s\nQuest=%s\nArbCount=%d"),
+				ExpectedBudgetCap, *Telemetry->GetSyncMonitorSummary(), *Telemetry->GetQuestWebSummary(), Telemetry->GetCachedProposalCount());
 			Telemetry->DeactivateTelemetryOverlay();
 			return false;
 		}

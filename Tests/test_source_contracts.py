@@ -1428,11 +1428,8 @@ def test_dialogue_shallow_tree_fallback_warning_and_causal_refresh_locked() -> N
     assert 'TEXT("Act.Quest.Mutated")' in strategy
     assert "TActorIterator" not in strategy
 
-    mh_bench = code_without_comments("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkMirehavenSuite.cpp")
     nar_bench = code_without_comments("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
-    assert 'TEXT("OpeningPrompt")' not in mh_bench
     assert 'TEXT("OpeningPrompt")' not in nar_bench
-    assert 'TEXT("此间事态未明")' in mh_bench
 
 
 def test_v7_fnv_dialogue_ui_and_two_level_menu_locked() -> None:

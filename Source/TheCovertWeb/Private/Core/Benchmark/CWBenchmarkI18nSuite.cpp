@@ -190,68 +190,6 @@ bool UCWBenchmarkI18nSuite::RunI18nSuite(UCWBenchmarkRunner* Runner)
 	}
 
 	// =========================================================================
-	// Part B: MirehavenAbbey —— 场景隔离（同一解析逻辑落到修道院地名）
-	// =========================================================================
-	{
-		UCWSceneDefinitionDataAsset* Def = CWBenchmarkI18nDetail::LoadPack(Runner, TEXT("Data/ContentPacks/MirehavenAbbey.json"));
-		if (!Def)
-		{
-			return false;
-		}
-		Registry->RegisterContentPack(Def);
-
-		if (Registry->GetActivePackID() != FName(TEXT("MirehavenAbbey")))
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP10 FAIL B1] 内容包切换失败 (PackID=%s)"),
-				*Registry->GetActivePackID().ToString());
-			return false;
-		}
-
-		const TArray<FCWContentSavePOI>& Landmarks = Registry->GetSaveLandmarks();
-		if (Landmarks.Num() != 5)
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP10 FAIL B2] MirehavenAbbey SaveLandmarks 数量应为 5，实为 %d"), Landmarks.Num());
-			return false;
-		}
-
-		const FString AtGreatHall = SaveManager->ResolveLocationName(FVector(280.0f, 0.0f, 96.0f));
-		if (AtGreatHall != TEXT("修道院大堂"))
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP10 FAIL B3] 大堂坐标地名解析错误: 期望「修道院大堂」实为「%s」"), *AtGreatHall);
-			return false;
-		}
-
-		const FString FarAway = SaveManager->ResolveLocationName(FVector(-90000.0f, 90000.0f, 0.0f));
-		if (FarAway != TEXT("黑盐修道院"))
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP10 FAIL B4] 场景隔离失败: 期望默认「黑盐修道院」实为「%s」"), *FarAway);
-			return false;
-		}
-
-		if (!CWBenchmarkI18nDetail::CheckRequiredKeys(Registry, TEXT("MirehavenAbbey")))
-		{
-			return false;
-		}
-
-		if (!Registry->IsAuthorityRole(FName(TEXT("Role.Authority"))) ||
-			!Registry->IsAuthorityRole(FName(TEXT("Faction.Guard"))) ||
-			Registry->IsAuthorityRole(FName(TEXT("Role.Clergy"))))
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP10 FAIL B5] 修道院权威角色表判定错误"));
-			return false;
-		}
-
-		int32 BChecked = 0;
-		if (!CWBenchmarkI18nDetail::SmokeAuthorityPerNPC(Registry, TEXT("MirehavenAbbey"), BChecked))
-		{
-			return false;
-		}
-
-		UE_LOG(LogCW, Display, TEXT("  ✔ B. MirehavenAbbey: Landmarks=5 | 大堂解析=%s | 默认回落=%s | 权威冒烟 %d NPC PASS"),
-			*AtGreatHall, *FarAway, BChecked);
-	}
-
-	// =========================================================================
 	// Part C: TownSandbox 叠加包 —— 行为等价迁移 + 不翻转内容包状态
 	// =========================================================================
 	{
