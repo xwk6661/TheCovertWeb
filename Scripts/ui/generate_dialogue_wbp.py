@@ -3,7 +3,8 @@
 Modern single-column dialogue framing:
   - Upper ~62% completely open (character & 3D scene clearly visible)
   - Bottom cinematic dark scrim band with a feathered top edge
-  - Centered reading column: speaker header (portrait/name/emotion/subtitle) with utility bar
+  - Centered reading column: compact 44px header (small icon + smaller speaker
+    name/emotion/subtitle + utility bar as one right-aligned row in the rear half)
   - Full-width wrapped body text under a hairline divider
   - Single row of 4 equal-width choice cards spanning the column (no more left-half clamp)
 
@@ -265,7 +266,7 @@ def generate_panel_wbp(choice_bp):
 
     # Bottom cinematic dark translucent band pinned flush to screen bottom.
     # The extra top strip is reserved for a smooth multi-step alpha feather into the 3D scene.
-    BAND_CONTENT_H = 448.0
+    BAND_CONTENT_H = 500.0
     FEATHER_H = 104.0
     FEATHER_STEPS = 36
     BAND_TOTAL_H = BAND_CONTENT_H + FEATHER_H
@@ -329,46 +330,65 @@ def generate_panel_wbp(choice_bp):
         auto_size=False,
     )
 
-    portrait = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitImage", content_col.widget)
-    set_canvas_slot(portrait, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (68.0, 68.0))
-    portrait.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
+    # Compact 44px header: the whole speaker identity cluster (small icon + smaller
+    # gold name + emotion/subtitle + utility actions) is one right-aligned row in
+    # the rear half of the reading column. Together with the taller content band,
+    # the wrapped speech region below gains about three 1080p lines instead of one.
+    # The left half of the header stays open letterbox.
+    HEADER_H = 44.0
+    identity_bar = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, "DialogueHeaderIdentity", content_col.widget)
+    set_canvas_slot(identity_bar, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-6.0, 2.0), auto_size=True)
 
-    portrait_frame = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitFrameImage", content_col.widget)
-    set_canvas_slot(portrait_frame, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (68.0, 68.0))
+    icon_box = subsystem.create_and_add_widget(bp, unreal.SizeBox, "IdentityIconBox", identity_bar.widget)
+    icon_box.widget.set_width_override(40.0)
+    icon_box.widget.set_height_override(40.0)
+    set_box_slot(icon_box.slot, padding=(0.0, 0.0, 10.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    icon_overlay = subsystem.create_and_add_widget(bp, unreal.Overlay, "IdentityIconOverlay", icon_box.widget)
+
+    portrait = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitImage", icon_overlay.widget)
+    portrait.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
+    portrait_frame = subsystem.create_and_add_widget(bp, unreal.Image, "PortraitFrameImage", icon_overlay.widget)
     portrait_frame.widget.set_brush(make_catalog_brush("UI_Frame_Portrait", box=True, tint=COL_WHITE, max_corner_px=14.0))
     portrait_frame.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
-    crest = subsystem.create_and_add_widget(bp, unreal.Image, "CrestImage", content_col.widget)
-    set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), (52.0, 52.0))
+    crest = subsystem.create_and_add_widget(bp, unreal.Image, "CrestImage", icon_overlay.widget)
     crest.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
-    badge_border = subsystem.create_and_add_widget(bp, unreal.Border, "HeaderBadgeBorder", content_col.widget)
-    set_canvas_slot(badge_border, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), auto_size=True)
+    badge_border = subsystem.create_and_add_widget(bp, unreal.Border, "HeaderBadgeBorder", icon_overlay.widget)
+    badge_border.slot.set_editor_property("horizontal_alignment", unreal.HorizontalAlignment.H_ALIGN_CENTER)
+    badge_border.slot.set_editor_property("vertical_alignment", unreal.VerticalAlignment.V_ALIGN_CENTER)
     badge_border.widget.set_editor_property("background", make_solid_brush((0.10, 0.08, 0.04, 0.72)))
     badge_border.widget.set_editor_property("padding", unreal.Margin(
-        left=14.0, top=12.0, right=14.0, bottom=12.0))
+        left=8.0, top=4.0, right=8.0, bottom=4.0))
     badge_border.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
     badge_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "HeaderBadgeText", badge_border.widget)
-    style_text(badge_txt.widget, "NPC", 12, COL_GOLD, justify=unreal.TextJustify.CENTER)
+    style_text(badge_txt.widget, "NPC", 11, COL_GOLD, justify=unreal.TextJustify.CENTER)
 
-    title = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TitleText", content_col.widget)
-    set_anchors(title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (82.0, 0.0, 240.0, 44.0))
-    style_text(title.widget, "渡口管事 · 维恩", 26, COL_GOLD)
+    title = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TitleText", identity_bar.widget)
+    set_box_slot(title.slot, padding=(0.0, 0.0, 12.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    style_text(title.widget, "渡口管事 · 维恩", 15, COL_GOLD, justify=unreal.TextJustify.RIGHT)
 
-    emo_icon = subsystem.create_and_add_widget(bp, unreal.Image, "EmotionIcon", content_col.widget)
-    set_canvas_slot(emo_icon, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (82.0, 46.0), (16.0, 16.0))
+    meta_row = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, "HeaderMetaRow", identity_bar.widget)
+    set_box_slot(meta_row.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+
+    emo_size = subsystem.create_and_add_widget(bp, unreal.SizeBox, "EmotionIconSize", meta_row.widget)
+    emo_size.widget.set_width_override(14.0)
+    emo_size.widget.set_height_override(14.0)
+    set_box_slot(emo_size.slot, padding=(0.0, 0.0, 6.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+
+    emo_icon = subsystem.create_and_add_widget(bp, unreal.Image, "EmotionIcon", emo_size.widget)
     emo_icon.widget.set_brush(make_catalog_brush("UI_Emo_Suspicious", tint=COL_WHITE))
 
-    subtitle = subsystem.create_and_add_widget(bp, unreal.TextBlock, "SubtitleText", content_col.widget)
-    set_anchors(subtitle.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (104.0, 46.0, 240.0, 22.0))
-    style_text(subtitle.widget, "黑河船帮 · 神色戒备", 12, COL_BRASS)
+    subtitle = subsystem.create_and_add_widget(bp, unreal.TextBlock, "SubtitleText", meta_row.widget)
+    set_box_slot(subtitle.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
+    style_text(subtitle.widget, "黑河船帮 · 神色戒备", 11, COL_BRASS)
 
     speaker_div = subsystem.create_and_add_widget(bp, unreal.Image, "SpeechAccentBar", content_col.widget)
-    set_anchors(speaker_div.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 76.0, 0.0, 1.5))
+    set_anchors(speaker_div.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, HEADER_H, 0.0, 1.5))
     speaker_div.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.48)))
 
     speech_btn = subsystem.create_and_add_widget(bp, unreal.Button, "SpeechSkipButton", content_col.widget)
-    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, 84.0, 0.0, 282.0))
+    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, HEADER_H + 6.0, 0.0, 282.0))
     style_button(speech_btn.widget, None, None, transparent=True)
 
     speech_box = subsystem.create_and_add_widget(bp, unreal.VerticalBox, "SpeechContentBox", speech_btn.widget)
@@ -388,8 +408,8 @@ def generate_panel_wbp(choice_bp):
     style_text(skip_hint.widget, "[点击或按空格] 跳过逐字显示", 10, COL_TEXT_SECONDARY)
     skip_hint.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
-    util_row = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, "DialogueUtilityBar", content_col.widget)
-    set_canvas_slot(util_row, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 4.0), auto_size=True)
+    util_row = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, "DialogueUtilityBar", identity_bar.widget)
+    set_box_slot(util_row.slot, padding=(18.0, 0.0, 0.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
 
     scroll_up = subsystem.create_and_add_widget(bp, unreal.Button, "ScrollUpButton", util_row.widget)
     set_box_slot(scroll_up.slot, padding=(0.0, 0.0, 6.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)

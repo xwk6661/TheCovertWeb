@@ -2,7 +2,6 @@
 
 #include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
@@ -23,20 +22,6 @@ namespace
 		FSlateFontInfo FontInfo = TextWidget->GetFont();
 		FontInfo.Size = FMath::Max(6, FMath::RoundToInt(Size));
 		TextWidget->SetFont(FontInfo);
-	}
-
-	void SetHeaderSlotLeft(UWidget* Widget, float Left)
-	{
-		if (!Widget)
-		{
-			return;
-		}
-		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
-		{
-			FMargin Offsets = CanvasSlot->GetOffsets();
-			Offsets.Left = Left;
-			CanvasSlot->SetOffsets(Offsets);
-		}
 	}
 }
 
@@ -182,12 +167,12 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	if (TitleText)
 	{
 		TitleText->SetText(ViewModel.TitleText);
-		ApplyFontSize(TitleText, 26.0f * SafeScale);
+		ApplyFontSize(TitleText, 15.0f * SafeScale);
 	}
 	if (SubtitleText)
 	{
 		SubtitleText->SetText(ViewModel.SubtitleText);
-		ApplyFontSize(SubtitleText, 13.0f * SafeScale);
+		ApplyFontSize(SubtitleText, 11.0f * SafeScale);
 	}
 
 	const bool bPortraitDrawn = PortraitImage
@@ -231,20 +216,9 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 		}
 	}
 
-	// Header identity block: portrait > faction crest > letter badge. The text
-	// column shifts right by exactly one identity block so the crest never
-	// collides with the opening quote of the body copy.
-	const bool bShowFallbackBadge = ViewModel.bShowFallbackBadge
-		&& !bPortraitDrawn
-		&& !bCrestDrawn;
-	const float HeaderWidth = bPortraitDrawn
-		? 68.0f
-		: ((bCrestDrawn || bShowFallbackBadge) ? 52.0f : 0.0f);
-	const float HeaderGap = HeaderWidth > 0.0f ? 14.0f : 0.0f;
-	const float HeaderLeft = HeaderWidth + HeaderGap;
-	SetHeaderSlotLeft(TitleText, HeaderLeft);
-	SetHeaderSlotLeft(EmotionIcon, HeaderLeft);
-	SetHeaderSlotLeft(SubtitleText, HeaderLeft + 22.0f);
+	// Speaker identity (name + emotion/subtitle) and the utility bar are authored
+	// as a right-aligned container in the WBP, so they never collide with the
+	// body copy and need no runtime slot shifting.
 
 	const bool bEmotionDrawn = EmotionIcon
 		&& ViewModel.bShowEmotion

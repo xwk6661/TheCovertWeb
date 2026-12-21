@@ -464,16 +464,31 @@ def test_quest_log_and_map_open_with_pointer_input_mode() -> None:
 
 def test_dialogue_header_identity_never_overlaps_body_copy() -> None:
     generator = source("Scripts/ui/generate_dialogue_wbp.py")
-    assert 'set_canvas_slot(crest, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 10.0), (52.0, 52.0))' in generator
-    assert '(0.0, 78.0), (24.0, 24.0)' not in generator
+    # Compact 44px header: the whole speaker identity cluster (small icon + smaller
+    # gold name + emotion/subtitle + utility bar) is one right-aligned row in the
+    # rear half of the reading column. Divider and speech region start right below
+    # HEADER_H so the header can never overlap the body copy.
+    assert "BAND_CONTENT_H = 500.0" in generator
+    assert "HEADER_H = 44.0" in generator
+    assert '"IdentityIconBox", identity_bar.widget)' in generator
+    assert '"IdentityIconOverlay", icon_box.widget)' in generator
+    assert 'icon_box.widget.set_width_override(40.0)' in generator
+    assert '"DialogueHeaderIdentity", content_col.widget)' in generator
+    assert 'set_canvas_slot(identity_bar, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (-6.0, 2.0), auto_size=True)' in generator
+    assert '"HeaderMetaRow"' in generator
+    assert 'style_text(title.widget, "渡口管事 · 维恩", 15, COL_GOLD, justify=unreal.TextJustify.RIGHT)' in generator
+    assert 'set_box_slot(title.slot, padding=(0.0, 0.0, 12.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)' in generator
+    assert 'set_anchors(speaker_div.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, HEADER_H, 0.0, 1.5))' in generator
+    assert 'set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, HEADER_H + 6.0, 0.0, 282.0))' in generator
 
     dialogue_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWDialogueWidget.cpp"
     )
     assert "const bool bCrestDrawn = CrestImage" in dialogue_cpp
     assert "&& !bPortraitDrawn" in dialogue_cpp
-    assert "const float HeaderWidth = bPortraitDrawn" in dialogue_cpp
-    assert "((bCrestDrawn || bShowFallbackBadge) ? 52.0f : 0.0f)" in dialogue_cpp
+    assert "ApplyFontSize(TitleText, 15.0f * SafeScale)" in dialogue_cpp
+    assert "ApplyFontSize(SubtitleText, 11.0f * SafeScale)" in dialogue_cpp
+    assert "SetHeaderSlotLeft" not in dialogue_cpp
 
 
 def test_quest_log_cards_have_layered_card_chrome_and_watermark() -> None:
