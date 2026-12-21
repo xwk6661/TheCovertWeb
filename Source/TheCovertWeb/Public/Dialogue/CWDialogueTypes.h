@@ -1,4 +1,4 @@
-﻿// Copyright TheCovertWeb Project. All Rights Reserved.
+// Copyright TheCovertWeb Project. All Rights Reserved.
 
 #pragma once
 
@@ -10,6 +10,17 @@
 class ACWNPCCharacter;
 class APawn;
 class UCWSpecialStatsComponent;
+
+/**
+ * @enum ECWDialogueMenuLevel
+ * @brief 对话选项层级（一级：常规交谈/任务/锚点；二级：物证出示/质询指证/职能行动）
+ */
+UENUM(BlueprintType)
+enum class ECWDialogueMenuLevel : uint8
+{
+	Root                UMETA(DisplayName = "一级对话选项"),
+	EvidenceAndActions  UMETA(DisplayName = "二级：物证、指证与行动")
+};
 
 /**
  * @struct FCWDialogueChoice
@@ -96,6 +107,10 @@ struct THECOVERTWEB_API FCWDialogueChoice
 	/** @brief 是否为退出口径（选定后立即退出对话并恢复自由控制） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
 	bool bIsExit = false;
+
+	/** @brief 是否为菜单层级导航项（进入二级菜单或返回一级菜单，不触发 NPC 回复与打字机重置） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	bool bIsSubmenuNavigation = false;
 };
 
 namespace CWDialogueLocalization

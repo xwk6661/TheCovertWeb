@@ -394,9 +394,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Dialogue")
 	int32 DialogueScrollOffset = 0;
 
-	/** @brief 单页最大可见对话选项数 (默认 4) */
+	/** @brief 单页最大可见对话选项数 (FNV 纵列默认 6) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|Dialogue")
-	int32 MaxVisibleDialogueChoices = 4;
+	int32 MaxVisibleDialogueChoices = 6;
 
 	/** @brief 是否展示类魂战斗操作指南卡片 (默认关闭，按快捷键切换) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI")

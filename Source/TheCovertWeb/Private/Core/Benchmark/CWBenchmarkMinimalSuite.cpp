@@ -180,6 +180,23 @@ bool UCWBenchmarkMinimalSuite::RunMinimalSuite(UCWBenchmarkRunner* Runner)
 
 		UCWDialogueSession* MinSession = Steward->DialogueSession;
 		MinSession->StartSession(Steward, MinPlayer);
+		const TArray<FCWDialogueChoice> RootChoices = MinSession->GetAvailableChoices();
+		int32 SubmenuIdx = INDEX_NONE;
+		for (int32 i = 0; i < RootChoices.Num(); ++i)
+		{
+			if (RootChoices[i].RequiredItemID == FName(TEXT("Item_Min_Seal")))
+			{
+				return Fail(TEXT("TC-M06 凭据交互"), TEXT("出示物证选项不应直接暴露在一级对话选项中"));
+			}
+			if (RootChoices[i].ChoiceID == UCWDialogueSession::SubmenuEvidenceActionsID)
+			{
+				SubmenuIdx = i;
+			}
+		}
+		if (SubmenuIdx == INDEX_NONE || !MinSession->ChooseOption(SubmenuIdx))
+		{
+			return Fail(TEXT("TC-M06 凭据交互"), TEXT("一级对话未生成物证/行动二级菜单入口或未能进入"));
+		}
 		const TArray<FCWDialogueChoice> SealChoices = MinSession->GetAvailableChoices();
 		int32 SealIdx = INDEX_NONE;
 		for (int32 i = 0; i < SealChoices.Num(); ++i)
@@ -192,7 +209,7 @@ bool UCWBenchmarkMinimalSuite::RunMinimalSuite(UCWBenchmarkRunner* Runner)
 		}
 		if (SealIdx == INDEX_NONE || !MinSession->ChooseOption(SealIdx) || MinSession->GetCurrentDialogueFullText().IsEmpty())
 		{
-			return Fail(TEXT("TC-M06 凭据交互"), TEXT("持有 Item_Min_Seal 后统一对话未生成或未能执行出示选项"));
+			return Fail(TEXT("TC-M06 凭据交互"), TEXT("持有 Item_Min_Seal 后二级对话未生成或未能执行出示选项"));
 		}
 
 		// 验证 QuestWeb 对 Q_Min_Storehouse 的实时推进：放入账册即触发 Resolved

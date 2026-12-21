@@ -9,6 +9,10 @@
 
 class ACWNPCCharacter;
 class APawn;
+class ACWGameModeBase;
+class UCWContentRegistrySubsystem;
+class UCWQuestWebSubsystem;
+class UCWSpecialStatsComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDialogueSessionEnded);
 
@@ -36,12 +40,13 @@ struct THECOVERTWEB_API FCWDialogueHistoryEntry
 
 /**
  * @class UCWDialogueSession
- * @brief 统一语境对话运行时会话（融合关键叙事锚点 + 动态任务交互钩子 + 物证/情报/职能动作 + SPECIAL 检定）
+ * @brief 统一语境对话运行时会话（融合关键叙事锚点 + 动态任务交互钩子 + 二级物证/指证/职能菜单 + SPECIAL 检定）
  *
- * 严格单一通道（WP-04 收口）：
- * 1. 已彻底移除传统节点树状态机与话题卡 CSV；
- * 2. 每次生成选项均实时校验 QuestWeb Hook 失效谓词组与实体存活态；
- * 3. 所有状态写入经 UCWWorldSimulation / UCWQuestWebSubsystem 单写者落盘。
+ * 严格单一通道（WP-04 收口 + v7 二级菜单分层）：
+ * 1. 一级菜单（Root）：仅暴露常规近况询问、关键叙事锚点、动态协议条款、活跃任务钩子、二级菜单入口与告辞；
+ * 2. 二级菜单（EvidenceAndActions）：收纳物证出示、线索告知/当面质询、执法指证搜查、挑拨与专业交易服务；
+ * 3. 每次生成选项均实时校验 QuestWeb Hook 失效谓词组与实体存活态；
+ * 4. 所有状态写入经 UCWWorldSimulation / UCWQuestWebSubsystem 单写者落盘。
  */
 UCLASS(BlueprintType)
 class THECOVERTWEB_API UCWDialogueSession : public UObject
@@ -49,11 +54,18 @@ class THECOVERTWEB_API UCWDialogueSession : public UObject
 	GENERATED_BODY()
 
 public:
+	static const FName SubmenuEvidenceActionsID;
+	static const FName SubmenuBackID;
+
 	UCWDialogueSession();
 
 	/** @brief 本次及历史会话中已被选中的一次性选项集合 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dialogue|Runtime")
 	TSet<FName> ChoicesTaken;
+
+	/** @brief 当前所处对话选项层级（默认一级菜单，物证/指证等动作收纳于二级菜单） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dialogue|Runtime")
+	ECWDialogueMenuLevel CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 
 	/** @brief 当前答复正文与情绪 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dialogue|Runtime")
@@ -96,8 +108,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dialogue|Runtime")
 	bool ChooseOption(int32 OptionIndex);
 
-	/** @brief 获取当前动态可用分支选项列表（Anchors + QuestHooks + Items + Claims + Capabilities + Leave） */
+	/** @brief 切换到指定对话菜单层级 */
+	UFUNCTION(BlueprintCallable, Category = "Dialogue|Runtime")
+	void EnterSubmenu(ECWDialogueMenuLevel TargetLevel);
+
+	/** @brief 返回一级对话菜单 */
+	UFUNCTION(BlueprintCallable, Category = "Dialogue|Runtime")
+	void ReturnToRootMenu();
+
+	/** @brief 当前是否处于二级子菜单中 */
+	UFUNCTION(BlueprintPure, Category = "Dialogue|Runtime")
+	bool IsInSubmenu() const { return CurrentMenuLevel != ECWDialogueMenuLevel::Root; }
+
+	/** @brief 获取当前菜单层级下的动态可用分支选项列表 */
 	TArray<FCWDialogueChoice> GetAvailableChoices() const;
+
+	/** @brief 获取指定菜单层级下的动态分支选项列表（供无头测试与层级查询使用） */
+	TArray<FCWDialogueChoice> GetChoicesForMenuLevel(ECWDialogueMenuLevel Level) const;
 
 	/** @brief 获取当前展示的口语台词正文 */
 	UFUNCTION(BlueprintPure, Category = "Dialogue|Runtime")
@@ -108,6 +135,17 @@ public:
 	void EndSession();
 
 private:
+	TArray<FCWDialogueChoice> BuildRootChoices() const;
+	TArray<FCWDialogueChoice> BuildSecondaryActionChoices() const;
+
+	bool ExecuteAskStatus(ACWNPCCharacter* NPC, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, const UCWQuestWebSubsystem* QuestWeb, int32 RelScore, FString& OutLine, ECWEmotion& OutMood) const;
+	bool ExecuteAnchorChoice(const FCWDialogueChoice& Choice, const FName& AnchorID, ACWNPCCharacter* NPC, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, FString& OutLine, ECWEmotion& OutMood);
+	bool ExecuteHookChoice(const FCWDialogueChoice& Choice, const FName& HookID, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, UCWQuestWebSubsystem* QuestWeb, UCWSpecialStatsComponent* PlayerStats, FString& OutLine, ECWEmotion& OutMood);
+	bool ExecutePresentItem(const FCWDialogueChoice& Choice, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
+	bool ExecuteClaim(const FCWDialogueChoice& Choice, const FString& ChoiceIDStr, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
+	bool ExecuteDealTerms(const FCWDialogueChoice& Choice, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, FString& OutLine, ECWEmotion& OutMood);
+	bool ExecuteCapabilityAction(const FCWDialogueChoice& Choice, const FString& ChoiceIDStr, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
+
 	TWeakObjectPtr<ACWNPCCharacter> CachedNPC;
 	TWeakObjectPtr<APawn> CachedPlayer;
 };

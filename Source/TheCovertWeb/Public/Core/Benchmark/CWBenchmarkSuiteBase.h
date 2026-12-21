@@ -201,14 +201,32 @@ struct FCWContentPackTestHarness
 			Target->InitializeDialogue();
 		}
 		Target->DialogueSession->StartSession(Target, PlayerChar);
-		const TArray<FCWDialogueChoice> Choices = Target->DialogueSession->GetAvailableChoices();
-		for (int32 i = 0; i < Choices.Num(); ++i)
+		const TArray<FCWDialogueChoice> RootChoices = Target->DialogueSession->GetAvailableChoices();
+		int32 SubmenuIdx = INDEX_NONE;
+		for (int32 i = 0; i < RootChoices.Num(); ++i)
 		{
-			if (Choices[i].ChoiceID == ChoiceID)
+			if (RootChoices[i].ChoiceID == ChoiceID)
 			{
 				const bool bOk = Target->DialogueSession->ChooseOption(i);
 				OutLine = Target->DialogueSession->GetCurrentDialogueFullText();
 				return bOk;
+			}
+			if (RootChoices[i].ChoiceID == UCWDialogueSession::SubmenuEvidenceActionsID)
+			{
+				SubmenuIdx = i;
+			}
+		}
+		if (SubmenuIdx != INDEX_NONE && Target->DialogueSession->ChooseOption(SubmenuIdx))
+		{
+			const TArray<FCWDialogueChoice> SubChoices = Target->DialogueSession->GetAvailableChoices();
+			for (int32 j = 0; j < SubChoices.Num(); ++j)
+			{
+				if (SubChoices[j].ChoiceID == ChoiceID)
+				{
+					const bool bOk = Target->DialogueSession->ChooseOption(j);
+					OutLine = Target->DialogueSession->GetCurrentDialogueFullText();
+					return bOk;
+				}
 			}
 		}
 		OutLine.Empty();

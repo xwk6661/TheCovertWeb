@@ -42,27 +42,42 @@ void UCWDialogueChoiceWidget::ApplyViewModel(const FCWDialogueChoiceViewModel& V
 		: ESlateVisibility::Collapsed);
 	if (!ViewModel.bVisible)
 	{
+		bIsHovered = false;
+		HoverAlpha = 0.0f;
 		return;
 	}
 
 	BaseButtonTint = ViewModel.ButtonTint;
 	bBaseShowAccent = ViewModel.bShowAccent;
+	if (!ViewModel.bEnabled)
+	{
+		bIsHovered = false;
+		HoverAlpha = 0.0f;
+	}
+
 	if (ChoiceButton)
 	{
+		ChoiceButton->SetIsEnabled(ViewModel.bEnabled);
 		const FLinearColor WarmHover(1.16f, 1.08f, 0.90f, 1.0f);
-		ChoiceButton->SetBackgroundColor(FMath::Lerp(BaseButtonTint, WarmHover, HoverAlpha));
+		ChoiceButton->SetBackgroundColor(ViewModel.bEnabled
+			? FMath::Lerp(BaseButtonTint, WarmHover, HoverAlpha)
+			: BaseButtonTint);
+		if (!ViewModel.bEnabled)
+		{
+			ChoiceButton->SetRenderTranslation(FVector2D::ZeroVector);
+		}
 	}
 
 	if (ChoiceText)
 	{
 		ChoiceText->SetText(ViewModel.ChoiceText);
 		ChoiceText->SetColorAndOpacity(FSlateColor(ViewModel.BodyTextColor));
-		CWDialogueChoiceWidgetDetail::ApplyFontSize(ChoiceText, 15.0f * SafeScale);
+		CWDialogueChoiceWidgetDetail::ApplyFontSize(ChoiceText, 14.0f * SafeScale);
 	}
 
 	if (AccentBar)
 	{
-		const bool bShowBar = ViewModel.bShowAccent || bIsHovered;
+		const bool bShowBar = ViewModel.bShowAccent || (bIsHovered && ViewModel.bEnabled);
 		AccentBar->SetVisibility(bShowBar
 			? ESlateVisibility::SelfHitTestInvisible
 			: ESlateVisibility::Collapsed);
@@ -83,7 +98,7 @@ void UCWDialogueChoiceWidget::ApplyViewModel(const FCWDialogueChoiceViewModel& V
 	{
 		HotkeyText->SetText(FText::FromString(FString::FromInt(ViewModel.SlotIndex + 1)));
 		HotkeyText->SetColorAndOpacity(FSlateColor(ViewModel.HotkeyTextColor));
-		CWDialogueChoiceWidgetDetail::ApplyFontSize(HotkeyText, 14.0f * SafeScale);
+		CWDialogueChoiceWidgetDetail::ApplyFontSize(HotkeyText, 13.0f * SafeScale);
 	}
 
 	if (TagPill)
@@ -129,6 +144,10 @@ void UCWDialogueChoiceWidget::NativeTick(const FGeometry& MyGeometry, float InDe
 
 void UCWDialogueChoiceWidget::HandleChoiceHovered()
 {
+	if (ChoiceButton && !ChoiceButton->GetIsEnabled())
+	{
+		return;
+	}
 	bIsHovered = true;
 	if (AccentBar && !bBaseShowAccent)
 	{
@@ -148,5 +167,9 @@ void UCWDialogueChoiceWidget::HandleChoiceUnhovered()
 
 void UCWDialogueChoiceWidget::HandleChoiceButtonClicked()
 {
+	if (ChoiceButton && !ChoiceButton->GetIsEnabled())
+	{
+		return;
+	}
 	OnChoiceSelected.Broadcast(BoundSlotIndex);
 }

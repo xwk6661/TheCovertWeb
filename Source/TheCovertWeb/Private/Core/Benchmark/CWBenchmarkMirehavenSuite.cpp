@@ -143,14 +143,32 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 			Target->InitializeDialogue();
 		}
 		Target->DialogueSession->StartSession(Target, PlayerChar);
-		const TArray<FCWDialogueChoice> Choices = Target->DialogueSession->GetAvailableChoices();
-		for (int32 i = 0; i < Choices.Num(); ++i)
+		const TArray<FCWDialogueChoice> RootChoices = Target->DialogueSession->GetAvailableChoices();
+		int32 SubmenuIdx = INDEX_NONE;
+		for (int32 i = 0; i < RootChoices.Num(); ++i)
 		{
-			if (Choices[i].ChoiceID == TargetChoiceID)
+			if (RootChoices[i].ChoiceID == TargetChoiceID)
 			{
 				const bool bOk = Target->DialogueSession->ChooseOption(i);
 				OutLine = Target->DialogueSession->GetCurrentDialogueFullText();
 				return bOk;
+			}
+			if (RootChoices[i].ChoiceID == UCWDialogueSession::SubmenuEvidenceActionsID)
+			{
+				SubmenuIdx = i;
+			}
+		}
+		if (SubmenuIdx != INDEX_NONE && Target->DialogueSession->ChooseOption(SubmenuIdx))
+		{
+			const TArray<FCWDialogueChoice> SubChoices = Target->DialogueSession->GetAvailableChoices();
+			for (int32 j = 0; j < SubChoices.Num(); ++j)
+			{
+				if (SubChoices[j].ChoiceID == TargetChoiceID)
+				{
+					const bool bOk = Target->DialogueSession->ChooseOption(j);
+					OutLine = Target->DialogueSession->GetCurrentDialogueFullText();
+					return bOk;
+				}
 			}
 		}
 		OutLine.Empty();
@@ -345,7 +363,7 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 		}
 		Sim->RemoveItemStack(PlayerInv, FName(TEXT("Item_PlayerCoins")), 35);
 		Nera->DialogueSession->StartSession(Nera, PlayerChar);
-		const TArray<FCWDialogueChoice> PoorChoices = Nera->DialogueSession->GetAvailableChoices();
+		const TArray<FCWDialogueChoice> PoorChoices = Nera->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 		FString DisabledReason;
 		for (const FCWDialogueChoice& C : PoorChoices)
 		{
@@ -412,7 +430,7 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 
 		Sim->RemoveItemStack(PlayerInv, FName(TEXT("Item_CipherBox")), 99);
 		Corvus->DialogueSession->StartSession(Corvus, PlayerChar);
-		const bool bHasCipherChoice = Corvus->DialogueSession->GetAvailableChoices().ContainsByPredicate([](const FCWDialogueChoice& C)
+		const bool bHasCipherChoice = Corvus->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions).ContainsByPredicate([](const FCWDialogueChoice& C)
 		{
 			return C.RequiredItemID == FName(TEXT("Item_CipherBox"));
 		});
@@ -927,6 +945,8 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 			Vance->GetCognitiveComponent()->ActiveDealTerms = TEXT("补缴 20 枚银币换取商路放行");
 			Vance->DialogueSession->StartSession(Vance, PlayerChar);
 			const FString VanceOpening = Vance->DialogueSession->GetCurrentDialogueFullText();
+			const bool bVanceOpeningHasLabel = VanceOpening.Contains(TEXT("【当前要价/条款】"));
+			const bool bVanceOpeningHasTerms = VanceOpening.Contains(TEXT("补缴 20 枚银币"));
 			const TArray<FCWDialogueChoice> VanceDealChoices = Vance->DialogueSession->GetAvailableChoices();
 			int32 VanceDealIndex = INDEX_NONE;
 			for (int32 i = 0; i < VanceDealChoices.Num(); ++i)
@@ -937,13 +957,16 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 					break;
 				}
 			}
-			if (!VanceOpening.Contains(TEXT("【当前要价/条款】")) ||
-				!VanceOpening.Contains(TEXT("补缴 20 枚银币")) ||
-				VanceDealIndex == INDEX_NONE ||
-				VanceDealChoices[VanceDealIndex].RequiredMinCoins != 20 ||
-				!Vance->DialogueSession->ChooseOption(VanceDealIndex))
+			const int32 VanceRequiredCoins = VanceDealIndex != INDEX_NONE ? VanceDealChoices[VanceDealIndex].RequiredMinCoins : -1;
+			const bool bVanceHadProposal = Vance->GetCognitiveComponent()->HasActiveDealProposal();
+			const bool bVanceChoiceReady = bVanceOpeningHasLabel && bVanceOpeningHasTerms &&
+				VanceDealIndex != INDEX_NONE && VanceRequiredCoins == 20;
+			if (!bVanceChoiceReady || !Vance->DialogueSession->ChooseOption(VanceDealIndex))
 			{
-				UE_LOG(LogCW, Error, TEXT("[WP04] DealTerms 开场展示/选项/接受执行失败"));
+				UE_LOG(LogCW, Error,
+					TEXT("[WP04] DealTerms 开场展示/选项/接受执行失败 (Label=%d Terms=%d Idx=%d MinCoins=%d HasProposal=%d ChoiceReady=%d Opening=%s)"),
+					bVanceOpeningHasLabel ? 1 : 0, bVanceOpeningHasTerms ? 1 : 0, VanceDealIndex, VanceRequiredCoins,
+					bVanceHadProposal ? 1 : 0, bVanceChoiceReady ? 1 : 0, *VanceOpening);
 				return false;
 			}
 

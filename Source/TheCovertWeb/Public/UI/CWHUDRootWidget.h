@@ -454,162 +454,65 @@ private:
 	TObjectPtr<UCanvasPanel> RootCanvas = nullptr;
 	TObjectPtr<UTexture2D> WhiteTexture = nullptr;
 
-	// ---- 任务日志模态（Phase 3 批次 B1）----
-	TObjectPtr<UCanvasPanel> QuestLogPanel = nullptr;
-	TObjectPtr<UImage> QuestLogScrim = nullptr;
-	TObjectPtr<UImage> QuestLogPanelBg = nullptr;
-	TObjectPtr<UImage> QuestLogHeaderBg = nullptr;
-	TObjectPtr<UImage> QuestLogSubBg = nullptr;
-	TObjectPtr<UTextBlock> QuestLogTitle = nullptr;
-	TObjectPtr<UTextBlock> QuestLogSubtitle = nullptr;
-	TObjectPtr<UScrollBox> QuestLogScroll = nullptr;
-	TObjectPtr<UVerticalBox> QuestLogList = nullptr;
-	TObjectPtr<UTextBlock> QuestLogFooter = nullptr;
-	TObjectPtr<UTextBlock> QuestLogEmpty = nullptr;
+	// ---- 模态 WBP 宿主与 MVVM 控制器（全量 WBP 切换后仅保留宿主指针、控制器与探针快照）----
+	UPROPERTY()
+	TObjectPtr<UCWInventoryScreenWidget> CustomInventoryScreenWidget = nullptr;
 
-	struct FQuestLogObjectiveWidgets
-	{
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Text = nullptr;
-	};
+	UPROPERTY()
+	TObjectPtr<UCWInventoryController> InventoryController = nullptr;
 
-	struct FQuestLogRowWidgets
-	{
-		TObjectPtr<USizeBox> RootSize = nullptr;
-		TObjectPtr<UImage> CardBg = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> QuestIcon = nullptr;
-		TObjectPtr<UTextBlock> Title = nullptr;
-		TObjectPtr<UTextBlock> Epoch = nullptr;
-		TObjectPtr<UBorder> Pill = nullptr;
-		TObjectPtr<UTextBlock> PillText = nullptr;
-		TArray<FQuestLogObjectiveWidgets> Objectives;
-		int32 ObjectiveCount = 0;
-	};
-	TArray<FQuestLogRowWidgets> QuestLogRows;
-	FString LastQuestLogSignature;
-	float LastQuestLogScale = 0.0f;
+	UPROPERTY()
+	TObjectPtr<UCWDocumentReaderWidget> CustomDocumentReaderWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWQuestLogWidget> CustomQuestLogWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWMapWidget> CustomMapWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWPauseMenuWidget> CustomPauseMenuWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWLootingWidget> CustomLootingWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWCharacterSheetPanelWidget> CustomCharacterSheetWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWDialogueWidget> CustomDialogueWidget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWDialogueController> CustomDialogueController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWHUDCharacterSheetController> CharacterSheetController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWHUDStatusController> StatusController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWQuestLogController> QuestLogController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWMapController> MapController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWLootingController> LootingController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWPauseMenuController> PauseMenuController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWDocumentController> DocumentController = nullptr;
+
+	// ---- 模态探针状态缓存 ----
 	bool bLastQuestLogVisible = false;
 	bool bLastQuestLogUMGActive = false;
 	int32 LastQuestLogQuestCount = 0;
 	int32 LastQuestLogObjectiveCount = 0;
 
-	// ---- 对话 / 交涉模态（Phase 3 批次 B2；Stage 2 支持 WBP_CWDialoguePanel 混合壳优先接管）----
-	UPROPERTY(Transient)
-	TObjectPtr<UCWInventoryScreenWidget> CustomInventoryScreenWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWInventoryController> InventoryController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWDocumentReaderWidget> CustomDocumentReaderWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWQuestLogWidget> CustomQuestLogWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWMapWidget> CustomMapWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWPauseMenuWidget> CustomPauseMenuWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWLootingWidget> CustomLootingWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWCharacterSheetPanelWidget> CustomCharacterSheetWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWDialogueWidget> CustomDialogueWidget = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWDialogueController> CustomDialogueController = nullptr;
-
-
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWHUDCharacterSheetController> CharacterSheetController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWHUDStatusController> StatusController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWQuestLogController> QuestLogController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWMapController> MapController = nullptr;
-
 	bool bLastMapVisible = false;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWLootingController> LootingController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWPauseMenuController> PauseMenuController = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCWDocumentController> DocumentController = nullptr;
-
-	TObjectPtr<UCanvasPanel> DialoguePanel = nullptr;
-	TObjectPtr<UImage> DialoguePanelBg = nullptr;
-	TObjectPtr<UImage> DialogueHeaderBg = nullptr;
-	TObjectPtr<UImage> DialoguePortrait = nullptr;
-	TObjectPtr<UImage> DialogueCrest = nullptr;
-	TObjectPtr<UBorder> DialogueHeaderBadge = nullptr;
-	TObjectPtr<UTextBlock> DialogueHeaderBadgeText = nullptr;
-	TObjectPtr<UTextBlock> DialogueTitle = nullptr;
-	TObjectPtr<UImage> DialogueEmotionIcon = nullptr;
-	TObjectPtr<UTextBlock> DialogueSubtitle = nullptr;
-	TObjectPtr<UButton> DialogueHistoryButton = nullptr;
-	TObjectPtr<UTextBlock> DialogueHistoryButtonText = nullptr;
-	TObjectPtr<UButton> DialogueCloseButton = nullptr;
-	TObjectPtr<UTextBlock> DialogueCloseButtonText = nullptr;
-
-	TObjectPtr<UCanvasPanel> DialogueContentPanel = nullptr;
-	TObjectPtr<UImage> DialogueSpeechBg = nullptr;
-	TObjectPtr<UImage> DialogueSpeechAccent = nullptr;
-	TObjectPtr<UButton> DialogueSpeechButton = nullptr;
-	TObjectPtr<UTextBlock> DialogueCueText = nullptr;
-	TObjectPtr<UTextBlock> DialogueBodyText = nullptr;
-	TObjectPtr<UTextBlock> DialogueSkipHint = nullptr;
-
-	struct FDialogueChoiceWidgets
-	{
-		TObjectPtr<UButton> Button = nullptr;
-		TObjectPtr<UCanvasPanel> ContentCanvas = nullptr;
-		TObjectPtr<UImage> Accent = nullptr;
-		TObjectPtr<UImage> HotkeyBg = nullptr;
-		TObjectPtr<UTextBlock> HotkeyText = nullptr;
-		TObjectPtr<UTextBlock> ChoiceText = nullptr;
-		TObjectPtr<UBorder> TagPill = nullptr;
-		TObjectPtr<UTextBlock> TagText = nullptr;
-	};
-	TArray<FDialogueChoiceWidgets> DialogueChoices;
-
-	TObjectPtr<UButton> DialogueScrollUpButton = nullptr;
-	TObjectPtr<UButton> DialogueScrollDownButton = nullptr;
-	TObjectPtr<UTextBlock> DialogueScrollUpText = nullptr;
-	TObjectPtr<UTextBlock> DialogueScrollDownText = nullptr;
-	TObjectPtr<UTextBlock> DialogueScrollHint = nullptr;
-
-	TObjectPtr<UCanvasPanel> DialogueHistoryPanel = nullptr;
-	TObjectPtr<UImage> DialogueHistoryBg = nullptr;
-	TObjectPtr<UImage> DialogueHistoryTopLine = nullptr;
-	TObjectPtr<UTextBlock> DialogueHistoryTitle = nullptr;
-	TObjectPtr<UButton> DialogueHistoryUpButton = nullptr;
-	TObjectPtr<UButton> DialogueHistoryDownButton = nullptr;
-	TObjectPtr<UTextBlock> DialogueHistoryUpText = nullptr;
-	TObjectPtr<UTextBlock> DialogueHistoryDownText = nullptr;
-	TObjectPtr<UTextBlock> DialogueHistoryEmpty = nullptr;
-
-	struct FDialogueHistoryRowWidgets
-	{
-		TObjectPtr<UCanvasPanel> Root = nullptr;
-		TObjectPtr<UTextBlock> Speaker = nullptr;
-		TObjectPtr<UTextBlock> Line = nullptr;
-		TObjectPtr<UImage> Divider = nullptr;
-	};
-	TArray<FDialogueHistoryRowWidgets> DialogueHistoryRows;
 
 	FString LastDialogueSpeaker;
 	FString LastDialogueBodyPreview;
@@ -624,31 +527,6 @@ private:
 	bool bLastDialogueTypewriterComplete = true;
 	float LastDialogueScale = 0.0f;
 
-	// ---- 搜刮 / 扒窃模态（Phase 3 批次 B3）----
-	TObjectPtr<UImage> LootScrim = nullptr;
-	TObjectPtr<UCanvasPanel> LootPanel = nullptr;
-	TObjectPtr<UImage> LootPanelBg = nullptr;
-	TObjectPtr<UImage> LootHeaderBg = nullptr;
-	TObjectPtr<UTextBlock> LootTitle = nullptr;
-	TObjectPtr<UButton> LootCloseButton = nullptr;
-	TObjectPtr<UTextBlock> LootCloseButtonText = nullptr;
-	TObjectPtr<UImage> LootSubBg = nullptr;
-	TObjectPtr<UTextBlock> LootEmpty = nullptr;
-	TObjectPtr<UButton> LootTakeAllButton = nullptr;
-	TObjectPtr<UTextBlock> LootTakeAllButtonText = nullptr;
-	TObjectPtr<UTextBlock> LootFooter = nullptr;
-
-	struct FLootRowWidgets
-	{
-		TObjectPtr<UButton> Button = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Detail = nullptr;
-		TObjectPtr<UTextBlock> Action = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-	};
-	TArray<FLootRowWidgets> LootRows;
 	FString LastLootTitle;
 	FString LastLootEmpty;
 	int32 LastLootItemCount = 0;
@@ -656,37 +534,6 @@ private:
 	bool bLastLootVisible = false;
 	bool bLastLootUMGActive = false;
 
-	TObjectPtr<UImage> PickpocketScrim = nullptr;
-	TObjectPtr<UCanvasPanel> PickpocketPanel = nullptr;
-	TObjectPtr<UImage> PickpocketPanelBg = nullptr;
-	TObjectPtr<UImage> PickpocketHeaderBg = nullptr;
-	TObjectPtr<UTextBlock> PickpocketTitle = nullptr;
-	TObjectPtr<UButton> PickpocketCloseButton = nullptr;
-	TObjectPtr<UTextBlock> PickpocketCloseButtonText = nullptr;
-	TObjectPtr<UImage> PickpocketStatsBg = nullptr;
-	TObjectPtr<UTextBlock> PickpocketStatsText = nullptr;
-	TObjectPtr<UButton> PickpocketStealTabButton = nullptr;
-	TObjectPtr<UTextBlock> PickpocketStealTabText = nullptr;
-	TObjectPtr<UButton> PickpocketPlantTabButton = nullptr;
-	TObjectPtr<UTextBlock> PickpocketPlantTabText = nullptr;
-	TObjectPtr<UImage> PickpocketListBg = nullptr;
-	TObjectPtr<UTextBlock> PickpocketEmpty = nullptr;
-	TObjectPtr<UImage> PickpocketWarningBg = nullptr;
-	TObjectPtr<UTextBlock> PickpocketWarningText = nullptr;
-	TObjectPtr<UTextBlock> PickpocketFooter = nullptr;
-
-	struct FPickpocketRowWidgets
-	{
-		TObjectPtr<UButton> Button = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Detail = nullptr;
-		TObjectPtr<UTextBlock> Action = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-	};
-	TArray<FPickpocketRowWidgets> PickpocketStealRows;
-	TArray<FPickpocketRowWidgets> PickpocketPlantRows;
 	FString LastPickpocketTitle;
 	int32 LastPickpocketStealCount = 0;
 	int32 LastPickpocketVisibleStealCount = 0;
@@ -694,70 +541,6 @@ private:
 	bool bLastPickpocketVisible = false;
 	bool bLastPickpocketUMGActive = false;
 	bool bLastPickpocketPlantTab = false;
-
-	// ---- 暂停 / 存档 / 读档模态（Phase 3 批次 B4）----
-	TObjectPtr<UImage> PauseScrim = nullptr;
-	TObjectPtr<UCanvasPanel> PausePanel = nullptr;
-	TObjectPtr<UImage> PausePanelBg = nullptr;
-	TObjectPtr<UImage> PauseHeaderBg = nullptr;
-	TObjectPtr<UImage> PauseCrest = nullptr;
-	TObjectPtr<UTextBlock> PauseTitle = nullptr;
-	TObjectPtr<UTextBlock> PauseSummary = nullptr;
-	TObjectPtr<UTextBlock> PauseFooter = nullptr;
-	TArray<TObjectPtr<UButton>> PauseButtons;
-	TArray<TObjectPtr<UTextBlock>> PauseButtonTexts;
-
-	TObjectPtr<UImage> SaveScrim = nullptr;
-	TObjectPtr<UCanvasPanel> SavePanel = nullptr;
-	TObjectPtr<UImage> SavePanelBg = nullptr;
-	TObjectPtr<UImage> SaveHeaderBg = nullptr;
-	TObjectPtr<UTextBlock> SaveTitle = nullptr;
-	TObjectPtr<UTextBlock> SaveSubtitle = nullptr;
-	TObjectPtr<UButton> SaveNewButton = nullptr;
-	TObjectPtr<UTextBlock> SaveNewButtonText = nullptr;
-	TObjectPtr<UTextBlock> SaveEmpty = nullptr;
-	TObjectPtr<UButton> SaveBackButton = nullptr;
-	TObjectPtr<UTextBlock> SaveBackButtonText = nullptr;
-
-	struct FSaveRowWidgets
-	{
-		TObjectPtr<UButton> Button = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Badge = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Detail = nullptr;
-		TObjectPtr<UTextBlock> Time = nullptr;
-		TObjectPtr<UTextBlock> Action = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-	};
-	TArray<FSaveRowWidgets> SaveRows;
-
-	TObjectPtr<UImage> LoadScrim = nullptr;
-	TObjectPtr<UCanvasPanel> LoadPanel = nullptr;
-	TObjectPtr<UImage> LoadPanelBg = nullptr;
-	TObjectPtr<UImage> LoadHeaderBg = nullptr;
-	TObjectPtr<UTextBlock> LoadTitle = nullptr;
-	TObjectPtr<UTextBlock> LoadSubtitle = nullptr;
-	TObjectPtr<UTextBlock> LoadEmpty = nullptr;
-	TObjectPtr<UButton> LoadBackButton = nullptr;
-	TObjectPtr<UTextBlock> LoadBackButtonText = nullptr;
-
-	struct FLoadRowWidgets
-	{
-		TObjectPtr<UButton> LoadButton = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Badge = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Detail = nullptr;
-		TObjectPtr<UTextBlock> Time = nullptr;
-		TObjectPtr<UTextBlock> Action = nullptr;
-		TObjectPtr<UButton> DeleteButton = nullptr;
-		TObjectPtr<UTextBlock> DeleteButtonText = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-	};
-	TArray<FLoadRowWidgets> LoadRows;
 
 	FString LastPauseMode;
 	FString LastPauseSummary;
@@ -770,60 +553,6 @@ private:
 	bool bLastLoadBrowserVisible = false;
 	int32 LastLoadSlotCount = 0;
 	int32 LastLoadVisibleSlotCount = 0;
-
-	// ---- 背包 / 文书模态（Phase 3 批次 B5）----
-	TObjectPtr<UImage> InventoryScrim = nullptr;
-	TObjectPtr<UCanvasPanel> InventoryPanel = nullptr;
-	TObjectPtr<UImage> InventoryPanelBg = nullptr;
-	TObjectPtr<UImage> InventoryHeaderBg = nullptr;
-	TObjectPtr<UButton> InventoryCharTabButton = nullptr;
-	TObjectPtr<UTextBlock> InventoryCharTabText = nullptr;
-	TObjectPtr<UImage> InventoryActiveTabBg = nullptr;
-	TObjectPtr<UTextBlock> InventoryActiveTabText = nullptr;
-	TObjectPtr<UButton> InventoryCloseButton = nullptr;
-	TObjectPtr<UTextBlock> InventoryCloseButtonText = nullptr;
-	TObjectPtr<UTextBlock> InventoryWealthText = nullptr;
-	TObjectPtr<UImage> InventoryFilterBg = nullptr;
-	TArray<TObjectPtr<UButton>> InventoryFilterButtons;
-	TArray<TObjectPtr<UTextBlock>> InventoryFilterTexts;
-	TObjectPtr<UImage> InventoryGridBg = nullptr;
-	TObjectPtr<UImage> InventoryInspectorBg = nullptr;
-
-	struct FInventorySlotWidgets
-	{
-		TObjectPtr<UButton> Button = nullptr;
-		TObjectPtr<UCanvasPanel> Canvas = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Count = nullptr;
-		TObjectPtr<UTextBlock> Stolen = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-	};
-	TArray<FInventorySlotWidgets> InventorySlots;
-
-	TObjectPtr<UImage> InventoryInspectorIcon = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorName = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorMeta = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorStolen = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorStats = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorDescriptionTitle = nullptr;
-	TObjectPtr<UTextBlock> InventoryInspectorDescription = nullptr;
-	TObjectPtr<UButton> InventoryUseButton = nullptr;
-	TObjectPtr<UTextBlock> InventoryUseButtonText = nullptr;
-	TObjectPtr<UButton> InventoryDropButton = nullptr;
-	TObjectPtr<UTextBlock> InventoryDropButtonText = nullptr;
-	TObjectPtr<UTextBlock> InventoryFooter = nullptr;
-
-	TObjectPtr<UImage> DocumentScrim = nullptr;
-	TObjectPtr<UCanvasPanel> DocumentPanel = nullptr;
-	TObjectPtr<UImage> DocumentFrame = nullptr;
-	TObjectPtr<UImage> DocumentParchment = nullptr;
-	TObjectPtr<UTextBlock> DocumentTitle = nullptr;
-	TObjectPtr<UTextBlock> DocumentWarning = nullptr;
-	TObjectPtr<UScrollBox> DocumentScroll = nullptr;
-	TObjectPtr<UTextBlock> DocumentBody = nullptr;
-	TObjectPtr<UButton> DocumentCloseButton = nullptr;
-	TObjectPtr<UTextBlock> DocumentCloseButtonText = nullptr;
 
 	FString LastInventorySelectedName;
 	int32 LastInventoryTotalCount = 0;
@@ -838,81 +567,6 @@ private:
 	bool bLastDocumentUMGActive = false;
 	bool bLastDocumentThreat = false;
 
-	// ---- 角色档案模态（Phase 3 批次 B6）----
-	TObjectPtr<UImage> CharacterSheetScrim = nullptr;
-	TObjectPtr<UCanvasPanel> CharacterSheetPanel = nullptr;
-	TObjectPtr<UImage> CharacterSheetPanelBg = nullptr;
-	TObjectPtr<UImage> CharacterSheetHeaderBg = nullptr;
-	TObjectPtr<UImage> CharacterSheetActiveTabBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetActiveTabText = nullptr;
-	TObjectPtr<UButton> CharacterSheetInventoryTabButton = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetInventoryTabText = nullptr;
-	TObjectPtr<UButton> CharacterSheetCloseButton = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetCloseButtonText = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetLevelText = nullptr;
-	TObjectPtr<UImage> CharacterSheetXpTrack = nullptr;
-	TObjectPtr<UImage> CharacterSheetXpFill = nullptr;
-	TObjectPtr<UImage> CharacterSheetLeftPanelBg = nullptr;
-	TObjectPtr<UImage> CharacterSheetCrestBg = nullptr;
-	TObjectPtr<UImage> CharacterSheetPortrait = nullptr;
-	TObjectPtr<UImage> CharacterSheetPortraitFrame = nullptr;
-	TObjectPtr<UImage> CharacterSheetFactionIcon = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetNameText = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetClassText = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetCoinsText = nullptr;
-	TArray<TObjectPtr<UImage>> CharacterSheetVitalIcons;
-	TArray<TObjectPtr<UTextBlock>> CharacterSheetVitalLabels;
-	TArray<TObjectPtr<UTextBlock>> CharacterSheetVitalValues;
-	TArray<TObjectPtr<UImage>> CharacterSheetVitalTracks;
-	TArray<TObjectPtr<UImage>> CharacterSheetVitalFills;
-	TObjectPtr<UTextBlock> CharacterSheetCombatTitle = nullptr;
-	TArray<TObjectPtr<UTextBlock>> CharacterSheetCombatLines;
-	TObjectPtr<UImage> CharacterSheetReputationBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetReputationTitle = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetReputationBody = nullptr;
-	TObjectPtr<UImage> CharacterSheetMiddlePanelBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetMiddleTitle = nullptr;
-	TObjectPtr<UImage> CharacterSheetStatPointBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetStatPointText = nullptr;
-
-	struct FCharacterStatRowWidgets
-	{
-		TObjectPtr<UImage> RowBg = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Name = nullptr;
-		TObjectPtr<UTextBlock> Value = nullptr;
-		TArray<TObjectPtr<UImage>> Pips;
-		TObjectPtr<UTextBlock> Effect = nullptr;
-		TObjectPtr<UButton> PlusButton = nullptr;
-		TObjectPtr<UTextBlock> PlusText = nullptr;
-		FName StatKey = NAME_None;
-	};
-	TArray<FCharacterStatRowWidgets> CharacterStatRows;
-
-	TObjectPtr<UImage> CharacterSheetRightPanelBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetRightTitle = nullptr;
-	TObjectPtr<UImage> CharacterSheetSkillPointBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetSkillPointText = nullptr;
-
-	struct FCharacterSkillRowWidgets
-	{
-		TObjectPtr<UImage> RowBg = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Title = nullptr;
-		TObjectPtr<UTextBlock> Value = nullptr;
-		TObjectPtr<UTextBlock> Formula = nullptr;
-		TObjectPtr<UImage> BarTrack = nullptr;
-		TObjectPtr<UImage> BarFill = nullptr;
-		TObjectPtr<UButton> PlusButton = nullptr;
-		TObjectPtr<UTextBlock> PlusText = nullptr;
-		FName SkillKey = NAME_None;
-	};
-	TArray<FCharacterSkillRowWidgets> CharacterSkillRows;
-
-	TObjectPtr<UImage> CharacterSheetTraitBg = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetTraitTitle = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetTraitLine = nullptr;
-	TObjectPtr<UTextBlock> CharacterSheetFooter = nullptr;
 	FString LastCharacterSheetName;
 	int32 LastCharacterSheetLevel = 0;
 	int32 LastCharacterSheetStatCount = 0;

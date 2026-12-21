@@ -43,6 +43,15 @@ struct FCWDialogueChoiceViewModel
 	bool bVisible = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
+	bool bEnabled = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
+	bool bIsVisited = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
+	bool bIsSubmenuNavigation = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
 	FText ChoiceText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
@@ -113,6 +122,9 @@ struct FCWDialogueViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
 	bool bSceneMode = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
+	bool bInSubmenu = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Dialogue")
 	bool bHistoryOpen = false;

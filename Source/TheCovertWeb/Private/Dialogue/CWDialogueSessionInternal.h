@@ -1,0 +1,254 @@
+// Copyright TheCovertWeb Project. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/CWTypes.h"
+#include "Dialogue/CWTextAssembler.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
+#include "Simulation/CWSpecialStatsComponent.h"
+#include "Simulation/CWWorldSimulation.h"
+#include "Simulation/CWWorldState.h"
+#include "Core/CWGameModeBase.h"
+
+namespace CWDialogueHelper
+{
+	inline FName ResolveZoneIDForLocation(const FVector& Location, const UCWContentRegistrySubsystem* Reg)
+	{
+		if (!Reg)
+		{
+			return NAME_None;
+		}
+		FName BestZoneID = NAME_None;
+		float BestArea = TNumericLimits<float>::Max();
+		for (const FCWContentZoneSpec& Zone : Reg->GetAllZones())
+		{
+			if (FMath::Abs(Location.X - Zone.Center.X) > Zone.Extent.X ||
+				FMath::Abs(Location.Y - Zone.Center.Y) > Zone.Extent.Y)
+			{
+				continue;
+			}
+			const float Area = FMath::Max(1.0f, Zone.Extent.X) * FMath::Max(1.0f, Zone.Extent.Y);
+			if (Area < BestArea)
+			{
+				BestArea = Area;
+				BestZoneID = Zone.ZoneID;
+			}
+		}
+		return BestZoneID;
+	}
+
+	inline float ResolveZonePriceMultiplier(const UCWWorldState* WS, FName ZoneID)
+	{
+		if (!WS || ZoneID.IsNone())
+		{
+			return 1.0f;
+		}
+		const FString RawMultiplier = WS->GetZoneFlag(
+			ZoneID,
+			FName(TEXT("PriceMultiplier")),
+			TEXT("1.0"));
+		const float Multiplier = FCString::Atof(*RawMultiplier);
+		return Multiplier > 0.0f ? Multiplier : 1.0f;
+	}
+
+	inline int32 ScaleCoinCost(int32 BaseCost, float Multiplier)
+	{
+		if (BaseCost <= 0)
+		{
+			return 0;
+		}
+		return FMath::CeilToInt(static_cast<float>(BaseCost) * FMath::Max(0.01f, Multiplier));
+	}
+
+	/**
+	 * 仅解析紧跟货币单位（银币/金币/铜币/钱/coin/coins/silver/gold）的整数金额，
+	 * 允许数字与货币单位之间存在中文量词（如 "20 枚银币" / "40 两银子"），
+	 * 防止将 "3天"/"2份货物" 等非价格数字误当成银币扣款。
+	 */
+	inline int32 ParseCurrencyAmount(const FString& Text)
+	{
+		static const TCHAR* CurrencyTokens[] = {
+			TEXT("银币"), TEXT("金币"), TEXT("铜币"), TEXT("银钱"), TEXT("钱"),
+			TEXT("coins"), TEXT("coin"), TEXT("silver"), TEXT("gold")
+		};
+		static const TCHAR* CurrencyMeasureWords[] = {
+			TEXT("枚"), TEXT("个"), TEXT("文"), TEXT("两"), TEXT("贯"), TEXT("锭"), TEXT("块")
+		};
+		const FString Lower = Text.ToLower();
+		int32 Index = 0;
+		while (Index < Lower.Len())
+		{
+			if (!FChar::IsDigit(Lower[Index]))
+			{
+				++Index;
+				continue;
+			}
+			const int32 Start = Index;
+			while (Index < Lower.Len() && FChar::IsDigit(Lower[Index]))
+			{
+				++Index;
+			}
+			const FString Digits = Lower.Mid(Start, Index - Start);
+			int32 After = Index;
+			while (After < Lower.Len() && FChar::IsWhitespace(Lower[After]))
+			{
+				++After;
+			}
+			for (const TCHAR* Measure : CurrencyMeasureWords)
+			{
+				const int32 MeasureLen = FCString::Strlen(Measure);
+				if (Lower.Mid(After, MeasureLen) == Measure)
+				{
+					After += MeasureLen;
+					while (After < Lower.Len() && FChar::IsWhitespace(Lower[After]))
+					{
+						++After;
+					}
+					break;
+				}
+			}
+			const FString Tail = Lower.Mid(After, 12);
+			for (const TCHAR* Token : CurrencyTokens)
+			{
+				if (Tail.StartsWith(Token))
+				{
+					return FCString::Atoi(*Digits);
+				}
+			}
+		}
+		return 0;
+	}
+
+	inline int32 ResolveHookBaseCoinCost(
+		const UCWContentRegistrySubsystem* Reg,
+		FName NPCID,
+		FName HookID)
+	{
+		if (!Reg)
+		{
+			return 0;
+		}
+		for (const FCWContentInteractionRule& Rule : Reg->GetAllInteractionRules())
+		{
+			if (Rule.TriggerAction != HookID)
+			{
+				continue;
+			}
+			if (!Rule.ActorNPCID.IsNone() && Rule.ActorNPCID != NPCID)
+			{
+				continue;
+			}
+			for (const FCWContentInteractionEffect& Effect : Rule.Effects)
+			{
+				if (Effect.EffectType != FName(TEXT("RemoveItem")))
+				{
+					continue;
+				}
+				const FName ItemID = Effect.KeyOrItemID.IsNone() ? Effect.TargetID : Effect.KeyOrItemID;
+				if (ItemID == FName(TEXT("Item_PlayerCoins")))
+				{
+					return FMath::Max(1, Effect.IntValue);
+				}
+			}
+		}
+		return 0;
+	}
+
+	inline int32 EvaluateSkillOrStatScore(const UCWSpecialStatsComponent* Stats, FName StatOrSkillName)
+	{
+		if (!Stats || StatOrSkillName.IsNone())
+		{
+			return 0;
+		}
+		const FString S = StatOrSkillName.ToString();
+		if (S.Equals(TEXT("Strength"), ESearchCase::IgnoreCase)) return Stats->Strength * 10;
+		if (S.Equals(TEXT("Perception"), ESearchCase::IgnoreCase)) return Stats->Perception * 10;
+		if (S.Equals(TEXT("Endurance"), ESearchCase::IgnoreCase)) return Stats->Endurance * 10;
+		if (S.Equals(TEXT("Charisma"), ESearchCase::IgnoreCase)) return Stats->Charisma * 10;
+		if (S.Equals(TEXT("Intelligence"), ESearchCase::IgnoreCase)) return Stats->Intelligence * 10;
+		if (S.Equals(TEXT("Agility"), ESearchCase::IgnoreCase)) return Stats->Agility * 10;
+		if (S.Equals(TEXT("Luck"), ESearchCase::IgnoreCase)) return Stats->Luck * 10;
+		return Stats->GetDerivedSkill(StatOrSkillName);
+	}
+
+	inline void ApplyAnchorPredicateEffect(
+		const FCWStructuredPredicate& Pred,
+		FName DefaultTargetNPCID,
+		UCWWorldSimulation* Sim)
+	{
+		if (!Sim)
+		{
+			return;
+		}
+		switch (Pred.Op)
+		{
+		case ECWPredicateOp::GlobalFactPresent:
+			if (!Pred.TagOrKey.IsNone())
+			{
+				FCWSemanticEntry Fact;
+				Fact.EntryID = Pred.TagOrKey;
+				Fact.PayloadType = ECWPayloadType::WorldFact;
+				Sim->AddGlobalFact(Fact);
+			}
+			break;
+		case ECWPredicateOp::EntityStateEquals:
+			Sim->SetEntityStateFlag(
+				Pred.SubjectID.IsNone() ? DefaultTargetNPCID : Pred.SubjectID,
+				Pred.TagOrKey,
+				Pred.ExpectedValue.IsEmpty() ? TEXT("true") : Pred.ExpectedValue);
+			break;
+		case ECWPredicateOp::ZoneControlledBy:
+			Sim->SetZoneControl(Pred.SubjectID, !Pred.TargetID.IsNone() ? Pred.TargetID : Pred.TagOrKey);
+			break;
+		case ECWPredicateOp::ZoneFlagEquals:
+			Sim->SetZoneFlag(Pred.SubjectID, Pred.TagOrKey, Pred.ExpectedValue);
+			break;
+		case ECWPredicateOp::FactionRelationGE:
+			Sim->ModifyFactionReputation(Pred.SubjectID, Pred.Threshold != 0 ? Pred.Threshold : 15);
+			break;
+		case ECWPredicateOp::NPCBeliefMatches:
+			if (!Pred.SubjectID.IsNone() && !Pred.TagOrKey.IsNone())
+			{
+				Sim->SetIsolatedNPCBelief(
+					Pred.SubjectID,
+					Pred.TagOrKey,
+					Pred.ExpectedValue.IsEmpty() ? TEXT("true") : Pred.ExpectedValue,
+					0.9f,
+					ECWBeliefSource::PlayerClaim,
+					FName(TEXT("Player")));
+			}
+			break;
+		default:
+			if (!Pred.TagOrKey.IsNone())
+			{
+				FCWSemanticEntry Fact;
+				Fact.EntryID = Pred.TagOrKey;
+				Fact.PayloadType = ECWPayloadType::WorldFact;
+				Sim->AddGlobalFact(Fact);
+			}
+			break;
+		}
+	}
+
+	inline FString QueryRuleLineSafe(
+		ACWGameModeBase* GM,
+		FName NPCID,
+		const FString& RuleTag,
+		int32 RelScore,
+		FCWNPCDialogueState& DialogueState,
+		const FString& FallbackLine,
+		bool bAllowGenericFallback = true)
+	{
+		if (GM && GM->TextAssembler)
+		{
+			const FString Line = GM->TextAssembler->QueryContextualRuleLine(
+				NPCID, RuleTag, RelScore, DialogueState, bAllowGenericFallback);
+			if (!Line.IsEmpty())
+			{
+				return Line;
+			}
+		}
+		return FallbackLine;
+	}
+}

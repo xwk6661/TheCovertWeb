@@ -83,7 +83,7 @@ void UCWDialogueWidget::CollectDesignerChildren()
 		// Choice cards may sit inside sub-panels (e.g. the 2x2 row boxes).
 		TFunction<void(UPanelWidget*)> CollectChoices = [this, &CollectChoices](UPanelWidget* Panel)
 		{
-			if (!Panel || ChoiceWidgetPool.Num() >= 4)
+			if (!Panel || ChoiceWidgetPool.Num() >= MaxChoiceSlots)
 			{
 				return;
 			}
@@ -93,7 +93,7 @@ void UCWDialogueWidget::CollectDesignerChildren()
 				{
 					ChoiceWidget->OnChoiceSelected.AddUniqueDynamic(this, &UCWDialogueWidget::HandleChoiceSelected);
 					ChoiceWidgetPool.Add(ChoiceWidget);
-					if (ChoiceWidgetPool.Num() >= 4)
+					if (ChoiceWidgetPool.Num() >= MaxChoiceSlots)
 					{
 						return;
 					}

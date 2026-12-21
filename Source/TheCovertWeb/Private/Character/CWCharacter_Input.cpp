@@ -24,6 +24,7 @@
 #include "Interaction/CWInteractionComponent.h"
 #include "Inventory/CWItemActor.h"
 #include "Core/CWHUD.h"
+#include "Dialogue/CWDialogueSession.h"
 #include "Core/CWGameModeBase.h"
 #include "Simulation/CWWorldState.h"
 #include "Core/CWLog.h"
@@ -496,8 +497,18 @@ void ACWCharacter::OnKeyEscape()
 		}
 		else if (AIHUD->IsDialogueOpen())
 		{
-			AIHUD->CloseDialogue();
-			UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed dialogue modal."));
+			if (AIHUD->CurrentDialogueNPC && AIHUD->CurrentDialogueNPC->DialogueSession &&
+				AIHUD->CurrentDialogueNPC->DialogueSession->IsInSubmenu())
+			{
+				AIHUD->CurrentDialogueNPC->DialogueSession->ReturnToRootMenu();
+				AIHUD->DialogueScrollOffset = 0;
+				UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] returned to root dialogue menu."));
+			}
+			else
+			{
+				AIHUD->CloseDialogue();
+				UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed dialogue modal."));
+			}
 		}
 		else if (AIHUD->IsPauseMenuOpen())
 		{

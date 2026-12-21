@@ -47,8 +47,14 @@ public:
 	/** @brief 将只读呈现模型应用到对话面板 */
 	void ApplyViewModel(const FCWDialogueViewModel& ViewModel);
 
+	/** @brief FNV 风格纵列对话列表的最大可见选项槽位上限 */
+	static constexpr int32 MaxChoiceSlots = 6;
+
 	/** @brief 读取最近一帧的验收探针快照 */
 	const FCWDialogueProbeSnapshot& GetProbeSnapshot() const { return ProbeSnapshot; }
+
+	/** @brief 返回当前设计器预置的选项槽位总数（兼容 4 槽旧资产与 6 槽 FNV 纵列新资产） */
+	int32 GetChoiceSlotCount() const { return ChoiceWidgetPool.Num(); }
 
 	UPROPERTY(BlueprintAssignable, Category = "CW|UI|Dialogue")
 	FCWDialogueActionSignature OnDialogueAction;

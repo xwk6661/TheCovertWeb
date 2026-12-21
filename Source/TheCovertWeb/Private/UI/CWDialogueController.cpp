@@ -103,6 +103,32 @@ namespace
 			return Theme;
 		}
 
+		if (Choice.ChoiceID == UCWDialogueSession::SubmenuEvidenceActionsID)
+		{
+			Theme.bShowAccent = true;
+			Theme.AccentColor = FLinearColor(0.92f, 0.72f, 0.30f, 1.0f);
+			Theme.ButtonBgTint = FLinearColor(1.06f, 1.01f, 0.90f, 1.0f);
+			Theme.HotkeyBgTint = FLinearColor(0.22f, 0.17f, 0.06f, 1.0f);
+			Theme.HotkeyTextColor = FLinearColor(1.0f, 0.84f, 0.38f, 1.0f);
+			Theme.BodyTextColor = FLinearColor(0.98f, 0.93f, 0.80f, 1.0f);
+			Theme.TagLabel = TEXT("二级选项");
+			Theme.TagBgColor = FLinearColor(0.24f, 0.18f, 0.06f, 0.95f);
+			Theme.TagTextColor = FLinearColor(1.0f, 0.84f, 0.38f, 1.0f);
+			return Theme;
+		}
+
+		if (Choice.ChoiceID == UCWDialogueSession::SubmenuBackID)
+		{
+			Theme.ButtonBgTint = FLinearColor(0.86f, 0.90f, 0.96f, 0.92f);
+			Theme.HotkeyBgTint = FLinearColor(0.08f, 0.11f, 0.16f, 0.92f);
+			Theme.HotkeyTextColor = FLinearColor(0.70f, 0.78f, 0.88f, 1.0f);
+			Theme.BodyTextColor = FLinearColor(0.78f, 0.84f, 0.92f, 1.0f);
+			Theme.TagLabel = TEXT("返回");
+			Theme.TagBgColor = FLinearColor(0.10f, 0.13f, 0.18f, 0.92f);
+			Theme.TagTextColor = FLinearColor(0.72f, 0.80f, 0.90f, 1.0f);
+			return Theme;
+		}
+
 		if (Choice.bIsExit)
 		{
 			Theme.ButtonBgTint = FLinearColor(0.84f, 0.86f, 0.90f, 0.88f);
@@ -406,10 +432,16 @@ void UCWDialogueController::BuildPresentationModel(
 			case ECWEmotion::Greed: EmotionStr = TEXT("贪婪试探"); break;
 			case ECWEmotion::Fearful: EmotionStr = TEXT("神情惶恐"); break;
 			case ECWEmotion::Cooperative: EmotionStr = TEXT("愿意配合"); break;
+			case ECWEmotion::Defensive: EmotionStr = TEXT("戒备推诿"); break;
+			case ECWEmotion::Hostile: EmotionStr = TEXT("满怀敌意"); break;
 			default: EmotionStr = TEXT("神色平静"); break;
 			}
 		}
-		SubtitleStr = FString::Printf(TEXT("%s  ·  %s"), *FactionName, *EmotionStr);
+		const bool bInSubmenu = (Session != nullptr) && Session->IsInSubmenu();
+		OutModel.bInSubmenu = bInSubmenu;
+		SubtitleStr = bInSubmenu
+			? FString::Printf(TEXT("%s  ·  %s  ·  物证与指证"), *FactionName, *EmotionStr)
+			: FString::Printf(TEXT("%s  ·  %s"), *FactionName, *EmotionStr);
 
 		CrestId = CWUIKitMap::CrestForFaction(FactionID);
 		if (CrestId == FName(TEXT("UI_Fac_Neutral")))
@@ -601,7 +633,10 @@ void UCWDialogueController::BuildPresentationModel(
 	}
 
 	const int32 TotalChoices = Choices.Num();
-	const int32 MaxVisible = FMath::Clamp(HUD->MaxVisibleDialogueChoices, 1, 4);
+	const int32 WidgetSlotCap = (View && View->GetChoiceSlotCount() > 0)
+		? View->GetChoiceSlotCount()
+		: UCWDialogueWidget::MaxChoiceSlots;
+	const int32 MaxVisible = FMath::Clamp(HUD->MaxVisibleDialogueChoices, 1, WidgetSlotCap);
 	const int32 MaxScrollOffset = FMath::Max(0, TotalChoices - MaxVisible);
 	HUD->DialogueScrollOffset = FMath::Clamp(HUD->DialogueScrollOffset, 0, MaxScrollOffset);
 	const bool bNeedScrollBar = TotalChoices > MaxVisible;
@@ -624,7 +659,7 @@ void UCWDialogueController::BuildPresentationModel(
 	OutModel.bShowChoices = bChoicesReady;
 	OutModel.ChoiceCount = TotalChoices;
 	OutModel.VisibleChoiceCount = bChoicesReady ? VisibleCount : 0;
-	OutModel.Choices.SetNum(4);
+	OutModel.Choices.SetNum(MaxVisible);
 	for (int32 SlotIndex = 0; SlotIndex < OutModel.Choices.Num(); ++SlotIndex)
 	{
 		FCWDialogueChoiceViewModel& ChoiceModel = OutModel.Choices[SlotIndex];
@@ -645,9 +680,26 @@ void UCWDialogueController::BuildPresentationModel(
 		const FString SceneTag = (bSceneMode && CustomTags.IsValidIndex(ChoiceIndex))
 			? CustomTags[ChoiceIndex]
 			: FString();
-		const FChoiceTheme Theme = ResolveChoiceTheme(
+		FString DisabledReason;
+		const bool bEnabled = bSceneMode || !Session || Session->CanChooseOption(Choice, DisabledReason);
+		FChoiceTheme Theme = ResolveChoiceTheme(
 			Choice, bSceneMode, SceneTag, bVisitedTopic, Tier, PlayerCoins, HUD);
+		if (!bEnabled)
+		{
+			Theme.ButtonBgTint = FLinearColor(0.76f, 0.72f, 0.72f, 0.78f);
+			Theme.BodyTextColor = FLinearColor(0.56f, 0.54f, 0.54f, 0.90f);
+			Theme.HotkeyTextColor = FLinearColor(0.50f, 0.50f, 0.52f, 0.90f);
+			if (Theme.TagLabel.IsEmpty() && !DisabledReason.IsEmpty())
+			{
+				Theme.TagLabel = DisabledReason;
+				Theme.TagBgColor = FLinearColor(0.28f, 0.09f, 0.09f, 0.92f);
+				Theme.TagTextColor = FLinearColor(0.96f, 0.52f, 0.48f, 1.0f);
+			}
+		}
 
+		ChoiceModel.bEnabled = bEnabled;
+		ChoiceModel.bIsVisited = bVisitedTopic;
+		ChoiceModel.bIsSubmenuNavigation = Choice.bIsSubmenuNavigation;
 		ChoiceModel.ChoiceText = Choice.ChoiceText;
 		ChoiceModel.BodyTextColor = Theme.BodyTextColor;
 		ChoiceModel.ButtonTint = Theme.ButtonBgTint;

@@ -204,7 +204,7 @@ def generate_choice_wbp():
         raise RuntimeError(f"Failed to create {CHOICE_NAME}")
 
     size_box = subsystem.create_and_add_widget(bp, unreal.SizeBox, "ChoiceRootSizeBox")
-    size_box.widget.set_height_override(62.0)
+    size_box.widget.set_height_override(40.0)
 
     btn = subsystem.create_and_add_widget(bp, unreal.Button, "ChoiceButton", size_box.widget)
     style_button(btn.widget, "UI_Card_DialogueNormal", "UI_Card_DialogueHover", max_corner_px=10.0)
@@ -265,7 +265,7 @@ def generate_panel_wbp(choice_bp):
 
     # Bottom cinematic dark translucent band pinned flush to screen bottom.
     # The extra top strip is reserved for a smooth multi-step alpha feather into the 3D scene.
-    BAND_CONTENT_H = 356.0
+    BAND_CONTENT_H = 448.0
     FEATHER_H = 104.0
     FEATHER_STEPS = 36
     BAND_TOTAL_H = BAND_CONTENT_H + FEATHER_H
@@ -368,7 +368,7 @@ def generate_panel_wbp(choice_bp):
     speaker_div.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.48)))
 
     speech_btn = subsystem.create_and_add_widget(bp, unreal.Button, "SpeechSkipButton", content_col.widget)
-    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, 84.0, 0.0, 146.0))
+    set_stretch(speech_btn, (0.0, 0.0), (1.0, 1.0), (0.0, 84.0, 0.0, 282.0))
     style_button(speech_btn.widget, None, None, transparent=True)
 
     speech_box = subsystem.create_and_add_widget(bp, unreal.VerticalBox, "SpeechContentBox", speech_btn.widget)
@@ -424,26 +424,23 @@ def generate_panel_wbp(choice_bp):
     fill_button_slot(close_txt, (10.0, 3.0, 10.0, 3.0))
     style_text(close_txt.widget, "离开 [Esc]", 11, COL_TEXT_PRIMARY, justify=unreal.TextJustify.CENTER)
 
-    # 2x2 wide choice matrix: every option card spans half the reading column so
-    # long Chinese prompts stay on one line instead of clipping inside a quarter card.
+    # FNV-style single-column vertical dialogue list: subtle brass divider above
+    # 6 full-width choice rows so long Chinese prompts read naturally without 2x2 cramping.
+    choices_div = subsystem.create_and_add_widget(bp, unreal.Image, "ChoicesTopDivider", content_col.widget)
+    set_anchors(choices_div.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, -276.0, 0.0, 1.0), auto_size=False)
+    choices_div.widget.set_brush(make_solid_brush((0.58, 0.46, 0.24, 0.34)))
+
     choices_box = subsystem.create_and_add_widget(bp, unreal.VerticalBox, "ChoicesContainer", content_col.widget)
-    set_anchors(choices_box.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, -10.0, 0.0, 132.0), auto_size=False)
+    set_anchors(choices_box.slot, (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (0.0, -8.0, 0.0, 264.0), auto_size=False)
 
     choice_cls = choice_bp.generated_class()
-    choice_rows = []
-    for row_idx in range(2):
-        row_box = subsystem.create_and_add_widget(bp, unreal.HorizontalBox, f"ChoiceRow{row_idx}", choices_box.widget)
-        set_box_slot(row_box.slot, fill=True, halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
-        choice_rows.append(row_box)
-
-    for i in range(4):
-        row_idx, col_idx = divmod(i, 2)
-        slot_w = subsystem.create_and_add_widget(bp, choice_cls, f"ChoiceSlot{i}", choice_rows[row_idx].widget)
+    for i in range(6):
+        slot_w = subsystem.create_and_add_widget(bp, choice_cls, f"ChoiceSlot{i}", choices_box.widget)
         set_box_slot(
             slot_w.slot,
-            padding=(0.0, 0.0, 0.0 if col_idx == 1 else 12.0, 0.0 if row_idx == 1 else 8.0),
-            fill=True,
-            valign=unreal.VerticalAlignment.V_ALIGN_FILL,
+            padding=(0.0, 0.0, 0.0, 0.0 if i == 5 else 4.0),
+            halign=unreal.HorizontalAlignment.H_ALIGN_FILL,
+            valign=unreal.VerticalAlignment.V_ALIGN_TOP,
         )
 
     # Collapsible History Drawer above bottom-right band
@@ -453,7 +450,7 @@ def generate_panel_wbp(choice_bp):
         (0.5, 1.0),
         (0.5, 1.0),
         (1.0, 1.0),
-        (COLUMN_W * 0.5, -300.0, 620.0, 420.0),
+        (COLUMN_W * 0.5, -390.0, 620.0, 420.0),
         auto_size=False,
     )
     hist_panel.widget.set_editor_property("background", make_catalog_brush("UI_Panel_ModalBlue", box=True, tint=COL_WHITE, max_corner_px=12.0))

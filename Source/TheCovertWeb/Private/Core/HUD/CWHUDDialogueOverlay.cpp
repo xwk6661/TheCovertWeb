@@ -73,9 +73,17 @@ namespace
 		for (int32 i = 0; i < RawChoices.Num(); ++i)
 		{
 			const FCWDialogueChoice& C = RawChoices[i];
-			if (!Session->CanChooseOption(C, UnusedReason))
+			// FNV 风格：银币不足或属性/技能门槛未达标时仍展示置灰选项与原因徽章；
+			// 仅过滤一次性已办结或缺少硬前置（信物/事实/真值/认知）的选项。
+			const bool bCanChoose = Session->CanChooseOption(C, UnusedReason);
+			if (!bCanChoose)
 			{
-				continue;
+				const bool bIsSoftLockedGate = (C.RequiredMinCoins > 0) || (C.RequiredMinStatValue > 0 && !C.RequiredStatName.IsNone());
+				const bool bAlreadyConsumed = C.bOneShot && Session->ChoicesTaken.Contains(C.ChoiceID);
+				if (!bIsSoftLockedGate || bAlreadyConsumed)
+				{
+					continue;
+				}
 			}
 
 			FCWOrderedChoiceEntry Entry;
@@ -96,6 +104,14 @@ namespace
 			{
 				Entry.Tier = 5;
 			}
+			else if (C.ChoiceID == UCWDialogueSession::SubmenuBackID)
+			{
+				Entry.Tier = 4;
+			}
+			else if (C.ChoiceID == UCWDialogueSession::SubmenuEvidenceActionsID)
+			{
+				Entry.Tier = 3;
+			}
 			else if (bVisited)
 			{
 				Entry.Tier = 2;
@@ -112,10 +128,10 @@ namespace
 			Entries.Add(MoveTemp(Entry));
 		}
 
-		// 统一语境会话排序：保持高优先级钩子/锚点置前，告别选项收拢至末位
+		// 统一语境会话排序：高优先级钩子/锚点置前，二级菜单入口紧邻告别选项，返回/告别收拢至末位
 		Entries.StableSort([](const FCWOrderedChoiceEntry& A, const FCWOrderedChoiceEntry& B)
 		{
-			auto GroupRank = [](int32 Tier) -> int32 { return (Tier >= 4) ? Tier : ((Tier == 0) ? 0 : 1); };
+			auto GroupRank = [](int32 Tier) -> int32 { return (Tier >= 3) ? Tier : ((Tier == 0) ? 0 : 1); };
 			return GroupRank(A.Tier) < GroupRank(B.Tier);
 		});
 
@@ -497,6 +513,10 @@ void UCWHUDDialogueOverlay::CloseDialogue(ACWHUD* HUD)
 	HUD->bDialogueTypewriterComplete = true;
 	if (HUD->CurrentDialogueNPC)
 	{
+		if (HUD->CurrentDialogueNPC->DialogueSession && !HUD->CurrentDialogueNPC->DialogueSession->bIsEnded)
+		{
+			HUD->CurrentDialogueNPC->DialogueSession->EndSession();
+		}
 		if (ACWAIController* CWAI = HUD->CurrentDialogueNPC->GetCWAIController())
 		{
 			CWAI->NotifyDialogueEnded();
@@ -582,7 +602,7 @@ void UCWHUDDialogueOverlay::ScrollDialogueOptions(ACWHUD* HUD, int32 Delta)
 		TotalChoices = OrderedChoices.Num();
 	}
 
-	const int32 MaxVisible = FMath::Clamp(HUD->MaxVisibleDialogueChoices, 1, 4);
+	const int32 MaxVisible = FMath::Clamp(HUD->MaxVisibleDialogueChoices, 1, 6);
 	if (TotalChoices <= MaxVisible)
 	{
 		HUD->DialogueScrollOffset = 0;
@@ -642,6 +662,11 @@ void UCWHUDDialogueOverlay::ExecuteChannelOption(ACWHUD* HUD, int32 OptionIndex)
 		if (bOk)
 		{
 			HUD->DialogueScrollOffset = 0;
+			if (ChosenCopy.bIsSubmenuNavigation)
+			{
+				HUD->HoveredOptionIndex = -1;
+				return;
+			}
 			const ECWEmotion CurEmo = HUD->CurrentDialogueNPC->DialogueSession->ActiveTopicEmotion;
 			const FString ChoiceIDStr = ChosenCopy.ChoiceID.ToString().ToLower();
 			if (CurEmo == ECWEmotion::Panic || CurEmo == ECWEmotion::Fearful)

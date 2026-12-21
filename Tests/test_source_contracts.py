@@ -1200,8 +1200,14 @@ def test_dialogue_csv_path_currency_parser_and_legacy_names_fixed() -> None:
     assert 'TEXT("Data/Narrative/CWDialogueRuleDB.csv")' in assembler
     assert "Narrative/DataTables/CWDialogueRuleDB.csv" not in assembler
 
-    session = code_without_comments(
-        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp"
+    session = "\n".join(
+        code_without_comments(path)
+        for path in (
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp",
+        )
     )
     assert "ParseCurrencyAmount(" in session
     assert "ParseFirstInteger" not in session
@@ -1294,7 +1300,14 @@ def test_hud_root_modal_hosts_have_no_dead_fallback_trees() -> None:
 
 
 def test_v4_root_cause_fixes_are_locked() -> None:
-    ds = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    ds = "\n".join(
+        code_without_comments(path)
+        for path in (
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp",
+        )
+    )
     assert 'TEXT("Claim_SuspectContraband")' not in ds
     assert 'TEXT("SuspectContrabandRuleKey")' in ds
 
@@ -1358,3 +1371,88 @@ def test_v5_audit_fixes_are_locked() -> None:
     assert "R.Predicate.ExpectedValue.Equals(ExpectedValue" in mem_cpp
     assert "R.Predicate.Threshold < Threshold" in mem_cpp
     assert "HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold)" in plan_cpp
+
+
+def test_v7_fnv_dialogue_ui_and_two_level_menu_locked() -> None:
+    gen = source("Scripts/ui/generate_dialogue_wbp.py")
+    assert "ChoiceRow" not in gen, "2x2 ChoiceRow matrix must be replaced by FNV single-column list"
+    assert "for i in range(6):" in gen
+    assert "ChoicesTopDivider" in gen
+
+    widget_h = code_without_comments("Source/TheCovertWeb/Public/UI/CWDialogueWidget.h")
+    assert "MaxChoiceSlots = 6" in widget_h
+    assert "GetChoiceSlotCount()" in widget_h
+
+    hud_h = code_without_comments("Source/TheCovertWeb/Public/Core/CWHUD.h")
+    assert "MaxVisibleDialogueChoices = 6;" in hud_h
+
+    vm_h = code_without_comments("Source/TheCovertWeb/Public/UI/CWDialogueViewModel.h")
+    for field in ("bool bEnabled = true;", "bool bIsVisited = false;", "bool bIsSubmenuNavigation = false;", "bool bInSubmenu = false;"):
+        assert field in vm_h, f"Missing {field} in CWDialogueViewModel.h"
+
+    choices_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
+    root_fn = choices_cpp.split("BuildRootChoices() const", 1)[1].split("BuildSecondaryActionChoices() const", 1)[0]
+    sec_fn = choices_cpp.split("BuildSecondaryActionChoices() const", 1)[1]
+    assert "SubmenuEvidenceActionsID" in root_fn
+    for hidden_action in ("Dyn_Present_", "Dyn_Claim_", "Dyn_Action_InspectTarget_", "Dyn_Action_ProvokeRival"):
+        assert hidden_action not in root_fn, f"{hidden_action} must not be exposed in root dialogue choices"
+        assert hidden_action in sec_fn, f"{hidden_action} must be inside BuildSecondaryActionChoices"
+
+    input_cpp = code_without_comments("Source/TheCovertWeb/Private/Character/CWCharacter_Input.cpp")
+    assert "IsInSubmenu()" in input_cpp
+    assert "ReturnToRootMenu()" in input_cpp
+
+
+def test_v7_god_class_refactors_and_dead_modal_cleanup_locked() -> None:
+    root_h_text = source("Source/TheCovertWeb/Public/UI/CWHUDRootWidget.h")
+    assert len(root_h_text.splitlines()) <= 670, f"CWHUDRootWidget.h regrew: {len(root_h_text.splitlines())} lines"
+    for dead_struct in (
+        "FQuestLogRowWidgets",
+        "FDialogueChoiceWidgets",
+        "FDialogueHistoryRowWidgets",
+        "FLootRowWidgets",
+        "FPickpocketRowWidgets",
+        "FSaveRowWidgets",
+        "FLoadRowWidgets",
+        "FInventorySlotWidgets",
+        "FCharacterStatRowWidgets",
+        "FCharacterSkillRowWidgets",
+    ):
+        assert dead_struct not in root_h_text, f"Dead struct {dead_struct} still in CWHUDRootWidget.h"
+
+    for split_file in (
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp",
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp",
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp",
+        "Source/TheCovertWeb/Private/Combat/CWCombatComponent.cpp",
+        "Source/TheCovertWeb/Private/Combat/CWCombatComponent_Actions.cpp",
+        "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp",
+        "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem_PredicatesAndHooks.cpp",
+    ):
+        line_count = len(source(split_file).splitlines())
+        assert line_count <= 750, f"{split_file} exceeds 750-line modularity budget ({line_count})"
+
+
+def test_v7_bug_fixes_are_locked() -> None:
+    actions_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
+    assert "QueryRuleLineSafe(" in actions_cpp
+    assert "GM->TextAssembler->" not in actions_cpp.split("ExecutePresentItem(", 1)[1]
+
+    session_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    assert "CWDialogueLocalization::ResolveSkillDisplayName(Choice.RequiredStatName)" in session_cpp
+
+    ctrl_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWDialogueController.cpp")
+    assert "ECWEmotion::Hostile" in ctrl_cpp
+    assert "ECWEmotion::Defensive" in ctrl_cpp
+
+    choice_w_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWDialogueChoiceWidget.cpp")
+    assert "ChoiceButton->SetIsEnabled(ViewModel.bEnabled)" in choice_w_cpp
+
+    overlay_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/HUD/CWHUDDialogueOverlay.cpp")
+    assert "bIsSoftLockedGate" in overlay_cpp
+    assert "HUD->CurrentDialogueNPC->DialogueSession->EndSession();" in overlay_cpp
+
+    combat_cpp = code_without_comments("Source/TheCovertWeb/Private/Combat/CWCombatComponent.cpp")
+    assert "if (Amount <= 0.0f)" in combat_cpp
+    assert "PoiseDamage <= 0.0f" in combat_cpp
+    assert "CurrentCombatState == ECWCombatActionState::PoiseBroken" in combat_cpp
