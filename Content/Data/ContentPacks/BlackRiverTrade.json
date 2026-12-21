@@ -804,6 +804,34 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Vance_AskEvidenceStandard",
+          "ParentAnchorID": "Anchor_Vance_AskBlockade",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问怎样的实据才能让您下令开闸",
+          "NPCLine": "要么拿出行商盟夹带私货、伪造税册的铁证——比如他们藏在营地里的真实账册与货单；要么持领主亲签的商路特许状。除此之外，谁来求情都没用。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.VanceExplainedEvidenceStandard"
+            }
+          ],
+          "bOneShot": true
+        },
+        {
+          "AnchorID": "Anchor_Vance_AskRiverGuild",
+          "ParentAnchorID": "Anchor_Vance_AskBlockade",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问守备队为何不顺手清查南岸渡帮",
+          "NPCLine": "南岸黑水码头水路错综复杂，我手头巡兵连北岸吊桥和驿集都勉强顾得过来。奇怪的是，我三次上报请调水师协查，文书全卡在税关案头上石沉大海。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.VanceSuspectedDelay"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -1061,6 +1089,34 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Orin_AskHerbs",
+          "ParentAnchorID": "Anchor_Orin_AskCargo",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问货箱里是否真压着急需的清热草药",
+          "NPCLine": "是有几箱高原苦草药，原本是要赶往北境大城交货的。西岸药棚缺药我不是不知道，可车马困在这里一天就烧掉几十枚银币，没个补偿或放行保证，我凭什么白白拆箱？",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.OrinAdmittedHerbs"
+            }
+          ],
+          "bOneShot": true
+        },
+        {
+          "AnchorID": "Anchor_Orin_AskHale",
+          "ParentAnchorID": "Anchor_Orin_AskCargo",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问为何不找北岸税关书吏加急补办批文",
+          "NPCLine": "我早递了三回申诉，那个叫黑尔的书吏嘴上说按章核验，背地里却把卷宗压了整整三天。依我看，他压根不想让吊桥早开——谁从封锁里赚得最多，谁就买通了他。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.OrinSuspectedHale"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -1308,6 +1364,34 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Sera_AskOutbreak",
+          "ParentAnchorID": "Anchor_Sera_AskShortage",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问下游急症的来历与当前病情",
+          "NPCLine": "入秋以来黑河湿雾重，南岸渡口几户撑船人家接连发起高热寒战。寻常草根汤药压不住热毒，若今晚前还配不出清热合剂，病棚里那几位老人怕是熬不过明早。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.SeraExplainedFever"
+            }
+          ],
+          "bOneShot": true
+        },
+        {
+          "AnchorID": "Anchor_Sera_AskHerbQuality",
+          "ParentAnchorID": "Anchor_Sera_AskShortage",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问商队货与渡帮灰市药材有何差别",
+          "NPCLine": "商队押着的那批是上等干药，药性纯正、煎煮见效最快；南岸渡帮手里那批受过潮，还得费工夫去杂提纯——但救命要紧，只要能拿到任何一批，我都欠你一份大人情。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.SeraComparedHerbs"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -1569,6 +1653,20 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Rolf_AskMarenSplit",
+          "ParentAnchorID": "Anchor_Rolf_AskWaterRoute",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问你和南岸玛伦究竟是什么干系",
+          "NPCLine": "早年间我在黑水码头替玛伦撑过夜船，后来才混进奥林的商队跑腿盯货。两边都以为我是自己人——可真要是守备队抄了营地，两边第一个推出来顶罪的肯定是我。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.RolfAdmittedDoubleRole"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -1877,6 +1975,34 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Maren_AskBlockadeProfit",
+          "ParentAnchorID": "Anchor_Maren_AskPierRules",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问吊桥封锁对黑水渡帮究竟有多大好处",
+          "NPCLine": "官道一断，四岸的货和人都得走我的水门，船价翻了一倍还供不应求。万斯那帮蠢货以为自己在整顿税关，其实是在替黑水渡帮数银子。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.MarenBoastedProfit"
+            }
+          ],
+          "bOneShot": true
+        },
+        {
+          "AnchorID": "Anchor_Maren_AskCheckpointContact",
+          "ParentAnchorID": "Anchor_Maren_AskBlockadeProfit",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "试探北岸哨卡里是不是有你的人",
+          "NPCLine": "嘿，说话可得讲证据。不过嘛，在黑河讨生活的人都懂一个道理——拿刀的只认军令，拿印章和账本的，才懂得水路银钱的分量。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.MarenHintedInsideMan"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -2351,6 +2477,20 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Hale_AskDelayReason",
+          "ParentAnchorID": "Anchor_Hale_AskCharterProcess",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问商队申诉为何压了三天毫无进展",
+          "NPCLine": "商队货单与税关底册对不上号，按领主律例本就得逐箱复核。你别听奥林一面之词——规矩就是规矩，谁催也没用。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HaleDeflectedDelay"
+            }
+          ],
+          "bOneShot": true
         }
       ],
       "ItemOrServiceCoinCost": {
@@ -3454,6 +3594,20 @@
             }
           ],
           "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Toma_AskFourFactions",
+          "ParentAnchorID": "Anchor_Toma_AskTools",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "打听黑河四岸各方势力的真实盘算",
+          "NPCLine": "北岸守备队死守律例和税印，东岸行商盟只想着保住货本、早日过桥，西岸草药棚急着救下游的病患，南岸渡帮则巴不得这桥永远别开。你帮哪一边，另外几边迟早都会听见风声。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.TomaExplainedFactions"
+            }
+          ],
+          "bOneShot": true
         }
       ],
       "ItemOrServiceCoinCost": {
@@ -4730,62 +4884,62 @@
   ],
   "DialogueRules": [
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_CaptainVance",
       "Text": "「黑河哨卡奉令盘查所有商队货车。你是来递交证据，还是替哪方说情？」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_MerchantOrin",
       "Text": "「守备队卡死渡口已经三天了，再拖下去整批货都要烂在营地里。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_HerbalistSera",
       "Text": "「病棚里的退热草药只剩半天用量了，听说商队货垛里押着一批货……」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_SmugglerRolf",
       "Text": "「别声张，想过河还是想查账，小声报个价吧。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_DockBossMaren",
       "Text": "「官道堵了，水路可没堵。想从这儿过，得看你懂不懂规矩。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_GuardBram",
       "Text": "「站住。哨卡之内，没有官凭就老实交代来意。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_ClerkHale",
       "Text": "「文书、印章、批文……你到底要办哪一件？别耽误我核账。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_CaravanPorter",
       "Text": "「货都在册上，别乱翻……哎，你刚才看见营地那边有人影吗？」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_CaravanGuard",
       "Text": "「离货箱远点。营地里丢的东西已经够多了。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_ApprenticeLina",
       "Text": "「师父说草药快没了，可驿集那边……你最近听到什么风声没有？」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_DockLookout",
       "Text": "「嘘——看水面的灯。你要么是来送货的，要么就是来惹麻烦的。」"
     },
     {
-      "RuleKey": "OpeningPrompt",
+      "RuleKey": "Greeting_Default",
       "SpeakerID": "NPC_InnkeeperToma",
       "Text": "「坐吧。四岸的消息都从我这张长桌上过，就看你出不出得起价。」"
     },
@@ -4991,7 +5145,9 @@
     "Save.CharacterName.Default": "黑河行旅",
     "HUD.Dialogue.DealTerms.Label": "【当前要价/条款】",
     "HUD.Dialogue.DealTerms.Accept": "[回应条件：%s]",
-    "Notify.DealAccepted": "【条款达成】对方接受了你的回应，交易已由单写者落账。"
+    "Notify.DealAccepted": "【条款达成】对方接受了你的回应，交易已由单写者落账。",
+    "SuspectContrabandRuleKey": "Claim_SuspectContraband",
+    "ProvokeRivalRuleKey": "Claim_LawTargetsRival"
   },
   "InteractionRules": [
     {

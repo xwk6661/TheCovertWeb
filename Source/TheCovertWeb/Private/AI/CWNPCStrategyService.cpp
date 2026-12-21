@@ -179,7 +179,39 @@ float UCWNPCStrategyService::EvaluateEventSalience(const FCWWorldEvent& Event)
 	{
 		return 0.6f;
 	}
-	if (TagStr.StartsWith(TEXT("Act.Belief.Updated")) || TagStr.StartsWith(TEXT("Act.Relation.Modified")))
+	if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged")) || TagStr.StartsWith(TEXT("Act.Faction.RelationChanged")))
+	{
+		return 0.65f;
+	}
+	if (TagStr.StartsWith(TEXT("Act.Relation.Modified")))
+	{
+		// 个体关系跨档位（敌对<=-50 / 戒备<=-10 / 友善>=20）或单次跳变 >=15 时，触发异步局势台词刷新
+		TSharedPtr<FJsonObject> RelObj;
+		TSharedRef<TJsonReader<>> RelReader = TJsonReaderFactory<>::Create(Event.PayloadJSON);
+		if (FJsonSerializer::Deserialize(RelReader, RelObj) && RelObj.IsValid())
+		{
+			double OldVal = 0.0;
+			double NewVal = 0.0;
+			if (RelObj->TryGetNumberField(TEXT("Old"), OldVal) && RelObj->TryGetNumberField(TEXT("New"), NewVal))
+			{
+				auto ResolveTier = [](int32 Score) -> int32
+				{
+					if (Score <= -50) { return -2; }
+					if (Score <= -10) { return -1; }
+					if (Score >= 20)  { return 1; }
+					return 0;
+				};
+				const int32 OldInt = FMath::RoundToInt(OldVal);
+				const int32 NewInt = FMath::RoundToInt(NewVal);
+				if (ResolveTier(OldInt) != ResolveTier(NewInt) || FMath::Abs(NewInt - OldInt) >= 15)
+				{
+					return 0.65f;
+				}
+			}
+		}
+		return 0.35f;
+	}
+	if (TagStr.StartsWith(TEXT("Act.Belief.Updated")))
 	{
 		return 0.35f;
 	}
@@ -218,6 +250,91 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 
 	const FString EventDesc = FString::Printf(TEXT("%s:%s->%s"),
 		*EmittedEvent.EventTag.ToString(), *EmittedEvent.InstigatorID.ToString(), *EmittedEvent.TargetID.ToString());
+	const FString TagStr = EmittedEvent.EventTag.ToString();
+
+	// 因果对话预烘焙路由：任务变迁 / 阵营声望变化 / 关系跨档位时，非紧急异步唤醒相关 NPC 刷新 GreetingBrief 与 SituationComment
+	if (const UCWSpatialRegistrySubsystem* CausalSpatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		auto ResolveNPCFactionID = [World](const ACWNPCCharacter* InNPC) -> FName
+		{
+			if (!InNPC) { return NAME_None; }
+			if (InNPC->SpecialStats && InNPC->SpecialStats->FactionTag.IsValid())
+			{
+				return InNPC->SpecialStats->FactionTag.GetTagName();
+			}
+			if (const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World))
+			{
+				if (const FCWSceneNPCSpec* NSpec = CReg->FindNPCSpec(InNPC->NPCID))
+				{
+					return NSpec->FactionTag;
+				}
+			}
+			return NAME_None;
+		};
+
+		if (TagStr.StartsWith(TEXT("Act.Quest.Mutated")))
+		{
+			if (const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
+			{
+				if (const FCWContentQuestFrameSpec* QSpec = QuestWeb->FindQuestFrameSpec(EmittedEvent.TargetID))
+				{
+					TArray<ACWNPCCharacter*> ImpactedNPCs;
+					for (const FName& InvolvedID : QSpec->InvolvedNPCs)
+					{
+						if (ACWNPCCharacter* InvolvedNPC = CausalSpatial->FindNPCByID(InvolvedID, true))
+						{
+							ImpactedNPCs.AddUnique(InvolvedNPC);
+						}
+					}
+					if (QSpec->InvolvedFactions.Num() > 0)
+					{
+						TArray<ACWNPCCharacter*> AllAlive;
+						CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
+						for (ACWNPCCharacter* AliveNPC : AllAlive)
+						{
+							const FName FactionID = ResolveNPCFactionID(AliveNPC);
+							if (!FactionID.IsNone() && QSpec->InvolvedFactions.Contains(FactionID))
+							{
+								ImpactedNPCs.AddUnique(AliveNPC);
+							}
+						}
+					}
+					for (ACWNPCCharacter* TargetNPC : ImpactedNPCs)
+					{
+						RequestReplanForNPC(TargetNPC, Salience, EventDesc, false);
+					}
+					return;
+				}
+			}
+		}
+		else if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged")) || TagStr.StartsWith(TEXT("Act.Faction.RelationChanged")))
+		{
+			TArray<ACWNPCCharacter*> AllAlive;
+			CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
+			for (ACWNPCCharacter* AliveNPC : AllAlive)
+			{
+				const FName FactionID = ResolveNPCFactionID(AliveNPC);
+				if (!FactionID.IsNone() && (FactionID == EmittedEvent.TargetID || FactionID == EmittedEvent.InstigatorID))
+				{
+					RequestReplanForNPC(AliveNPC, Salience, EventDesc, false);
+				}
+			}
+			return;
+		}
+		else if (TagStr.StartsWith(TEXT("Act.Relation.Modified")))
+		{
+			ACWNPCCharacter* RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.InstigatorID, true);
+			if (!RelNPC)
+			{
+				RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.TargetID, true);
+			}
+			if (RelNPC)
+			{
+				RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
+			}
+			return;
+		}
+	}
 
 	FVector EventLocation = FVector::ZeroVector;
 	if (const ACWNPCCharacter* TargetNPC = FindNPCByID(EmittedEvent.TargetID))

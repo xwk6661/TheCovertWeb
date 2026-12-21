@@ -1,6 +1,7 @@
 ﻿// Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Dialogue/CWTextAssembler.h"
+#include "Core/CWLog.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWCausalOntologyLibrary.h"
 #include "Misc/FileHelper.h"
@@ -405,6 +406,12 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 
 	if (BestRow && !BestRow->LineVariants.IsEmpty())
 	{
+		if (BestRow->ConditionExpr == TEXT("Fallback_Default") && EffectiveTag != TEXT("Fallback_Default"))
+		{
+			UE_LOG(LogCW, Warning,
+				TEXT("[TextAssembler] Rule miss -> Fallback_Default (NPC=%s, Tag=%s, Rel=%d). Check ContentPack DialogueRules."),
+				*NPCID.ToString(), *EffectiveTag, RelationScore);
+		}
 		TArray<FString> Pool;
 		BestRow->LineVariants.ParseIntoArray(Pool, TEXT("||"), true);
 		if (Pool.Num() > 0)

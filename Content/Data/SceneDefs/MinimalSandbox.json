@@ -173,5 +173,9 @@
         }
       ]
     }
+  ],
+  "DialogueRules": [
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_Min_Steward", "Text": "「通道铁门目前上锁，若有凭证或要事请直说。」" },
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_Min_Broker", "Text": "「想找钥匙还是打听门路？先把你的筹码亮出来吧。」" }
   ]
 }

@@ -330,6 +330,7 @@ namespace CWSceneDefJson
 				if (!AObj.IsValid()) { continue; }
 				FCWContentDialogueAnchorSpec A;
 				A.AnchorID = FName(*ReadString(AObj, TEXT("AnchorID")));
+				A.ParentAnchorID = FName(*ReadString(AObj, TEXT("ParentAnchorID")));
 				A.ConditionGroups = ReadPredicateGroups(AObj, TEXT("ConditionGroups"));
 				A.PlayerOptionLabel = ReadString(AObj, TEXT("PlayerOptionLabel"));
 				A.RequiredSkillName = FName(*ReadString(AObj, TEXT("RequiredSkillName")));

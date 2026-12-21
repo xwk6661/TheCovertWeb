@@ -480,9 +480,9 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 	// TC-14: TextAssembler 规则查询与 RingBuffer 轮换防复读
 	{
 		FCWNPCDialogueState TestDlgState;
-		const FString Line1 = Owner->TextAssembler->QueryContextualRuleLine(FName(TEXT("NPC_AbbotCorvus")), TEXT("OpeningPrompt"), 0, TestDlgState);
+		const FString Line1 = Owner->TextAssembler->QueryContextualRuleLine(FName(TEXT("NPC_AbbotCorvus")), TEXT("Greeting_Default"), 0, TestDlgState);
 		const FString Line2 = Owner->TextAssembler->QueryContextualRuleLine(FName(TEXT("NPC_AbbotCorvus")), TEXT("Threat"), -25, TestDlgState);
-		if (Line1.IsEmpty() || Line2.IsEmpty() || Line1 == Line2)
+		if (Line1.IsEmpty() || Line2.IsEmpty() || Line1 == Line2 || Line1.Contains(TEXT("此间事态未明")) || Line1.Contains(TEXT("现在不是闲聊的时候")))
 		{
 			UE_LOG(LogCW, Error, TEXT("[TC-14] TextAssembler 动态规则查询失败!"));
 			return false;
@@ -818,6 +818,12 @@ bool UCWBenchmarkMirehavenSuite::RunMirehavenSuite(UCWBenchmarkRunner* Runner)
 			PlayerChar->SpecialStats->SkillLevelUpPoints.FindOrAdd(FName(TEXT("Speech"))) = 20;
 		}
 		Vance->DialogueSession->StartSession(Vance, PlayerChar);
+		const FString VanceOpeningLine = Vance->DialogueSession->GetCurrentDialogueFullText();
+		if (VanceOpeningLine.IsEmpty() || VanceOpeningLine.Contains(TEXT("此间事态未明")) || VanceOpeningLine.Contains(TEXT("现在不是闲聊的时候")))
+		{
+			UE_LOG(LogCW, Error, TEXT("[WP04] Vance 开场白异常落入 R40 兜底文案: %s"), *VanceOpeningLine);
+			return false;
+		}
 		int32 HookIdx = INDEX_NONE;
 		const TArray<FCWDialogueChoice> VanceChoices = Vance->DialogueSession->GetAvailableChoices();
 		for (int32 i = 0; i < VanceChoices.Num(); ++i)

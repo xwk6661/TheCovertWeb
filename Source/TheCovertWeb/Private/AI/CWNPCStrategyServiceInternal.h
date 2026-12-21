@@ -112,6 +112,10 @@ namespace CWNPCStrategyDetail
 
 		Obj->SetStringField(TEXT("bark_line"), Proposal.BarkLine);
 		Obj->SetStringField(TEXT("greeting_brief"), Proposal.GreetingBrief);
+		if (!Proposal.SituationComment.IsEmpty())
+		{
+			Obj->SetStringField(TEXT("situation_comment"), Proposal.SituationComment);
+		}
 
 		FString Out;
 		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =

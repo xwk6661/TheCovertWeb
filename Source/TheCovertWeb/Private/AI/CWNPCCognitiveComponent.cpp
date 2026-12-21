@@ -33,7 +33,11 @@ void UCWNPCCognitiveComponent::PushRecentPerceivedEvent(const FString& EventDesc
 	RecentPerceivedEvents.Add(EventDesc);
 }
 
-void UCWNPCCognitiveComponent::CacheCognitiveLines(const FString& InBarkLine, const FString& InGreetingBrief, uint32 ForEpoch)
+void UCWNPCCognitiveComponent::CacheCognitiveLines(
+	const FString& InBarkLine,
+	const FString& InGreetingBrief,
+	uint32 ForEpoch,
+	const FString& InSituationComment)
 {
 	if (ForEpoch != CognitiveEpoch)
 	{
@@ -41,6 +45,7 @@ void UCWNPCCognitiveComponent::CacheCognitiveLines(const FString& InBarkLine, co
 	}
 	CachedBarkLine = InBarkLine;
 	CachedGreetingBrief = InGreetingBrief;
+	CachedSituationComment = InSituationComment;
 	CachedBriefEpoch = static_cast<int32>(ForEpoch);
 	bHasValidGreetingBrief = !CachedGreetingBrief.IsEmpty();
 }
@@ -54,10 +59,20 @@ FString UCWNPCCognitiveComponent::GetValidGreetingBrief() const
 	return FString();
 }
 
+FString UCWNPCCognitiveComponent::GetValidSituationComment() const
+{
+	if (static_cast<uint32>(CachedBriefEpoch) == CognitiveEpoch && !CachedSituationComment.IsEmpty())
+	{
+		return CachedSituationComment;
+	}
+	return FString();
+}
+
 void UCWNPCCognitiveComponent::InvalidateCachedBrief()
 {
 	bHasValidGreetingBrief = false;
 	CachedGreetingBrief.Empty();
+	CachedSituationComment.Empty();
 }
 
 void UCWNPCCognitiveComponent::ResetRuntimeStateForLoad()

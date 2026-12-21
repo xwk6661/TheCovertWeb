@@ -1388,6 +1388,53 @@ def test_v5_audit_fixes_are_locked() -> None:
     assert "HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold)" in plan_cpp
 
 
+def test_dialogue_shallow_tree_fallback_warning_and_causal_refresh_locked() -> None:
+    pack_types = code_without_comments("Source/TheCovertWeb/Public/Core/CWContentPackTypes.h")
+    assert "FName ParentAnchorID = NAME_None;" in pack_types
+
+    scene_def = code_without_comments("Source/TheCovertWeb/Private/Core/Scene/CWSceneDefinitionDataAsset.cpp")
+    assert 'A.ParentAnchorID = FName(*ReadString(AObj, TEXT("ParentAnchorID")));' in scene_def
+
+    assembler = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp")
+    assert 'Rule miss -> Fallback_Default' in assembler
+
+    # v7 已将 UCWDialogueSession 拆分为 Choices / Actions 实现文件，契约断言随实现归属拆分
+    choices = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
+    assert "Anchor.ParentAnchorID.IsNone()" in choices
+    actions = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
+    assert "GetValidSituationComment()" in actions
+
+    cog_types = code_without_comments("Source/TheCovertWeb/Public/AI/CWCognitiveTypes.h")
+    assert "FString SituationComment;" in cog_types
+
+    cog_h = code_without_comments("Source/TheCovertWeb/Public/AI/CWNPCCognitiveComponent.h")
+    cog_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCCognitiveComponent.cpp")
+    assert "FString CachedSituationComment;" in cog_h
+    assert "FString GetValidSituationComment() const;" in cog_h
+    assert "CachedSituationComment.Empty();" in cog_cpp
+
+    provider = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWHttpSemanticProvider.cpp")
+    assert "situation_comment" in provider
+
+    validator = code_without_comments("Source/TheCovertWeb/Private/Interaction/CWActionValidatorCognitive.cpp")
+    assert 'TEXT("situation_comment")' in validator
+    assert "SanitizeCognitiveLine(Proposal.SituationComment, 100, CleanSituation)" in validator
+
+    pipeline = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp")
+    assert "P.SituationComment" in pipeline
+
+    strategy = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
+    assert 'TEXT("Act.Faction.ReputationChanged")' in strategy
+    assert 'TEXT("Act.Quest.Mutated")' in strategy
+    assert "TActorIterator" not in strategy
+
+    mh_bench = code_without_comments("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkMirehavenSuite.cpp")
+    nar_bench = code_without_comments("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
+    assert 'TEXT("OpeningPrompt")' not in mh_bench
+    assert 'TEXT("OpeningPrompt")' not in nar_bench
+    assert 'TEXT("此间事态未明")' in mh_bench
+
+
 def test_v7_fnv_dialogue_ui_and_two_level_menu_locked() -> None:
     gen = source("Scripts/ui/generate_dialogue_wbp.py")
     assert "ChoiceRow" not in gen, "2x2 ChoiceRow matrix must be replaced by FNV single-column list"

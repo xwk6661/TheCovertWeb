@@ -70,6 +70,41 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 				{
 					continue;
 				}
+				// 2~3 层浅层对话树：子锚点需在父锚点被询问后（或父锚点产出的全局事实已落账时）才解锁
+				if (!Anchor.ParentAnchorID.IsNone())
+				{
+					const FName ParentChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.ParentAnchorID.ToString()));
+					bool bParentUnlocked = ChoicesTaken.Contains(ParentChoiceID);
+					if (!bParentUnlocked && WS)
+					{
+						for (const FCWContentDialogueAnchorSpec& ParentCand : Spec->KeyAnchors)
+						{
+							if (ParentCand.AnchorID == Anchor.ParentAnchorID && ParentCand.OnSelectPredicates.Num() > 0)
+							{
+								bool bHasFactPred = false;
+								bool bAllFactsPresent = true;
+								for (const FCWStructuredPredicate& Pred : ParentCand.OnSelectPredicates)
+								{
+									if (Pred.Op == ECWPredicateOp::GlobalFactPresent && !Pred.TagOrKey.IsNone())
+									{
+										bHasFactPred = true;
+										if (!WS->HasGlobalFact(Pred.TagOrKey))
+										{
+											bAllFactsPresent = false;
+											break;
+										}
+									}
+								}
+								bParentUnlocked = bHasFactPred && bAllFactsPresent;
+								break;
+							}
+						}
+					}
+					if (!bParentUnlocked)
+					{
+						continue;
+					}
+				}
 				const FName AnchorChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.AnchorID.ToString()));
 				if (Anchor.bOneShot && ChoicesTaken.Contains(AnchorChoiceID))
 				{

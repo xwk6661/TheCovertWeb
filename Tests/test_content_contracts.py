@@ -373,3 +373,71 @@ def test_blackriver_validator_rejects_unknown_item_references() -> None:
     quest_report = contracts.validate_content_pack(broken_quest)
     assert not quest_report.ok
     assert any("KeyItemTags" in err and "unknown item" in err for err in quest_report.errors)
+
+
+def test_all_npc_content_packs_have_greeting_default_and_no_opening_prompt() -> None:
+    for pack_name in ("BlackRiverTrade.json", "MirehavenAbbey.json"):
+        pack = json.loads(
+            (ROOT / "Content" / "Data" / "ContentPacks" / pack_name).read_text(encoding="utf-8")
+        )
+        rules = pack.get("DialogueRules", [])
+        assert not any(r.get("RuleKey") == "OpeningPrompt" for r in rules), (
+            f"{pack_name} still contains deprecated OpeningPrompt"
+        )
+        npc_ids = {n["NPCID"] for n in pack.get("NPCs", [])}
+        greeting_speakers = {
+            r.get("SpeakerID") for r in rules if r.get("RuleKey") == "Greeting_Default" and r.get("SpeakerID")
+        }
+        assert npc_ids.issubset(greeting_speakers), (
+            f"{pack_name} NPCs missing Greeting_Default: {sorted(npc_ids - greeting_speakers)}"
+        )
+
+
+def test_blackriver_metadata_binds_claim_and_provoke_rule_keys() -> None:
+    pack = json.loads(
+        (ROOT / "Content" / "Data" / "ContentPacks" / "BlackRiverTrade.json").read_text(encoding="utf-8")
+    )
+    meta = pack.get("MetadataStrings", {})
+    rule_keys = {r.get("RuleKey") for r in pack.get("DialogueRules", [])}
+    assert meta.get("SuspectContrabandRuleKey") == "Claim_SuspectContraband"
+    assert meta.get("ProvokeRivalRuleKey") == "Claim_LawTargetsRival"
+    assert "Claim_SuspectContraband" in rule_keys
+    assert "Claim_LawTargetsRival" in rule_keys
+
+
+def test_shallow_dialogue_tree_anchors_and_validator_guards() -> None:
+    for pack_name in ("BlackRiverTrade.json", "MirehavenAbbey.json"):
+        pack = json.loads(
+            (ROOT / "Content" / "Data" / "ContentPacks" / pack_name).read_text(encoding="utf-8")
+        )
+        child_anchors = [
+            a
+            for n in pack.get("NPCs", [])
+            for a in n.get("KeyAnchors", [])
+            if a.get("ParentAnchorID")
+        ]
+        assert len(child_anchors) >= 4, f"{pack_name} should define shallow-tree child KeyAnchors"
+
+    # Validator rejects deprecated OpeningPrompt, missing Greeting_Default, and broken ParentAnchorID
+    base = json.loads(
+        (ROOT / "Content" / "Data" / "ContentPacks" / "BlackRiverTrade.json").read_text(encoding="utf-8")
+    )
+    broken_prompt = copy.deepcopy(base)
+    broken_prompt["DialogueRules"][0]["RuleKey"] = "OpeningPrompt"
+    rep_prompt = contracts.validate_content_pack(broken_prompt)
+    assert not rep_prompt.ok
+    assert any("OpeningPrompt" in e for e in rep_prompt.errors)
+    assert any("Greeting_Default" in e for e in rep_prompt.errors)
+
+    broken_parent = copy.deepcopy(base)
+    broken_parent["NPCs"][0]["KeyAnchors"][0]["ParentAnchorID"] = "Anchor_DoesNotExist"
+    rep_parent = contracts.validate_content_pack(broken_parent)
+    assert not rep_parent.ok
+    assert any("ParentAnchorID" in e for e in rep_parent.errors)
+
+    broken_cycle = copy.deepcopy(base)
+    a0 = broken_cycle["NPCs"][0]["KeyAnchors"][0]["AnchorID"]
+    broken_cycle["NPCs"][0]["KeyAnchors"][0]["ParentAnchorID"] = a0
+    rep_cycle = contracts.validate_content_pack(broken_cycle)
+    assert not rep_cycle.ok
+    assert any("self-referential ParentAnchorID" in e for e in rep_cycle.errors)

@@ -589,7 +589,7 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		? ResolveFallbackReactionLine(NPC->NPCID, P.Goal, P.TargetID)
 		: P.GreetingBrief;
 
-	Cog->CacheCognitiveLines(EffectiveBark, EffectiveBrief, Cog->GetCognitiveEpochUnsigned());
+	Cog->CacheCognitiveLines(EffectiveBark, EffectiveBrief, Cog->GetCognitiveEpochUnsigned(), P.SituationComment);
 
 	Cog->ActiveGoal = P.Goal;
 	Cog->ActiveGoalTargetID = P.TargetID;

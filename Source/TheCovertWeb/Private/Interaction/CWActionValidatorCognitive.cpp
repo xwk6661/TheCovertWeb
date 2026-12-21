@@ -208,6 +208,7 @@ bool UCWActionValidator::ParseCognitiveProposalJson(const FString& RawJson, FCWC
 
 	RootObj->TryGetStringField(TEXT("bark_line"), OutProposal.BarkLine);
 	RootObj->TryGetStringField(TEXT("greeting_brief"), OutProposal.GreetingBrief);
+	RootObj->TryGetStringField(TEXT("situation_comment"), OutProposal.SituationComment);
 
 	OutProposal.RumorStrategy = ECWRumorStrategy::None;
 	FString RumorPolicyStr;
@@ -727,6 +728,20 @@ FCWCognitiveVerdict UCWActionValidator::ValidateCognitiveProposal(
 		else
 		{
 			Proposal.GreetingBrief.Empty();
+			Verdict.bTextSanitizedFallback = true;
+		}
+	}
+
+	FString CleanSituation;
+	if (!Proposal.SituationComment.IsEmpty())
+	{
+		if (SanitizeCognitiveLine(Proposal.SituationComment, 100, CleanSituation))
+		{
+			Proposal.SituationComment = CleanSituation;
+		}
+		else
+		{
+			Proposal.SituationComment.Empty();
 			Verdict.bTextSanitizedFallback = true;
 		}
 	}

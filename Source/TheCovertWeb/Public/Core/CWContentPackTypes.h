@@ -445,6 +445,10 @@ struct THECOVERTWEB_API FCWContentDialogueAnchorSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
 	FName AnchorID = NAME_None;
 
+	/** 可选父锚点 ID（非空时形成 2~3 层浅层对话树，仅在父锚点被询问后解锁） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
+	FName ParentAnchorID = NAME_None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
 	TArray<FCWPredicateGroup> ConditionGroups;
 

@@ -148,14 +148,19 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 					continue;
 				}
 				const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
-				if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active)
+				if (!QState || (QState->Lifecycle != ECWQuestLifecycle::Active &&
+					QState->Lifecycle != ECWQuestLifecycle::Resolved &&
+					QState->Lifecycle != ECWQuestLifecycle::Failed))
 				{
 					continue;
 				}
+				const TCHAR* LifecycleTag = (QState->Lifecycle == ECWQuestLifecycle::Resolved)
+					? TEXT("[Resolved] ")
+					: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("[Failed] ") : TEXT(""));
 				// Phase 2 防透题：优先使用角色视角 NPCStakeHints，绝不把面向玩家的通关攻略 Obj.LogSummary 注入 NPC 脑内
 				if (const FString* DirectHint = QSpec.NPCStakeHints.Find(NPC->NPCID))
 				{
-					Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s: %s"), *QSpec.QuestID.ToString(), **DirectHint));
+					Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s%s: %s"), LifecycleTag, *QSpec.QuestID.ToString(), **DirectHint));
 				}
 				else
 				{
@@ -163,7 +168,7 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 					{
 						if (const FString* FacHint = QSpec.NPCStakeHints.Find(FacID))
 						{
-							Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s: %s"), *QSpec.QuestID.ToString(), **FacHint));
+							Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s%s: %s"), LifecycleTag, *QSpec.QuestID.ToString(), **FacHint));
 							break;
 						}
 					}

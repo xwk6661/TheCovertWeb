@@ -772,6 +772,7 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
     }
     anchor_allowed = {
         "AnchorID",
+        "ParentAnchorID",
         "ConditionGroups",
         "PlayerOptionLabel",
         "RequiredSkillName",
@@ -929,12 +930,23 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
             for effect_index, effect in enumerate(_object_array(method, "OnCompleteEffects", method_path, report)):
                 validate_effect(effect, f"{method_path}.OnCompleteEffects[{effect_index}]", report)
 
-        for anchor_index, anchor in enumerate(_object_array(npc, "KeyAnchors", path, report)):
+        npc_anchors = _object_array(npc, "KeyAnchors", path, report)
+        anchor_parent_map: dict[str, tuple[str, str]] = {}
+        seen_anchor_ids: set[str] = set()
+        for anchor_index, anchor in enumerate(npc_anchors):
             anchor_path = f"{path}.KeyAnchors[{anchor_index}]"
             _check_keys(anchor, anchor_allowed, anchor_path, report)
             for key in ("AnchorID", "PlayerOptionLabel", "NPCLine"):
                 if not _nonempty(anchor.get(key)):
                     report.error(f"{anchor_path}.{key}", "must be non-empty")
+            anchor_id = anchor.get("AnchorID")
+            if _nonempty(anchor_id):
+                if anchor_id in seen_anchor_ids:
+                    report.error(f"{anchor_path}.AnchorID", f"duplicate AnchorID {anchor_id!r} on NPC")
+                seen_anchor_ids.add(anchor_id)
+            parent_id = _expect(anchor, "ParentAnchorID", str, anchor_path, report)
+            if _nonempty(anchor_id) and _nonempty(parent_id):
+                anchor_parent_map[anchor_id] = (parent_id, anchor_path)
             validate_predicate_groups(
                 anchor.get("ConditionGroups"),
                 f"{anchor_path}.ConditionGroups",
@@ -955,6 +967,25 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
                         report,
                         ids,
                     )
+        for anchor_id, (parent_id, anchor_path) in anchor_parent_map.items():
+            if parent_id == anchor_id:
+                report.error(f"{anchor_path}.ParentAnchorID", f"self-referential ParentAnchorID {parent_id!r}")
+            elif parent_id not in seen_anchor_ids:
+                report.error(f"{anchor_path}.ParentAnchorID", f"unknown ParentAnchorID {parent_id!r} on same NPC")
+            else:
+                visited = {anchor_id}
+                cur = parent_id
+                depth = 1
+                while cur in anchor_parent_map:
+                    if cur in visited:
+                        report.error(f"{anchor_path}.ParentAnchorID", f"cycle detected involving {cur!r}")
+                        break
+                    visited.add(cur)
+                    cur = anchor_parent_map[cur][0]
+                    depth += 1
+                    if depth > 4:
+                        report.error(f"{anchor_path}.ParentAnchorID", f"shallow dialogue tree depth exceeds 4 at {anchor_id!r}")
+                        break
 
         for visual_index, visual in enumerate(_object_array(npc, "VisualRolePieces", path, report)):
             visual_path = f"{path}.VisualRolePieces[{visual_index}]"
@@ -1131,18 +1162,71 @@ def _validate_rules(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         "Priority",
         "CooldownTurns",
     }
+    known_rule_keys = {
+        "Greeting_Default",
+        "Greeting_Suspicious",
+        "Greeting_Hostile",
+        "AskStatus",
+        "Action_ClaimReceived",
+        "Action_EvidenceReceived",
+        "Trade_BuyLockpick",
+        "Service_AnalyzePoison",
+        "Access_CellarVent",
+        "Fallback_Default",
+        "TradeOrOffer",
+    }
+    meta_values = {
+        v for v in (data.get("MetadataStrings") or {}).values() if isinstance(v, str) and v
+    }
+    feedback_keys = {
+        r.get("FeedbackRuleKey")
+        for r in (data.get("InteractionRules") or [])
+        if isinstance(r, dict) and isinstance(r.get("FeedbackRuleKey"), str) and r.get("FeedbackRuleKey")
+    }
+    greeting_default_speakers: set[str] = set()
+    has_wildcard_greeting = False
+
     for index, rule in enumerate(_object_array(data, "DialogueRules", "ContentPack", report)):
         path = f"ContentPack.DialogueRules[{index}]"
         _check_keys(rule, dialogue_allowed, path, report)
-        if not _nonempty(rule.get("RuleKey")):
+        rule_key = rule.get("RuleKey")
+        if not _nonempty(rule_key):
             report.error(f"{path}.RuleKey", "must be non-empty")
+        elif rule_key == "OpeningPrompt":
+            report.error(
+                f"{path}.RuleKey",
+                "deprecated RuleKey 'OpeningPrompt'; use 'Greeting_Default' to match CWDialogueSession",
+            )
+        elif (
+            rule_key not in known_rule_keys
+            and rule_key not in meta_values
+            and rule_key not in feedback_keys
+            and not rule_key.startswith(("L1_", "Present_", "Claim_"))
+        ):
+            report.error(
+                f"{path}.RuleKey",
+                f"unreferenced DialogueRule key {rule_key!r} (not queried by C++ or MetadataStrings)",
+            )
         for key in ("SpeakerID", "SpeakerRoleTag", "RequiredTruthKey", "EmotionTag", "Text"):
             _expect(rule, key, str, path, report)
         speaker = rule.get("SpeakerID")
         if speaker and speaker not in ids.npcs:
             report.error(f"{path}.SpeakerID", f"unknown NPC {speaker!r}")
+        if rule_key == "Greeting_Default":
+            if speaker:
+                greeting_default_speakers.add(speaker)
+            else:
+                has_wildcard_greeting = True
         _expect(rule, "Priority", int, path, report)
         _expect(rule, "CooldownTurns", int, path, report)
+
+    if ids.npcs and not has_wildcard_greeting:
+        missing_greetings = sorted(ids.npcs - greeting_default_speakers)
+        if missing_greetings:
+            report.error(
+                "ContentPack.DialogueRules",
+                f"NPCs missing Greeting_Default rule (would hit R40 Fallback_Default): {missing_greetings}",
+            )
 
     for index, rule in enumerate(_object_array(data, "EvidenceWeightRules", "ContentPack", report)):
         path = f"ContentPack.EvidenceWeightRules[{index}]"
@@ -1539,6 +1623,7 @@ def selftest() -> Report:
         ],
         "ItemOntologies": [{"ItemID": "Item_Key", "DisplayName": "Key"}],
         "NPCs": [{"NPCID": "NPC_Test", "DisplayName": "Test", "Faction": "Faction.Guard"}],
+        "DialogueRules": [{"RuleKey": "Greeting_Default", "SpeakerID": "NPC_Test", "Text": "Hello."}],
         "Props": [
             {
                 "PropID": "Gate_Test",

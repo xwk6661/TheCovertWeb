@@ -24,7 +24,19 @@ bool UCWDialogueSession::ExecuteAskStatus(
 	FString& OutLine,
 	ECWEmotion& OutMood) const
 {
-	if (GM && GM->TextAssembler && NPC)
+	// 优先消费管线 B 异步预烘焙的因果局势评论（0ms，反映近期任务/阵营/关系变化）
+	if (NPC)
+	{
+		if (UCWNPCCognitiveComponent* StatusCog = NPC->GetCognitiveComponent())
+		{
+			const FString CachedComment = StatusCog->GetValidSituationComment();
+			if (!CachedComment.IsEmpty() && CachedComment != ActiveTopicResponseText)
+			{
+				OutLine = CachedComment;
+			}
+		}
+	}
+	if (OutLine.IsEmpty() && GM && GM->TextAssembler && NPC)
 	{
 		// 仅当内容包为该 NPC 显式配置了 AskStatus 规则时才采用，绝不让 R40 Fallback_Default 短路下方动态局势拼装
 		const FString RuleStatus = GM->TextAssembler->QueryContextualRuleLine(
@@ -32,19 +44,23 @@ bool UCWDialogueSession::ExecuteAskStatus(
 		if (!RuleStatus.IsEmpty() && RuleStatus != ActiveTopicResponseText)
 		{
 			OutLine = RuleStatus;
-			const int32 LiveBounty = GM->WorldState ? GM->WorldState->GetBounty(FName(TEXT("Player"))) : 0;
-			if (LiveBounty > 0)
+		}
+	}
+	if (!OutLine.IsEmpty() && GM && NPC)
+	{
+		// 追加实时悬赏或动态谈判条款，兼顾角色人设台词与世界动态态势
+		const int32 LiveBounty = GM->WorldState ? GM->WorldState->GetBounty(FName(TEXT("Player"))) : 0;
+		if (LiveBounty > 0)
+		{
+			OutLine += FString::Printf(TEXT(" 另外，听说官府正挂着你的悬赏（%d 银币），自己小心些。"), LiveBounty);
+			OutMood = ECWEmotion::Suspicious;
+		}
+		if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+		{
+			const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
+			if (!DealTerms.IsEmpty())
 			{
-				OutLine += FString::Printf(TEXT(" 另外，听说官府正挂着你的悬赏（%d 银币），自己小心些。"), LiveBounty);
-				OutMood = ECWEmotion::Suspicious;
-			}
-			if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
-			{
-				const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
-				if (!DealTerms.IsEmpty())
-				{
-					OutLine += FString::Printf(TEXT(" 至于刚才说的条件依旧作数：%s"), *DealTerms);
-				}
+				OutLine += FString::Printf(TEXT(" 至于刚才说的条件依旧作数：%s"), *DealTerms);
 			}
 		}
 	}

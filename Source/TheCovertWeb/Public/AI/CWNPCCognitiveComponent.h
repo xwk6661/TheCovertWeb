@@ -33,12 +33,20 @@ public:
 
 	const TArray<FString>& GetRecentPerceivedEvents() const { return RecentPerceivedEvents; }
 
-	/** @brief 缓存与本次批准计划同包返回的预烘焙 Bark 与 GreetingBrief */
-	void CacheCognitiveLines(const FString& InBarkLine, const FString& InGreetingBrief, uint32 ForEpoch);
+	/** @brief 缓存与本次批准计划同包返回的预烘焙 Bark、GreetingBrief 与 SituationComment */
+	void CacheCognitiveLines(
+		const FString& InBarkLine,
+		const FString& InGreetingBrief,
+		uint32 ForEpoch,
+		const FString& InSituationComment = FString());
 
 	/** @brief 0ms 获取未过期的预烘焙开场白（若 Epoch 已变更则返回空，触发规则库兜底） */
 	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
 	FString GetValidGreetingBrief() const;
+
+	/** @brief 0ms 获取未过期的预烘焙局势评论（若 Epoch 已变更或未生成则返回空） */
+	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
+	FString GetValidSituationComment() const;
 
 	void InvalidateCachedBrief();
 
@@ -115,6 +123,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	FString CachedGreetingBrief;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	FString CachedSituationComment;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	int32 CachedBriefEpoch = 0;

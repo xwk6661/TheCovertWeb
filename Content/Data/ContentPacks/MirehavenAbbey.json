@@ -354,6 +354,36 @@
         "RequiredInventoryPassItemID": "Item_RoyalPass",
         "WarningGraceSeconds": 8.0
       }
+,
+      "KeyAnchors": [
+        {
+          "AnchorID": "Anchor_Vael_AskMessengerDeath",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "询问圣座信使暴毙的经过",
+          "NPCLine": "信使昨夜冒雾抵达大堂，尚未交接王室加密铁匣便口吐白沫倒地。若不能查明究竟是突发急疫还是有人下毒谋害，山门封锁绝不解除。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.VaelExplainedDeath"
+            }
+          ],
+          "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Vael_AskSuspects",
+          "ParentAnchorID": "Anchor_Vael_AskMessengerDeath",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问您目前最怀疑修道院里的哪一位",
+          "NPCLine": "院长科沃斯神色慌张、拦着人不让查地窖；商队头目多恩的货箱来历不明；地窖里那名药商涅拉精通草药毒理。没有铁证之前，我谁也不会轻信。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.VaelListedSuspects"
+            }
+          ],
+          "bOneShot": true
+        }
+      ]
     },
     {
       "NPCID": "NPC_AbbotCorvus",
@@ -394,6 +424,36 @@
           "TraitUtilityModifiers": { "Trait.Devout": 10 }
         }
       ]
+,
+      "KeyAnchors": [
+        {
+          "AnchorID": "Anchor_Corvus_AskAbbeyLockdown",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "打听修道院封锁与书房异动",
+          "NPCLine": "维尔大人雷厉风行，连礼拜堂和书房都要逐一搜检。老朽只盼风波早些平息，别让修道院百年的清誉毁于一旦。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.CorvusExplainedLockdown"
+            }
+          ],
+          "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Corvus_AskCellar",
+          "ParentAnchorID": "Anchor_Corvus_AskAbbeyLockdown",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "追问为何您不愿让裁判官下地窖清查",
+          "NPCLine": "咳……地窖里堆放着修道院多年积攒的杂物与账目，外人贸然翻检恐生误会。阁下若无要事，还请不要轻信旁人闲话。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.CorvusDeflectedCellar"
+            }
+          ],
+          "bOneShot": true
+        }
+      ]
     },
     {
       "NPCID": "NPC_ApothecaryNera",
@@ -430,6 +490,36 @@
           "DesiredSlotActionTag": "SO.Work.Brew", "SmartObjectSearchRadius": 900,
           "DwellTimeMin": 6.0, "DwellTimeMax": 10.0, "WorkGestureOverride": "Working_On_Device", "bLoopWorkGesture": true,
           "AnchorLocation": [966, -396.75, 96]
+        }
+      ]
+,
+      "KeyAnchors": [
+        {
+          "AnchorID": "Anchor_Nera_AskHerbs",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "询问修道院草药库存与疫病传闻",
+          "NPCLine": "大堂里都在传信使染了急疫，可真正懂药理的人一看便知蹊跷。你要真想弄清死因，别光听上面那位裁判官吓唬人，找点实在的残留物拿给我验。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.NeraDoubtedPlague"
+            }
+          ],
+          "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Nera_AskEscape",
+          "ParentAnchorID": "Anchor_Nera_AskHerbs",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "私下打听地窖有没有避开山门的出路",
+          "NPCLine": "地窖东角有道年久失修的通风铁栅，平日连修道士都懒得看一眼。不过门路费和开锁家伙可都不白给，凑够银币再跟我谈。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.NeraMentionedVent"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     },
@@ -470,6 +560,36 @@
           "DesiredSlotActionTag": "SO.Work.Inspect", "SmartObjectSearchRadius": 700,
           "DwellTimeMin": 5.0, "DwellTimeMax": 8.0, "WorkGestureOverride": "Kneeling_Inspecting", "bLoopWorkGesture": true,
           "AnchorLocation": [1104, 276, 96]
+        }
+      ]
+,
+      "KeyAnchors": [
+        {
+          "AnchorID": "Anchor_Dorn_AskCaravan",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "询问商队为何滞留在修道院马厩",
+          "NPCLine": "本来只是借道避雾歇脚，谁料碰上信使暴毙、山门落锁！那位黑衣裁判官恨不得把所有外乡人都当贼审，老子的货可耗不起。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.DornExplainedStay"
+            }
+          ],
+          "bOneShot": false
+        },
+        {
+          "AnchorID": "Anchor_Dorn_AskCipherBox",
+          "ParentAnchorID": "Anchor_Dorn_AskCaravan",
+          "ConditionGroups": [],
+          "PlayerOptionLabel": "试探他对那只王室加密铁匣的兴趣",
+          "NPCLine": "黑盐道上混饭吃的，谁不认得值钱的硬通货？你要是真摸到了那只匣子，与其白白送给裁判所，不如拿到马厩院里换条活路。",
+          "OnSelectPredicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.Mirehaven.DornRevealedInterest"
+            }
+          ],
+          "bOneShot": true
         }
       ]
     }
@@ -830,10 +950,10 @@
     }
   ],
   "DialogueRules": [
-    { "RuleKey": "OpeningPrompt", "SpeakerID": "NPC_InquisitorVael", "Text": "「圣座密令之下，此间一草一木皆受查问。你要为谁作保、检举何人，或是呈上哪件物证？直说吧，本官听着。」" },
-    { "RuleKey": "OpeningPrompt", "SpeakerID": "NPC_AbbotCorvus", "Text": "「主啊……老朽只想保住修道院最后一点体面。阁下若拿到了那只铁匣，或者手上有话要与我私下分说，不妨此刻摊开谈谈。」" },
-    { "RuleKey": "OpeningPrompt", "SpeakerID": "NPC_ApothecaryNera", "Text": "「有话快说，莫要当着大堂那位裁判官的面乱攀扯。要配药辨毒、置办器具，还是别有筹谋——先亮出你的价码与凭证来。」" },
-    { "RuleKey": "OpeningPrompt", "SpeakerID": "NPC_CaravanMasterDorn", "Text": "「我的人马全困在院子里，没空听废话。要么把那只值钱铁匣交出来换条出路，要么告诉我那位黑衣裁判官到底盯上了什么。」" },
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_InquisitorVael", "Text": "「圣座密令之下，此间一草一木皆受查问。你要为谁作保、检举何人，或是呈上哪件物证？直说吧，本官听着。」" },
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_AbbotCorvus", "Text": "「主啊……老朽只想保住修道院最后一点体面。阁下若拿到了那只铁匣，或者手上有话要与我私下分说，不妨此刻摊开谈谈。」" },
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_ApothecaryNera", "Text": "「有话快说，莫要当着大堂那位裁判官的面乱攀扯。要配药辨毒、置办器具，还是别有筹谋——先亮出你的价码与凭证来。」" },
+    { "RuleKey": "Greeting_Default", "SpeakerID": "NPC_CaravanMasterDorn", "Text": "「我的人马全困在院子里，没空听废话。要么把那只值钱铁匣交出来换条出路，要么告诉我那位黑衣裁判官到底盯上了什么。」" },
     { "RuleKey": "L1_Nera_PoisonTest", "SpeakerID": "NPC_ApothecaryNera", "EmotionTag": "F_GRANT_ACCESS|R_NONE|Item_SedativeVial", "Priority": 120, "Text": "这气味错不了，是致命乌头碱！信使绝非病死，你快拿着实锤去禀报维尔吧！||瓶底残液确是乌头碱剧毒！真凶用安神药瓶作掩护下了死手，千万别供出我。" },
     { "RuleKey": "L1_Nera_ForgeNote", "SpeakerID": "NPC_ApothecaryNera", "EmotionTag": "F_GRANT_ACCESS|R_NONE|Item_FakePlagueNote", "Priority": 120, "Text": "别声张！伪造疫病诊断书给你开好了，拿去糊弄维尔切勿供出我！||出库单和毒瓶的事算你抓住了把柄……这份诊断书拿去，出事别提我。" },
     { "RuleKey": "L1_Nera_BuyLockpick", "SpeakerID": "NPC_ApothecaryNera", "EmotionTag": "F_GRANT_ACCESS|R_NONE|Item_LockpickSet", "Priority": 120, "Text": "二十五枚银币点清了，这套【万能开锁工具】归你！记住正门大锁撬不开，去试试书房门或地窖铁栅吧。||银币收妥，【万能开锁工具】给你备好了。潜行避开耳目再动手撬锁，别惹裁判官盯上。" },
@@ -862,7 +982,11 @@
     { "RuleKey": "Claim_CipherBurned", "SpeakerID": "NPC_InquisitorVael", "Text": "密匣已化为灰烬？！此事非同小可，所有人员原地候审！" },
     { "RuleKey": "Claim_CorpseExamined", "SpeakerID": "NPC_InquisitorVael", "Text": "死者口唇发青、绝非寻常寒瘴……立刻封锁各处货箱与药柜！" },
     { "RuleKey": "Claim_VaelTargetsDorn", "SpeakerID": "NPC_CaravanMasterDorn", "Text": "什么？！那裁判官竟想吞掉我们的货？弟兄们，先下手为强！" },
-    { "RuleKey": "Claim_SuspectContraband", "SpeakerID": "NPC_InquisitorVael", "Text": "嫌犯贴身藏匿违禁之物？本官这便当面搜查核验！" }
+    { "RuleKey": "Claim_SuspectContraband", "SpeakerID": "NPC_InquisitorVael", "Text": "嫌犯贴身藏匿违禁之物？本官这便当面搜查核验！" },
+    { "RuleKey": "Greeting_Suspicious", "SpeakerID": "", "Text": "修道院封锁期间人心惶惶，你这般四处探问，究竟掌握了什么？||别在走廊里虚晃，有实据便当面说清楚。" },
+    { "RuleKey": "Greeting_Hostile", "SpeakerID": "", "Text": "你已触犯修道院禁令，立刻退下！||休想再靠近半步，你已被列为疑犯！" },
+    { "RuleKey": "Action_ClaimReceived", "SpeakerID": "", "Text": "嗯……这说法倒也有几分道理，容我细细核实一番。||空口无凭，不过我会留心查证你提到的事。" },
+    { "RuleKey": "Action_EvidenceReceived", "SpeakerID": "", "Text": "把东西拿来我仔细瞧瞧，别想蒙混过关。||哦？这物证倒有点分量，容我验过再做决断。" }
   ],
   "LLMSystemPrompts": {
     "QuestArbiterRoleBrief": "你是封锁驿站《黑盐修道院》的因果任务仲裁官：维护 HardInvariants 与 Forbidden 节点约束，基于玩家越界行为输出可执行、可验证的动态任务目标与交互钩子。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。",

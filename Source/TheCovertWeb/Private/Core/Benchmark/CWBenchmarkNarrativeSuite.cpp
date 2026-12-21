@@ -236,7 +236,7 @@ bool UCWBenchmarkNarrativeSuite::RunCoreFrameworkMechanics(UCWBenchmarkRunner* R
 	UCWTextAssembler* TestAssembler = NewObject<UCWTextAssembler>(Runner);
 	TestAssembler->LoadRuleDBFromCSV();
 	FCWNPCDialogueState DlgState;
-	const FString Rule1 = TestAssembler->QueryContextualRuleLine(FName(TEXT("NPC_TestSpeaker")), TEXT("OpeningPrompt"), 0, DlgState);
+	const FString Rule1 = TestAssembler->QueryContextualRuleLine(FName(TEXT("NPC_TestSpeaker")), TEXT("Greeting_Default"), 0, DlgState);
 	if (Rule1.IsEmpty())
 	{
 		UE_LOG(LogCW, Error, TEXT("[Suite 11] Failed: TextAssembler QueryContextualRuleLine returned empty!"));

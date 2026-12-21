@@ -196,6 +196,10 @@ struct THECOVERTWEB_API FCWCognitiveProposal
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive")
 	FString GreetingBrief;
 
+	/** 预烘焙局势评论（<=100字，响应近期任务/阵营/关系变化，供 AskStatus 0ms 消费） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive")
+	FString SituationComment;
+
 	/** WP-08 Pipeline B: 社交策略（信息传播策略 / HTN 动机微调 / 动态交易或结盟条款） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive|Strategy")
 	ECWRumorStrategy RumorStrategy = ECWRumorStrategy::None;
