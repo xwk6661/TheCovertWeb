@@ -6,12 +6,16 @@
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Interaction/CWActionValidator.h"
 #include "Core/CWLog.h"
+#include "Core/CWProfiling.h"
+#include "Templates/UnrealTemplate.h"
 
 UCWWorldSimulation::UCWWorldSimulation() { AuthoritativeState = nullptr; }
 void UCWWorldSimulation::Initialize(UCWWorldState* InState) { AuthoritativeState = InState; }
 
 bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID, FName ItemID, int32 Quantity, bool bWitnessPresent, FName ActorID)
 {
+	CW_PROFILE_SCOPE(CW_WorldSimulation_MoveItem);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_WorldSimTransaction);
 	if (!AuthoritativeState)
 	{
 		UE_LOG(LogCW, Error, TEXT("WorldSimulation::MoveItem: AuthoritativeState 为空，事务中止！"));
@@ -59,16 +63,8 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 		}
 	}
 
-	bool bNowStolen = bWasStolenInSource;
-	if (ActorID != NAME_None && OriginalOwner != NAME_None && ActorID != OriginalOwner)
-	{
-		bNowStolen = true;
-		if (bWitnessPresent)
-		{
-			AddBounty(ActorID, 50);
-			EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Theft"), false), ActorID, SourceContainerID, TEXT("{\"Reason\":\"TheftWitnessed\"}"));
-		}
-	}
+	const bool bIsTheft = (ActorID != NAME_None && OriginalOwner != NAME_None && ActorID != OriginalOwner);
+	const bool bNowStolen = bWasStolenInSource || bIsTheft;
 
 	TArray<FCWItemStack>& DestStacks = AuthoritativeState->Containers.FindOrAdd(DestContainerID).Stacks;
 	bool bMerged = false;
@@ -76,7 +72,7 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 	{
 		if (Stack.ItemID == ItemID && Stack.bIsStolen == bNowStolen && Stack.OriginalOwnerID == OriginalOwner)
 		{
-			Stack.Count += Quantity;
+			Stack.Count = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Stack.Count) + static_cast<int64>(Quantity), 1, MAX_int32));
 			bMerged = true;
 			break;
 		}
@@ -95,6 +91,13 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 		DestStacks.Add(NewStack);
 	}
 
+	// 先完成目标容器入账，再广播悬赏与犯罪事件，确保监听器绝不会观察到半成品状态
+	if (bIsTheft && bWitnessPresent)
+	{
+		AddBounty(ActorID, 50);
+		EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Theft"), false), ActorID, SourceContainerID, TEXT("{\"Reason\":\"TheftWitnessed\"}"));
+	}
+
 	const FString PayloadJSON = FString::Printf(TEXT("{\"Item\":\"%s\",\"Qty\":%d,\"From\":\"%s\",\"To\":\"%s\",\"Stolen\":%s}"),
 		*ItemID.ToString(), Quantity, *SourceContainerID.ToString(), *DestContainerID.ToString(), bNowStolen ? TEXT("true") : TEXT("false"));
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Item.Transferred"), false), ActorID, DestContainerID, PayloadJSON);
@@ -104,13 +107,13 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 
 void UCWWorldSimulation::AddItemStack(FName ContainerID, const FCWItemStack& NewStack)
 {
-	if (!AuthoritativeState) { return; }
+	if (!AuthoritativeState || ContainerID.IsNone() || NewStack.ItemID.IsNone() || NewStack.Count <= 0) { return; }
 	TArray<FCWItemStack>& Stacks = AuthoritativeState->Containers.FindOrAdd(ContainerID).Stacks;
 	for (FCWItemStack& Stack : Stacks)
 	{
 		if (Stack.ItemID == NewStack.ItemID && Stack.bIsStolen == NewStack.bIsStolen && Stack.OriginalOwnerID == NewStack.OriginalOwnerID)
 		{
-			Stack.Count += NewStack.Count;
+			Stack.Count = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Stack.Count) + static_cast<int64>(NewStack.Count), 1, MAX_int32));
 			return;
 		}
 	}
@@ -123,9 +126,9 @@ bool UCWWorldSimulation::RemoveItemStack(FName ContainerID, FName ItemID, int32 
 	FCWItemStackContainer* Container = AuthoritativeState->Containers.Find(ContainerID);
 	if (!Container) { return false; }
 
-	int32 AvailableCount = 0;
-	for (const FCWItemStack& Stack : Container->Stacks) { if (Stack.ItemID == ItemID) { AvailableCount += Stack.Count; } }
-	if (AvailableCount < Quantity) { return false; }
+	int64 AvailableCount = 0;
+	for (const FCWItemStack& Stack : Container->Stacks) { if (Stack.ItemID == ItemID) { AvailableCount += static_cast<int64>(Stack.Count); } }
+	if (AvailableCount < static_cast<int64>(Quantity)) { return false; }
 
 	int32 RemainingToDeduct = Quantity;
 	for (int32 i = Container->Stacks.Num() - 1; i >= 0 && RemainingToDeduct > 0; --i)
@@ -182,7 +185,7 @@ int32 UCWWorldSimulation::ModifyFactionReputation(FName FactionID, int32 Delta)
 {
 	if (!AuthoritativeState || FactionID.IsNone()) { return 0; }
 	const int32 OldVal = AuthoritativeState->FactionLedger.PlayerReputation.FindRef(FactionID);
-	const int32 NewVal = FMath::Clamp(OldVal + Delta, -100, 100);
+	const int32 NewVal = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(OldVal) + static_cast<int64>(Delta), -100, 100));
 	AuthoritativeState->FactionLedger.PlayerReputation.Add(FactionID, NewVal);
 	const FString Payload = FString::Printf(TEXT("{\"Faction\":\"%s\",\"Old\":%d,\"New\":%d}"), *FactionID.ToString(), OldVal, NewVal);
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Faction.ReputationChanged"), false), FName(TEXT("Player")), FactionID, Payload);
@@ -194,7 +197,7 @@ int32 UCWWorldSimulation::ModifyFactionRelation(FName FactionA, FName FactionB, 
 	if (!AuthoritativeState || FactionA.IsNone() || FactionB.IsNone()) { return 0; }
 	const FName Key = UCWWorldState::MakeRelationKey(FactionA, FactionB);
 	const int32 OldVal = AuthoritativeState->FactionLedger.FactionMatrix.FindRef(Key);
-	const int32 NewVal = FMath::Clamp(OldVal + Delta, -100, 100);
+	const int32 NewVal = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(OldVal) + static_cast<int64>(Delta), -100, 100));
 	AuthoritativeState->FactionLedger.FactionMatrix.Add(Key, NewVal);
 	const FString Payload = FString::Printf(TEXT("{\"FactionA\":\"%s\",\"FactionB\":\"%s\",\"Old\":%d,\"New\":%d}"), *FactionA.ToString(), *FactionB.ToString(), OldVal, NewVal);
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Faction.RelationChanged"), false), FactionA, FactionB, Payload);
@@ -271,10 +274,8 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 		}
 	}
 
-	for (const FCWSemanticEntry& Fact : ApprovedBatch.FactsToCommit)
-	{
-		AddGlobalFact(Fact);
-	}
+	// 先完成全部 QuestWebLedger 写状态，再统一落库并广播 Fact，避免回调重入导致 QState 引用悬空或半成品状态可见
+	TArray<FCWSemanticEntry> DeferredFacts = ApprovedBatch.FactsToCommit;
 
 	for (const FCWQuestMutationAction& Act : ApprovedBatch.Actions)
 	{
@@ -303,7 +304,7 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 					: (Act.ActionType == ECWQuestMutationActionType::SkipObjective ? ECWQuestObjectiveState::SkippedResolved : ECWQuestObjectiveState::Invalidated);
 				if (Act.ActionType == ECWQuestMutationActionType::SkipObjective)
 				{
-					for (const FCWSemanticEntry& DefaultFact : Obj.OnSkippedDefaultFacts) { AddGlobalFact(DefaultFact); }
+					for (const FCWSemanticEntry& DefaultFact : Obj.OnSkippedDefaultFacts) { DeferredFacts.Add(DefaultFact); }
 				}
 				break;
 			}
@@ -328,6 +329,11 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 			break;
 		}
 		if (!Act.ReasonOrSummary.IsEmpty()) { QState.DecisionHistory.Add(Act.ReasonOrSummary); }
+	}
+
+	for (const FCWSemanticEntry& Fact : DeferredFacts)
+	{
+		AddGlobalFact(Fact);
 	}
 
 	const FString Payload = FString::Printf(TEXT("{\"QuestID\":\"%s\",\"ActionCount\":%d}"),
@@ -355,12 +361,14 @@ bool UCWWorldSimulation::TransferAllContainerItems(FName SourceContainerID, FNam
 		return false;
 	}
 
-	FCWItemStackContainer& DestCont = AuthoritativeState->Containers.FindOrAdd(DestContainerID);
-	DestCont.Stacks.Append(SourceCont->Stacks);
+	// 先拷贝再 FindOrAdd，防止 TMap 扩容/rehash 使 SourceCont 指针悬空 (UAF)
+	TArray<FCWItemStack> SourceStacksCopy = SourceCont->Stacks;
 	if (bClearSource)
 	{
 		SourceCont->Stacks.Empty();
 	}
+	FCWItemStackContainer& DestCont = AuthoritativeState->Containers.FindOrAdd(DestContainerID);
+	DestCont.Stacks.Append(SourceStacksCopy);
 	return true;
 }
 
@@ -398,7 +406,8 @@ int32 UCWWorldSimulation::ModifyRelation(FName SubjectID, FName TargetID, int32 
 	if (!AuthoritativeState || SubjectID.IsNone() || TargetID.IsNone()) { return 0; }
 	const FName RelKey = UCWWorldState::MakeRelationKey(SubjectID, TargetID);
 	const int32 OldVal = AuthoritativeState->GetRelation(SubjectID, TargetID, 0);
-	const int32 NewVal = FMath::Clamp(bIsAbsolute ? DeltaOrAbsolute : (OldVal + DeltaOrAbsolute), -100, 100);
+	const int64 RawVal = bIsAbsolute ? static_cast<int64>(DeltaOrAbsolute) : (static_cast<int64>(OldVal) + static_cast<int64>(DeltaOrAbsolute));
+	const int32 NewVal = static_cast<int32>(FMath::Clamp<int64>(RawVal, -100, 100));
 	AuthoritativeState->RelationMatrix.Add(RelKey, NewVal);
 	const FString Payload = FString::Printf(TEXT("{\"Subject\":\"%s\",\"Target\":\"%s\",\"Old\":%d,\"New\":%d}"), *SubjectID.ToString(), *TargetID.ToString(), OldVal, NewVal);
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Relation.Modified"), false), SubjectID, TargetID, Payload);
@@ -480,9 +489,9 @@ bool UCWWorldSimulation::DestroyItemWithTruth(FName ContainerID, FName ItemID, i
 
 void UCWWorldSimulation::AddBounty(FName EntityID, int32 BountyDelta)
 {
-	if (!AuthoritativeState) { return; }
+	if (!AuthoritativeState || EntityID.IsNone() || BountyDelta == 0) { return; }
 	int32& Current = AuthoritativeState->BountyLedger.FindOrAdd(EntityID);
-	Current += BountyDelta;
+	Current = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Current) + static_cast<int64>(BountyDelta), 0, MAX_int32));
 	UE_LOG(LogCW, Log, TEXT("悬赏金额更新 [%s]: 当前 %d (+%d)"), *EntityID.ToString(), Current, BountyDelta);
 }
 
@@ -510,7 +519,17 @@ FCWWorldEvent UCWWorldSimulation::EmitEvent(
 		AuthoritativeState->EventLog.Add(Event);
 		if (AuthoritativeState->EventLog.Num() > 0) { AuthoritativeState->EarliestRetainedSeqID = AuthoritativeState->EventLog[0].EventSeqID; }
 	}
-	if (OnWorldEventEmitted.IsBound()) { OnWorldEventEmitted.Broadcast(Event); }
+	if (OnWorldEventEmitted.IsBound())
+	{
+		if (EventEmitDepth >= MaxEventEmitDepth)
+		{
+			UE_LOG(LogCW, Error, TEXT("WorldSimulation::EmitEvent: 超过最大重入深度 %d，中止同步广播 Tag=%s"),
+				MaxEventEmitDepth, *EventTag.ToString());
+			return Event;
+		}
+		TGuardValue<int32> DepthGuard(EventEmitDepth, EventEmitDepth + 1);
+		OnWorldEventEmitted.Broadcast(Event);
+	}
 	return Event;
 }
 
@@ -525,7 +544,7 @@ void UCWWorldSimulation::ClearBounty(FName EntityID)
 bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float DamageAmount, FGameplayTag DamageTypeTag, bool& bOutKilled)
 {
 	bOutKilled = false;
-	if (!AuthoritativeState || DamageAmount <= 0.0f || AuthoritativeState->IsEntityDead(TargetID)) { return false; }
+	if (!AuthoritativeState || TargetID.IsNone() || !FMath::IsFinite(DamageAmount) || DamageAmount <= 0.0f || AuthoritativeState->IsEntityDead(TargetID)) { return false; }
 
 	const float CurrentHP = AuthoritativeState->GetEntityHealth(TargetID, 100.0f);
 	const float NewHP = FMath::Max(0.0f, CurrentHP - DamageAmount);
@@ -559,7 +578,7 @@ bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float Dam
 
 void UCWWorldSimulation::SyncEntityHealth(FName TargetID, float NewHealth)
 {
-	if (!AuthoritativeState || TargetID.IsNone()) { return; }
+	if (!AuthoritativeState || TargetID.IsNone() || !FMath::IsFinite(NewHealth)) { return; }
 	const float ClampedHP = FMath::Max(0.0f, NewHealth);
 	if (ClampedHP > 0.0f) { AuthoritativeState->DeadEntities.Remove(TargetID); }
 	AuthoritativeState->SetEntityHealth(TargetID, ClampedHP);
@@ -568,7 +587,7 @@ void UCWWorldSimulation::SyncEntityHealth(FName TargetID, float NewHealth)
 bool UCWWorldSimulation::HealEntity(FName TargetID, float HealAmount, float MaxHealth, float& OutNewHealth)
 {
 	OutNewHealth = 0.0f;
-	if (!AuthoritativeState || TargetID.IsNone() || HealAmount <= 0.0f || AuthoritativeState->IsEntityDead(TargetID)) { return false; }
+	if (!AuthoritativeState || TargetID.IsNone() || !FMath::IsFinite(HealAmount) || !FMath::IsFinite(MaxHealth) || HealAmount <= 0.0f || AuthoritativeState->IsEntityDead(TargetID)) { return false; }
 
 	const float SafeMaxHealth = FMath::Max(1.0f, MaxHealth);
 	OutNewHealth = FMath::Min(SafeMaxHealth, AuthoritativeState->GetEntityHealth(TargetID, SafeMaxHealth) + HealAmount);

@@ -31,6 +31,10 @@
 // 战斗命中判定、骨骼扫掠、顿帧弹反与伤害提交
 
 #include "Core/CWProjectSettings.h"
+#include "Core/CWProfiling.h"
+#include "Core/CWAssetStreamingSubsystem.h"
+#include "Particles/ParticleSystem.h"
+#include "Sound/SoundBase.h"
 
 bool UCWCombatTraceSolver::ExecuteAttack(UCWCombatComponent* Combat, const FCWAttackData& AttackData)
 {
@@ -225,13 +229,17 @@ bool UCWCombatTraceSolver::ExecuteAttack(UCWCombatComponent* Combat, const FCWAt
 		// 终结飞踢的腾空补偿：动画根运动被关闭后（防止滑步），由代码在起跳帧补一次垂直冲量
 		if (AttackData.AttackType == ECWAttackType::Light3 && Combat->FinisherHopVelocity > 0.0f)
 		{
-			FTimerHandle HopHandle;
+			World->GetTimerManager().ClearTimer(Combat->FinisherHopTimerHandle);
 			const float HopVelocity = Combat->FinisherHopVelocity;
-			World->GetTimerManager().SetTimer(HopHandle, [Combat, HopVelocity]()
+			TWeakObjectPtr<UCWCombatComponent> WeakCombat(Combat);
+			World->GetTimerManager().SetTimer(Combat->FinisherHopTimerHandle, [WeakCombat, HopVelocity]()
 			{
-				if (ACharacter* OwnerChar = Cast<ACharacter>(Combat->GetOwner()))
+				if (UCWCombatComponent* ValidCombat = WeakCombat.Get())
 				{
-					OwnerChar->LaunchCharacter(FVector(0.f, 0.f, HopVelocity), false, true);
+					if (ACharacter* OwnerChar = Cast<ACharacter>(ValidCombat->GetOwner()))
+					{
+						OwnerChar->LaunchCharacter(FVector(0.f, 0.f, HopVelocity), false, true);
+					}
 				}
 			}, ActualDuration * 0.22f, false);
 		}
@@ -254,7 +262,7 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 	if (!Combat) { return; }
 	AActor* Victim = SweepHit.GetActor();
 	AActor* Attacker = Combat->GetOwner();
-	if (!Victim || Victim == Attacker)
+	if (!Victim || !Attacker || Victim == Attacker)
 	{
 		return;
 	}
@@ -302,6 +310,26 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 				{
 					VictimEntity->OnParrySuccess(Attacker);
 				}
+				Combat->LastHitVictimActor = Victim;
+				const float ParryDuration = Combat->CurrentWeapon ? Combat->CurrentWeapon->ParryHitStopDuration : 0.09f;
+				Combat->TriggerHitStop(ParryDuration, 0.05f);
+				Combat->OnCombatFeedbackCue.Broadcast(FName(TEXT("Combat.Feedback.Parry")), SweepHit.ImpactPoint, SweepHit.ImpactNormal);
+				if (UWorld* CueWorld = Combat->GetWorld())
+				{
+					const UCWWeaponDataAsset* ParryWep = VictimCombat->CurrentWeapon ? VictimCombat->CurrentWeapon.Get() : Combat->CurrentWeapon.Get();
+					if (ParryWep)
+					{
+						UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(CueWorld);
+						if (USoundBase* ParrySfx = Streaming ? Streaming->GetOrRequestAsync(ParryWep->ParrySFX, FName(TEXT("CombatPresentation"))) : ParryWep->ParrySFX.Get())
+						{
+							UGameplayStatics::PlaySoundAtLocation(CueWorld, ParrySfx, SweepHit.ImpactPoint);
+						}
+						if (UParticleSystem* ParryFx = Streaming ? Streaming->GetOrRequestAsync(ParryWep->ParrySparkVFX, FName(TEXT("CombatPresentation"))) : ParryWep->ParrySparkVFX.Get())
+						{
+							UGameplayStatics::SpawnEmitterAtLocation(CueWorld, ParryFx, SweepHit.ImpactPoint, SweepHit.ImpactNormal.Rotation());
+						}
+					}
+				}
 				Combat->OnPrecisionHitLanded.Broadcast(Result);
 				return;
 			}
@@ -340,7 +368,25 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 					}
 				}
 
-				Combat->TriggerHitStop(0.08f, 0.08f);
+				Combat->LastHitVictimActor = Victim;
+				const float BlockDuration = Combat->CurrentWeapon ? Combat->CurrentWeapon->ParryHitStopDuration : 0.08f;
+				Combat->TriggerHitStop(BlockDuration, 0.08f);
+				Combat->OnCombatFeedbackCue.Broadcast(FName(TEXT("Combat.Feedback.Block")), SweepHit.ImpactPoint, SweepHit.ImpactNormal);
+				if (UWorld* CueWorld = Combat->GetWorld())
+				{
+					if (const UCWWeaponDataAsset* Wep = Combat->CurrentWeapon.Get())
+					{
+						UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(CueWorld);
+						if (USoundBase* BlockSfx = Streaming ? Streaming->GetOrRequestAsync(Wep->BlockSFX, FName(TEXT("CombatPresentation"))) : Wep->BlockSFX.Get())
+						{
+							UGameplayStatics::PlaySoundAtLocation(CueWorld, BlockSfx, SweepHit.ImpactPoint);
+						}
+						if (UParticleSystem* SparkFx = Streaming ? Streaming->GetOrRequestAsync(Wep->ParrySparkVFX, FName(TEXT("CombatPresentation"))) : Wep->ParrySparkVFX.Get())
+						{
+							UGameplayStatics::SpawnEmitterAtLocation(CueWorld, SparkFx, SweepHit.ImpactPoint, SweepHit.ImpactNormal.Rotation());
+						}
+					}
+				}
 				Combat->OnPrecisionHitLanded.Broadcast(Result);
 				return;
 			}
@@ -352,30 +398,43 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 
 	Combat->LastHitVictimActor = Victim;
 
-	// 5. 局部真实卡肉顿帧反馈 (0.06s 极速微顿，紧实打击手感)
-	Combat->TriggerHitStop(0.06f, 0.05f);
+	// 5. 局部真实卡肉顿帧反馈（优先读取武器数据资产配置）
+	const float HitStopDur = Combat->CurrentWeapon ? Combat->CurrentWeapon->HitStopDuration : 0.06f;
+	const float HitStopDil = Combat->CurrentWeapon ? Combat->CurrentWeapon->HitStopTimeDilation : 0.05f;
+	Combat->TriggerHitStop(HitStopDur, HitStopDil);
 
-	// 6. 命中镜头震动冲击感 (Camera Shake)
+	// 5.5 数据驱动命中音效与火花粒子反馈（零硬编码资产路径，支持异步流式缓存命中）
+	Combat->OnCombatFeedbackCue.Broadcast(FName(TEXT("Combat.Feedback.Hit")), SweepHit.ImpactPoint, SweepHit.ImpactNormal);
+	if (UWorld* CueWorld = Combat->GetWorld())
+	{
+		if (const UCWWeaponDataAsset* Wep = Combat->CurrentWeapon.Get())
+		{
+			UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(CueWorld);
+			if (USoundBase* HitSfx = Streaming ? Streaming->GetOrRequestAsync(Wep->HitSFX, FName(TEXT("CombatPresentation"))) : Wep->HitSFX.Get())
+			{
+				UGameplayStatics::PlaySoundAtLocation(CueWorld, HitSfx, SweepHit.ImpactPoint);
+			}
+			if (UParticleSystem* HitFx = Streaming ? Streaming->GetOrRequestAsync(Wep->HitSparkVFX, FName(TEXT("CombatPresentation"))) : Wep->HitSparkVFX.Get())
+			{
+				UGameplayStatics::SpawnEmitterAtLocation(CueWorld, HitFx, SweepHit.ImpactPoint, SweepHit.ImpactNormal.Rotation());
+			}
+		}
+	}
+
+	// 6. 命中镜头震动冲击感 (Camera Shake —— 使用 PIE 安全的弱引用解析，避免跨 PIE 悬空 static UClass*)
 	if (Attacker)
 	{
 		if (APawn* AttackerPawn = Cast<APawn>(Attacker))
 		{
 			if (APlayerController* PC = Cast<APlayerController>(AttackerPawn->GetController()))
 			{
-				// 镜头震动类由配置层下发（Project Settings -> Game -> TheCovertWeb -> HitCameraShakeClass）
-				static UClass* ShakeClass = nullptr;
-				static bool bResolved = false;
-				if (!bResolved)
+				if (const UCWProjectSettings* Cfg = UCWProjectSettings::Get())
 				{
-					bResolved = true;
-					if (const UCWProjectSettings* Cfg = UCWProjectSettings::Get())
+					// 直接读取已异步预加载的软类指针，避免命中热路径反复调用 ResolveHitCameraShake()->LoadSynchronous
+					if (UClass* ShakeClass = Cfg->HitCameraShakeClass.Get())
 					{
-						ShakeClass = Cfg->ResolveHitCameraShake().Get();
+						PC->ClientStartCameraShake(ShakeClass, 1.0f);
 					}
-				}
-				if (ShakeClass)
-				{
-					PC->ClientStartCameraShake(ShakeClass, 1.0f);
 				}
 			}
 		}
@@ -422,16 +481,20 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 
 void UCWCombatTraceSolver::TriggerHitStop(UCWCombatComponent* Combat, float Duration, float TimeDilation)
 {
-	if (!Combat) { return; }
-	// 局部真实卡肉顿帧：仅对攻击者与受击目标施加 CustomTimeDilation，避免全局时间膨胀导致摄像机与世界时钟冻结
+	if (!Combat || !FMath::IsFinite(Duration) || Duration <= 0.0f || !FMath::IsFinite(TimeDilation)) { return; }
+	CW_PROFILE_SCOPE(CW_Combat_TriggerHitStop);
+	// 局部真实卡肉顿帧：仅对攻击者与受击目标施加 CustomTimeDilation；
+	// 使用 ActiveHitStopActors 记录所有慢放目标，防止短时间内连续命中多目标时旧目标永久滞留慢放
 	AActor* Attacker = Combat->GetOwner();
 	if (Attacker)
 	{
 		Attacker->CustomTimeDilation = TimeDilation;
+		Combat->ActiveHitStopActors.AddUnique(Attacker);
 	}
 	if (Combat->LastHitVictimActor.IsValid())
 	{
 		Combat->LastHitVictimActor->CustomTimeDilation = TimeDilation;
+		Combat->ActiveHitStopActors.AddUnique(Combat->LastHitVictimActor);
 	}
 
 	if (UWorld* World = Combat->GetWorld())
@@ -445,6 +508,15 @@ void UCWCombatTraceSolver::TriggerHitStop(UCWCombatComponent* Combat, float Dura
 void UCWCombatTraceSolver::RestoreTimeDilation(UCWCombatComponent* Combat)
 {
 	if (!Combat) { return; }
+	for (const TWeakObjectPtr<AActor>& WeakActor : Combat->ActiveHitStopActors)
+	{
+		if (AActor* Act = WeakActor.Get())
+		{
+			Act->CustomTimeDilation = 1.0f;
+		}
+	}
+	Combat->ActiveHitStopActors.Reset();
+
 	AActor* Attacker = Combat->GetOwner();
 	if (Attacker)
 	{
@@ -495,12 +567,16 @@ void UCWCombatTraceSolver::TriggerDeflection(UCWCombatComponent* Combat, const F
 	// 弹刀后摇恢复
 	if (UWorld* World = Combat->GetWorld())
 	{
-		FTimerHandle DeflectHandle;
-		World->GetTimerManager().SetTimer(DeflectHandle, [Combat]()
+		World->GetTimerManager().ClearTimer(Combat->DeflectRecoveryTimerHandle);
+		TWeakObjectPtr<UCWCombatComponent> WeakCombat(Combat);
+		World->GetTimerManager().SetTimer(Combat->DeflectRecoveryTimerHandle, [WeakCombat]()
 		{
-			if (Combat->CurrentCombatState == ECWCombatActionState::Deflected)
+			if (UCWCombatComponent* ValidCombat = WeakCombat.Get())
 			{
-				Combat->SetCombatState(ECWCombatActionState::Idle);
+				if (ValidCombat->CurrentCombatState == ECWCombatActionState::Deflected)
+				{
+					ValidCombat->SetCombatState(ECWCombatActionState::Idle);
+				}
 			}
 		}, 0.55f, false);
 	}
@@ -599,6 +675,8 @@ void UCWCombatTraceSolver::ExecuteFallbackHitWindow(UCWCombatComponent* Combat)
 
 void UCWCombatTraceSolver::PerformNativeWeaponSweep(UCWCombatComponent* Combat, float Damage, float PoiseDamage)
 {
+	CW_PROFILE_SCOPE(CW_Combat_NativeWeaponSweep);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_CombatWeaponTrace);
 	if (!Combat) { return; }
 	AActor* OwnerActor = Combat->GetOwner();
 	UWorld* World = Combat->GetWorld();

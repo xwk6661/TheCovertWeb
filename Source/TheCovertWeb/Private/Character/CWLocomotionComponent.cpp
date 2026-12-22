@@ -3,6 +3,7 @@
 #include "Character/CWLocomotionComponent.h"
 #include "Character/CWCharacterAnimSetDataAsset.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Character/CWCharacter.h"
 #include "Character/CWNPCCharacter.h"
 #include "Combat/CWCombatComponent.h"
@@ -177,7 +178,14 @@ void UCWLocomotionComponent::HandleCrouchStateChanged(bool bCrouched)
 				{
 					if (const UCWCharacterAnimSetDataAsset* AnimSet = Settings->ResolveCharacterAnimSet())
 					{
-						TransSeq = AnimSet->CrouchTransitionAnim.LoadSynchronous();
+						TransSeq = AnimSet->CrouchTransitionAnim.Get();
+						if (!TransSeq)
+						{
+							if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(Char))
+							{
+								TransSeq = Streaming->GetOrRequestAsync(AnimSet->CrouchTransitionAnim, FName(TEXT("CoreAnimSet")));
+							}
+						}
 					}
 				}
 				if (TransSeq)

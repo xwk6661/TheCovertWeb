@@ -8,6 +8,7 @@
 
 class ACWNPCCharacter;
 class ACWInteractableActor;
+class ACWItemActor;
 
 /**
  * @class UCWSpatialRegistrySubsystem
@@ -49,6 +50,15 @@ public:
 	/** @brief 注销交互物实体 */
 	void UnregisterInteractable(ACWInteractableActor* Prop);
 
+	/** @brief 注册或刷新地面可拾取物品实体及其空间网格位置 */
+	void RegisterItem(ACWItemActor* Item);
+
+	/** @brief 注销地面可拾取物品实体 */
+	void UnregisterItem(ACWItemActor* Item);
+
+	/** @brief 当物理掉落物移动或休眠后更新所在 Cell */
+	void UpdateItemLocation(ACWItemActor* Item);
+
 	/** @brief O(1) 按 NPCID 查找已注册 NPC（不触及全图 TActorIterator） */
 	UFUNCTION(BlueprintPure, Category = "CW|Spatial")
 	ACWNPCCharacter* FindNPCByID(FName NPCID, bool bAliveOnly = false) const;
@@ -69,6 +79,12 @@ public:
 		const FVector& Origin,
 		float Radius,
 		TArray<ACWInteractableActor*>& OutProps) const;
+
+	/** @brief 均匀网格裁剪的 2D 半径邻域物品查询（彻底消除 CWInteractionComponent 的 TActorIterator） */
+	void QueryItemsInRadius(
+		const FVector& Origin,
+		float Radius,
+		TArray<ACWItemActor*>& OutItems) const;
 
 	/** @brief 按 ContentPack Zone 边界查询当前落入该区域的在场 NPC */
 	void QueryNPCsInZone(
@@ -92,6 +108,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CW|Spatial")
 	int32 GetRegisteredInteractableCount() const { return RegisteredInteractableEntries.Num(); }
 
+	UFUNCTION(BlueprintPure, Category = "CW|Spatial")
+	int32 GetRegisteredItemCount() const { return RegisteredItemEntries.Num(); }
+
 private:
 	static FIntPoint LocationToCell(const FVector& Location);
 	void PruneStaleEntriesIfNeeded() const;
@@ -102,4 +121,6 @@ private:
 	mutable TMap<FIntPoint, TArray<TWeakObjectPtr<ACWInteractableActor>>> InteractableGrid;
 	mutable TMap<TWeakObjectPtr<ACWNPCCharacter>, FIntPoint> RegisteredNPCEntries;
 	mutable TMap<TWeakObjectPtr<ACWInteractableActor>, FIntPoint> RegisteredInteractableEntries;
+	mutable TMap<FIntPoint, TArray<TWeakObjectPtr<ACWItemActor>>> ItemGrid;
+	mutable TMap<TWeakObjectPtr<ACWItemActor>, FIntPoint> RegisteredItemEntries;
 };

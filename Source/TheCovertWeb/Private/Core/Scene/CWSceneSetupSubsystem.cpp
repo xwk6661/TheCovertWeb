@@ -2,6 +2,7 @@
 
 #include "Core/Scene/CWSceneSetupSubsystem.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/Scene/CWTownSceneBuilder.h"
 #include "Core/Scene/CWArenaSceneBuilder.h"
 #include "Core/Scene/CWSceneDefinitionDataAsset.h"
@@ -337,7 +338,10 @@ bool UCWSceneSetupSubsystem::SetupFromDefinition(ACWGameModeBase* GM, const UCWS
 					0.5f));
 				if (!Definition->FloorMaterialPath.IsEmpty())
 				{
-					if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *Definition->FloorMaterialPath))
+					const FSoftObjectPath FloorMatPath(Definition->FloorMaterialPath);
+					UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(World);
+					UMaterialInterface* Mat = Cast<UMaterialInterface>(Streaming ? Streaming->ResolvePathWithTrackedFallback(FloorMatPath, TEXT("SceneSetup.FloorMat")) : FloorMatPath.TryLoad());
+					if (Mat)
 					{
 						Floor->GetStaticMeshComponent()->SetMaterial(0, Mat);
 					}

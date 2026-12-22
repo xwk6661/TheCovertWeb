@@ -11,6 +11,8 @@ class UStaticMesh;
 class USkeletalMesh;
 class UAnimMontage;
 class UAnimInstance;
+class USoundBase;
+class UParticleSystem;
 
 /**
  * 武器持握类型枚举 (单手武器 vs 双手重武器)
@@ -160,4 +162,43 @@ public:
 	/** 该武器专属弹反/招架动画序列 (若为空则回退至战斗组件默认配置) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Defense")
 	TObjectPtr<UAnimSequenceBase> ParryAnimSequence;
+
+	// -------------------------------------------------------------------------
+	// 战斗表现层与视听打击反馈（数据驱动软引用，未配置时零报错安全回退）
+	// -------------------------------------------------------------------------
+	/** 挥砍破空音效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<USoundBase> SwingSFX;
+
+	/** 刀刃命中肉体/目标音效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<USoundBase> HitSFX;
+
+	/** 格挡格架金铁交鸣音效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<USoundBase> BlockSFX;
+
+	/** 完美弹反音效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<USoundBase> ParrySFX;
+
+	/** 命中受击火花粒子特效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<UParticleSystem> HitSparkVFX;
+
+	/** 格挡/弹反火花粒子特效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
+	TSoftObjectPtr<UParticleSystem> ParrySparkVFX;
+
+	/** 普通命中局部顿帧时长（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation", meta = (ClampMin = "0.0", ClampMax = "0.35"))
+	float HitStopDuration = 0.06f;
+
+	/** 普通命中局部时间膨胀系数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float HitStopTimeDilation = 0.05f;
+
+	/** 格挡/弹反顿帧时长（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation", meta = (ClampMin = "0.0", ClampMax = "0.35"))
+	float ParryHitStopDuration = 0.09f;
 };

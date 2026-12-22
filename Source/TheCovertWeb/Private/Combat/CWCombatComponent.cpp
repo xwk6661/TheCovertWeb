@@ -26,6 +26,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Core/CWLog.h"
+#include "Core/CWProfiling.h"
 #include "DrawDebugHelpers.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -151,9 +152,35 @@ void UCWCombatComponent::BeginPlay()
 	}
 }
 
+void UCWCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& TM = World->GetTimerManager();
+		TM.ClearTimer(HitStopTimerHandle);
+		TM.ClearTimer(CombatActionEndTimerHandle);
+		TM.ClearTimer(ComboWindowTimerHandle);
+		TM.ClearTimer(DodgeTimerHandle);
+		TM.ClearTimer(IFrameTimerHandle);
+		TM.ClearTimer(ParryWindowTimerHandle);
+		TM.ClearTimer(ParryRecoveryTimerHandle);
+		TM.ClearTimer(StaggerRecoveryTimerHandle);
+		TM.ClearTimer(RiposteRecoveryTimerHandle);
+		TM.ClearTimer(FallbackHitTimerHandle);
+		TM.ClearTimer(FallbackRecoveryTimerHandle);
+		TM.ClearTimer(FinisherHopTimerHandle);
+		TM.ClearTimer(DeflectRecoveryTimerHandle);
+	}
+	UCWCombatTraceSolver::RestoreTimeDilation(this);
+	Super::EndPlay(EndPlayReason);
+}
+
 void UCWCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	CW_PROFILE_SCOPE(CW_CombatComponent_Tick);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_CombatTick);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0f) { return; }
 
 	// 1. 精力回复管理
 	if (StaminaDelayTimer > 0.0f)
@@ -557,6 +584,10 @@ float UCWCombatComponent::GetActiveAttackProgress() const
 
 bool UCWCombatComponent::ConsumeStamina(float Amount)
 {
+	if (!FMath::IsFinite(Amount))
+	{
+		return false;
+	}
 	if (Amount <= 0.0f)
 	{
 		return true;
@@ -574,7 +605,7 @@ bool UCWCombatComponent::ConsumeStamina(float Amount)
 
 void UCWCombatComponent::ApplyPoiseDamage(float PoiseDamage, AActor* Attacker)
 {
-	if (PoiseDamage <= 0.0f ||
+	if (!FMath::IsFinite(PoiseDamage) || PoiseDamage <= 0.0f ||
 		CurrentCombatState == ECWCombatActionState::Executing ||
 		CurrentCombatState == ECWCombatActionState::PoiseBroken ||
 		bIsIFrameActive)

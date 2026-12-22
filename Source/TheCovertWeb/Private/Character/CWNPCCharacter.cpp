@@ -4,6 +4,8 @@
 #include "Character/CWCharacterAnimSetDataAsset.h"
 #include "Character/CWActionPresentationDataAsset.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
+#include "Templates/SubclassOf.h"
 #include "Character/CWGestureLibraryDataAsset.h"
 #include "Character/CWNPCVisualProfileDataAsset.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
@@ -155,7 +157,10 @@ void ACWNPCCharacter::ApplyProjectVisualProfile()
 		return;
 	}
 
-	USkeletalMesh* LoadedMesh = Profile->SkeletalMesh.LoadSynchronous();
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
+	USkeletalMesh* LoadedMesh = Streaming
+		? Streaming->ResolveWithTrackedFallback(Profile->SkeletalMesh, TEXT("CWNPCCharacter.SkeletalMesh"))
+		: (Profile->SkeletalMesh.Get() ? Profile->SkeletalMesh.Get() : Cast<USkeletalMesh>(Profile->SkeletalMesh.ToSoftObjectPath().TryLoad()));
 	if (!LoadedMesh || !GetMesh() || GetMesh()->GetSkeletalMeshAsset() == LoadedMesh)
 	{
 		return;
@@ -193,9 +198,12 @@ void ACWNPCCharacter::ApplyProjectAnimSet()
 		return;
 	}
 
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
 	if (!UnarmedAnimBPClass && !AnimSet->UnarmedAnimBPClass.IsNull())
 	{
-		UnarmedAnimBPClass = AnimSet->UnarmedAnimBPClass.LoadSynchronous();
+		UnarmedAnimBPClass = Streaming
+			? Streaming->ResolveClassWithTrackedFallback(AnimSet->UnarmedAnimBPClass, TEXT("CWNPCCharacter.UnarmedAnimBP"))
+			: TSubclassOf<UAnimInstance>(AnimSet->UnarmedAnimBPClass.Get() ? AnimSet->UnarmedAnimBPClass.Get() : Cast<UClass>(AnimSet->UnarmedAnimBPClass.ToSoftObjectPath().TryLoad()));
 		if (GetMesh() && UnarmedAnimBPClass && !GetMesh()->GetAnimInstance())
 		{
 			GetMesh()->SetAnimInstanceClass(UnarmedAnimBPClass);
@@ -203,19 +211,27 @@ void ACWNPCCharacter::ApplyProjectAnimSet()
 	}
 	if (!AttackMontage && !AnimSet->ComboMontage.IsNull())
 	{
-		AttackMontage = AnimSet->ComboMontage.LoadSynchronous();
+		AttackMontage = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->ComboMontage, TEXT("CWNPCCharacter.ComboMontage"))
+			: (AnimSet->ComboMontage.Get() ? AnimSet->ComboMontage.Get() : Cast<UAnimMontage>(AnimSet->ComboMontage.ToSoftObjectPath().TryLoad()));
 	}
 	if (!DeathAnimSequence && !AnimSet->DeathAnim.IsNull())
 	{
-		DeathAnimSequence = AnimSet->DeathAnim.LoadSynchronous();
+		DeathAnimSequence = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->DeathAnim, TEXT("CWNPCCharacter.DeathAnim"))
+			: (AnimSet->DeathAnim.Get() ? AnimSet->DeathAnim.Get() : Cast<UAnimSequence>(AnimSet->DeathAnim.ToSoftObjectPath().TryLoad()));
 	}
 	if (!HitReactAnimSequence && !AnimSet->HitReactLight.IsNull())
 	{
-		HitReactAnimSequence = AnimSet->HitReactLight.LoadSynchronous();
+		HitReactAnimSequence = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->HitReactLight, TEXT("CWNPCCharacter.HitReactLight"))
+			: (AnimSet->HitReactLight.Get() ? AnimSet->HitReactLight.Get() : Cast<UAnimSequence>(AnimSet->HitReactLight.ToSoftObjectPath().TryLoad()));
 	}
 	if (!DefaultMovesetAsset && !AnimSet->DefaultMoveset.IsNull())
 	{
-		DefaultMovesetAsset = AnimSet->DefaultMoveset.LoadSynchronous();
+		DefaultMovesetAsset = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->DefaultMoveset, TEXT("CWNPCCharacter.DefaultMoveset"))
+			: (AnimSet->DefaultMoveset.Get() ? AnimSet->DefaultMoveset.Get() : Cast<UCWWeaponDataAsset>(AnimSet->DefaultMoveset.ToSoftObjectPath().TryLoad()));
 	}
 	if (CombatComponent)
 	{

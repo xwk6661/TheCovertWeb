@@ -3,6 +3,7 @@
 #include "Character/CWAnimNotifyStateSpawnProp.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 void UCWAnimNotifyStateSpawnProp::NotifyBegin(
 	USkeletalMeshComponent* MeshComp,
@@ -33,7 +34,15 @@ void UCWAnimNotifyStateSpawnProp::NotifyBegin(
 		SpawnedProps.Remove(MeshComp);
 	}
 
-	UStaticMesh* LoadedMesh = PropMesh.LoadSynchronous();
+	// 严禁在动画通知热路径上同步阻塞 IO：优先命中已驻留内存的资产，未就绪时排队异步流式加载
+	UStaticMesh* LoadedMesh = PropMesh.Get();
+	if (!LoadedMesh)
+	{
+		if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(Owner))
+		{
+			LoadedMesh = Streaming->GetOrRequestAsync(PropMesh, FName(TEXT("AnimProps")));
+		}
+	}
 	if (!LoadedMesh)
 	{
 		return;

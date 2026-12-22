@@ -5,6 +5,7 @@
 #include "Character/CWCharacterAnimSetDataAsset.h"
 #include "Character/CWActionPresentationDataAsset.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Character/CWGestureLibraryDataAsset.h"
 #include "Character/CWNPCVisualProfileDataAsset.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
@@ -260,7 +261,14 @@ bool ACWNPCCharacter::PlayGesture(FName GestureName, float PlayRate, bool bUpper
 		return false;
 	}
 
-	UAnimSequence* AnimSeq = Row->Anim.LoadSynchronous();
+	UAnimSequence* AnimSeq = Row->Anim.Get();
+	if (!AnimSeq)
+	{
+		if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this))
+		{
+			AnimSeq = Streaming->GetOrRequestAsync(Row->Anim, FName(TEXT("NPCGestures")));
+		}
+	}
 	if (!AnimSeq)
 	{
 		return false;
@@ -329,7 +337,13 @@ bool ACWNPCCharacter::PlayActionPresentationToward(FName PresentationTag, AActor
 	}
 
 	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	if (UAnimMontage* Montage = Row.StagingMontage.LoadSynchronous())
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
+	UAnimMontage* Montage = Row.StagingMontage.Get();
+	if (!Montage && Streaming && !Row.StagingMontage.IsNull())
+	{
+		Montage = Streaming->GetOrRequestAsync(Row.StagingMontage, FName(TEXT("NPCPresentation")));
+	}
+	if (Montage)
 	{
 		if (AnimInstance->Montage_Play(Montage, 1.0f) > 0.0f)
 		{
@@ -339,7 +353,12 @@ bool ACWNPCCharacter::PlayActionPresentationToward(FName PresentationTag, AActor
 		}
 	}
 
-	if (UAnimSequence* Sequence = Row.FallbackSequence.LoadSynchronous())
+	UAnimSequence* Sequence = Row.FallbackSequence.Get();
+	if (!Sequence && Streaming && !Row.FallbackSequence.IsNull())
+	{
+		Sequence = Streaming->GetOrRequestAsync(Row.FallbackSequence, FName(TEXT("NPCPresentation")));
+	}
+	if (Sequence)
 	{
 		const FName TargetSlot = Row.bUseUpperBodySlot ? FName(TEXT("UpperBody")) : FName(TEXT("DefaultSlot"));
 		const float SequenceLength = Sequence->GetPlayLength();
@@ -375,7 +394,15 @@ UAnimSequenceBase* ACWNPCCharacter::GetPeacefulIdleAnimation() const
 		{
 			if (const UCWCharacterAnimSetDataAsset* AnimSet = Settings->ResolveCharacterAnimSet())
 			{
-				if (UAnimSequence* GuardIdle = AnimSet->PeacefulIdleAnim.LoadSynchronous())
+				UAnimSequence* GuardIdle = AnimSet->PeacefulIdleAnim.Get();
+				if (!GuardIdle)
+				{
+					if (UCWAssetStreamingSubsystem* IdleStream = UCWAssetStreamingSubsystem::Get(this))
+					{
+						GuardIdle = IdleStream->GetOrRequestAsync(AnimSet->PeacefulIdleAnim, FName(TEXT("CoreAnimSet")));
+					}
+				}
+				if (GuardIdle)
 				{
 					CachedGuardIdle = GuardIdle;
 					return GuardIdle;

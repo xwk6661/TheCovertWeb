@@ -16,7 +16,9 @@
 
 namespace
 {
-	ECWInventoryRarityTone ToRarityTone(ECWItemRarity Rarity)
+	// 注意：Shipping 开启 Unity Build 后本文件与 CWInventoryController.cpp 会并入同一编译单元，
+	// 匿名命名空间内不能与其 ToRarityTone / CategoryLabel 同名，故加 Widget 前缀区分。
+	ECWInventoryRarityTone ToWidgetRarityTone(ECWItemRarity Rarity)
 	{
 		switch (Rarity)
 		{
@@ -27,7 +29,7 @@ namespace
 		}
 	}
 
-	const TCHAR* CategoryLabel(ECWItemCategory Category)
+	const TCHAR* WidgetCategoryLabel(ECWItemCategory Category)
 	{
 		switch (Category)
 		{
@@ -192,8 +194,8 @@ void UCWInventoryWidgetController::BuildViewModel(FCWInventoryWidgetViewModel& O
 			Data.bCanUse = Meta.bUsable;
 			Data.bReadable = Meta.bReadable;
 			Data.bCanDrop = true;
-			Data.CategoryLabel = FText::FromString(CategoryLabel(Meta.Category));
-			Data.RarityTone = ToRarityTone(Meta.Rarity);
+			Data.CategoryLabel = FText::FromString(WidgetCategoryLabel(Meta.Category));
+			Data.RarityTone = ToWidgetRarityTone(Meta.Rarity);
 			Data.IconAssetId = CWUIKitMap::ItemIcon(Stack.ItemID);
 			Data.DescriptionText = Stack.bIsStolen
 				? FText::FromString(FString::Printf(

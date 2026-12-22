@@ -3,7 +3,9 @@
 #include "Interaction/CWInteractableVisualLibrary.h"
 #include "Interaction/CWInteractableActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Character/CWCharacter.h"
 #include "Character/CWNPCCharacter.h"
@@ -19,6 +21,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Interaction/CWInteractableVisualDataAsset.h"
 
 
@@ -118,9 +121,37 @@ void UCWInteractableVisualLibrary::ApplyVisualStyling(ACWInteractableActor* Targ
 		{
 			if (!Part.MeshOverride.IsNull())
 			{
-				if (UStaticMesh* Override = Part.MeshOverride.LoadSynchronous())
+				if (UStaticMesh* Override = Part.MeshOverride.Get())
 				{
 					Comp->SetStaticMesh(Override);
+				}
+				else
+				{
+					if (Settings)
+					{
+						if (UStaticMesh* FallbackMesh = Settings->ResolveWhiteboxMesh(Part.Shape))
+						{
+							Comp->SetStaticMesh(FallbackMesh);
+						}
+					}
+					if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(Target))
+					{
+						TWeakObjectPtr<UStaticMeshComponent> WeakComp(Comp);
+						const FSoftObjectPath MeshPath = Part.MeshOverride.ToSoftObjectPath();
+						Streaming->RequestSingleAssetAsync(
+							FName(TEXT("InteractableVisuals")),
+							MeshPath,
+							FStreamableDelegate::CreateLambda([WeakComp, MeshPath]()
+							{
+								if (UStaticMeshComponent* TargetComp = WeakComp.Get())
+								{
+									if (UStaticMesh* AsyncMesh = Cast<UStaticMesh>(MeshPath.ResolveObject()))
+									{
+										TargetComp->SetStaticMesh(AsyncMesh);
+									}
+								}
+							}));
+					}
 				}
 			}
 			else if (Settings)

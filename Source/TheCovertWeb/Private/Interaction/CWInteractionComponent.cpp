@@ -13,7 +13,6 @@
 #include "Simulation/CWWorldState.h"
 #include "Simulation/CWSpatialRegistrySubsystem.h"
 #include "Simulation/Quest/CWPreemptiveFactTracker.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "CollisionQueryParams.h"
@@ -153,12 +152,14 @@ ACWItemActor* UCWInteractionComponent::FindBestInteractable(
 	float BestScore = MAX_FLT;
 	const float CosHalfAngle = FMath::Cos(FMath::DegreesToRadians(MagneticSnapMaxAngle));
 
-	// 注：ACWItemActor 未纳入 UCWSpatialRegistrySubsystem（当前仅索引 NPC 与 Interactable），
-	// 故此处保留物品层扫描；仅发生在「磁性吸附」候选判定（TraceDistance 内、玩家输入节流路径），
-	// 后续若将 ItemActor 注册进空间网格可一并迁移。
-	for (TActorIterator<ACWItemActor> It(World); It; ++It)
+	// 走 UCWSpatialRegistrySubsystem::ItemGrid 2D 网格邻域裁剪（彻底消除全图 TActorIterator）
+	TArray<ACWItemActor*> NearbyItems;
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
 	{
-		ACWItemActor* Candidate = *It;
+		Spatial->QueryItemsInRadius(PawnLocation, TraceDistance, NearbyItems);
+	}
+	for (ACWItemActor* Candidate : NearbyItems)
+	{
 		if (!Candidate || Candidate->IsHidden() || Candidate == GetOwner())
 		{
 			continue;

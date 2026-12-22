@@ -7,7 +7,8 @@ public class TheCovertWeb : ModuleRules
 	public TheCovertWeb(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		bUseUnity = false;
+		// 开发期关闭 Unity Build 以保证头文件自包含卫生；Shipping / Test 构建启用 Unity Build 加速全量编译
+		bUseUnity = (Target.Configuration == UnrealTargetConfiguration.Shipping || Target.Configuration == UnrealTargetConfiguration.Test);
 
 		PublicIncludePaths.AddRange(new string[]
 		{
@@ -47,7 +48,9 @@ public class TheCovertWeb : ModuleRules
 			"SlateCore",
 			"UMG",
 			// L1 全局配置层（UCWProjectSettings : UDeveloperSettings）
-			"DeveloperSettings"
+			"DeveloperSettings",
+			// UE 5.9 起 UParticleSystem 位于 Cascade 插件的 CascadeRuntime 模块（战斗火花粒子 TSoftObjectPtr 引用）
+			"CascadeRuntime"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

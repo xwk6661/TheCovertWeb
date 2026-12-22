@@ -8,7 +8,7 @@
 UCWSmartObjectComponent::UCWSmartObjectComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	AlertScore = 0.0f;
 	AlertState = ECWAlertState::Hidden;
@@ -82,6 +82,7 @@ void UCWSmartObjectComponent::TriggerDanger()
 	if (AlertState != ECWAlertState::Danger)
 	{
 		AlertState = ECWAlertState::Danger;
+		SetComponentTickEnabled(false);
 		UE_LOG(LogCW, Warning, TEXT("[SmartObject] %s 强制切入 DANGER 危险交战状态！"), *SmartObjectID.ToString());
 		OnAlertStateChanged.Broadcast(AlertState, AlertScore);
 	}
@@ -91,6 +92,7 @@ void UCWSmartObjectComponent::ResetAlert()
 {
 	AlertScore = 0.0f;
 	AlertState = ECWAlertState::Hidden;
+	SetComponentTickEnabled(false);
 	OnAlertStateChanged.Broadcast(AlertState, AlertScore);
 }
 
@@ -242,6 +244,7 @@ void UCWSmartObjectComponent::UpdateAlertStateFromScore()
 
 	if (OldState != AlertState)
 	{
+		SetComponentTickEnabled(AlertState == ECWAlertState::Caution);
 		UE_LOG(LogCW, Log, TEXT("[SmartObject] %s 警戒状态切换: %d -> %d (积分: %.1f)"),
 			*SmartObjectID.ToString(), (int32)OldState, (int32)AlertState, AlertScore);
 		OnAlertStateChanged.Broadcast(AlertState, AlertScore);

@@ -4,15 +4,19 @@
 #include "Inventory/CWItemVisualDataAsset.h"
 #include "Core/CWVisualStylingTypes.h"
 #include "Components/StaticMeshComponent.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "TimerManager.h"
 #include "Core/CWLog.h"
 #include "Core/CWProjectSettings.h"
+#include "Simulation/CWSpatialRegistrySubsystem.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 ACWItemActor::ACWItemActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComponent"));
 	RootComponent = MeshComponent;
@@ -87,14 +91,33 @@ void ACWItemActor::BeginPlay()
 
 	ApplyStyle();
 
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		Spatial->RegisterItem(this);
+	}
+
 	if (bSimulatingPhysics)
 	{
 		WakePhysicalItem();
 	}
 	else
 	{
+		SetActorTickEnabled(false);
 		PutPhysicalItemToSleep();
 	}
+}
+
+void ACWItemActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (GetWorld() && GetWorldTimerManager().IsTimerActive(SleepTimerHandle))
+	{
+		GetWorldTimerManager().ClearTimer(SleepTimerHandle);
+	}
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		Spatial->UnregisterItem(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 static UMaterialInstanceDynamic* CreateItemMaterial(UObject* Outer, const FLinearColor& Color, float Roughness = 0.5f, float Metallic = 0.0f)
@@ -161,9 +184,37 @@ void ACWItemActor::ApplyStyle()
 			{
 				if (!Part.MeshOverride.IsNull())
 				{
-					if (UStaticMesh* Override = Part.MeshOverride.LoadSynchronous())
+					if (UStaticMesh* Override = Part.MeshOverride.Get())
 					{
 						Comp->SetStaticMesh(Override);
+					}
+					else
+					{
+						if (Settings)
+						{
+							if (UStaticMesh* FallbackMesh = Settings->ResolveWhiteboxMesh(Part.Shape))
+							{
+								Comp->SetStaticMesh(FallbackMesh);
+							}
+						}
+						if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this))
+						{
+							TWeakObjectPtr<UStaticMeshComponent> WeakComp(Comp);
+							const FSoftObjectPath MeshPath = Part.MeshOverride.ToSoftObjectPath();
+							Streaming->RequestSingleAssetAsync(
+								FName(TEXT("ItemVisuals")),
+								MeshPath,
+								FStreamableDelegate::CreateLambda([WeakComp, MeshPath]()
+								{
+									if (UStaticMeshComponent* TargetComp = WeakComp.Get())
+									{
+										if (UStaticMesh* AsyncMesh = Cast<UStaticMesh>(MeshPath.ResolveObject()))
+										{
+											TargetComp->SetStaticMesh(AsyncMesh);
+										}
+									}
+								}));
+						}
 					}
 				}
 				else if (Settings)
@@ -273,6 +324,10 @@ void ACWItemActor::OnComponentHit(
 void ACWItemActor::DropFrom(const FVector& SpawnLocation, const FVector& InitialVelocity)
 {
 	SetActorLocation(SpawnLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		Spatial->UpdateItemLocation(this);
+	}
 	WakePhysicalItem();
 
 	if (MeshComponent)
@@ -295,6 +350,11 @@ void ACWItemActor::PutPhysicalItemToSleep()
 	bIsAsleep = true;
 	bSimulatingPhysics = false;
 	RestAccumulatedTime = 0.0f;
+	SetActorTickEnabled(false);
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		Spatial->UpdateItemLocation(this);
+	}
 
 	if (GetWorld() && GetWorldTimerManager().IsTimerActive(SleepTimerHandle))
 	{
@@ -317,6 +377,7 @@ void ACWItemActor::WakePhysicalItem()
 	bIsAsleep = false;
 	bSimulatingPhysics = true;
 	RestAccumulatedTime = 0.0f;
+	SetActorTickEnabled(true);
 
 	if (GetWorld() && GetWorldTimerManager().IsTimerActive(SleepTimerHandle))
 	{

@@ -16,6 +16,7 @@
 UCWTargetingComponent::UCWTargetingComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	MaxLockOnDistance = 1800.0f;
 	BreakLockDistance = 2400.0f;
@@ -145,6 +146,7 @@ void UCWTargetingComponent::ToggleLockOn()
 			bIsLockedOn = true;
 			LockedTargetActor = BestTarget;
 			LineOfSightLostTimer = 0.0f;
+			SetComponentTickEnabled(true);
 			OnTargetLockChanged.Broadcast(BestTarget);
 
 			if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
@@ -179,6 +181,7 @@ void UCWTargetingComponent::BreakLock()
 	bIsLockedOn = false;
 	LockedTargetActor = nullptr;
 	LineOfSightLostTimer = 0.0f;
+	SetComponentTickEnabled(false);
 	OnTargetLockChanged.Broadcast(nullptr);
 
 	// 恢复自由角色朝向
@@ -248,13 +251,7 @@ AActor* UCWTargetingComponent::FindBestLockOnTarget(float SwitchDirection) const
 			continue;
 		}
 
-		// 视线通畅性初检
-		if (!HasLineOfSightTo(NPC))
-		{
-			continue;
-		}
-
-		// 切锁方向过滤 (向左切锁仅选左侧候选者，向右切锁仅选右侧候选者)
+		// 切锁方向过滤 (纯点积，置于昂贵物理射线检测之前减少无效 Trace)
 		if (SwitchDirection != 0.0f)
 		{
 			const float RightDot = FVector::DotProduct(CamRight, ToTarget);
@@ -266,6 +263,12 @@ AActor* UCWTargetingComponent::FindBestLockOnTarget(float SwitchDirection) const
 			{
 				continue;
 			}
+		}
+
+		// 视线通畅性初检
+		if (!HasLineOfSightTo(NPC))
+		{
+			continue;
 		}
 
 		// 评分公式：偏角惩罚 + 距离惩罚

@@ -2,6 +2,9 @@
 
 #include "Combat/CWCombatComponent.h"
 #include "Character/CWCharacterAnimSetDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Core/CWProjectSettings.h"
 #include "Combat/CWCombatTraceSolver.h"
 #include "Combat/CWCombatAnimationLibrary.h"
@@ -23,7 +26,6 @@
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Core/CWLog.h"
 #include "DrawDebugHelpers.h"
@@ -34,8 +36,12 @@
 
 namespace
 {
-	/** @brief 战斗动作状态的可读名称，用于出招被拒时的诊断日志（与 CWCombatComponent.cpp 内的同名辅助保持一致） */
-	const TCHAR* CombatStateToText(ECWCombatActionState State)
+	/**
+	 * @brief 战斗动作状态的可读名称，用于出招被拒时的诊断日志
+	 * 注意：Shipping 开启 Unity Build 后本文件与 CWCombatComponent.cpp 会并入同一编译单元，
+	 * 匿名命名空间内不能与其中的 CombatStateToText 同名，故改名区分。
+	 */
+	const TCHAR* CombatActionStateToText(ECWCombatActionState State)
 	{
 		switch (State)
 		{
@@ -107,7 +113,7 @@ bool UCWCombatComponent::RequestLightAttack()
 	{
 		// 诊断日志：明确告知出招被拒的原因（状态锁 / 精力不足 / 无招式表）
 		UE_LOG(LogCW, Warning, TEXT("[Combat] 轻击被拒绝: 状态=%s 精力=%.1f/%.1f 连招窗口=%s 招式表=%d 段"),
-			CombatStateToText(CurrentCombatState), CurrentStamina, MaxStamina,
+			CombatActionStateToText(CurrentCombatState), CurrentStamina, MaxStamina,
 			bIsComboWindowOpen ? TEXT("OPEN") : TEXT("CLOSED"), ActiveCombo.Num());
 	}
 
@@ -136,7 +142,7 @@ bool UCWCombatComponent::RequestHeavyAttack()
 	else
 	{
 		UE_LOG(LogCW, Warning, TEXT("[Combat] 重击被拒绝: 状态=%s 精力=%.1f/%.1f 动画=%s"),
-			CombatStateToText(CurrentCombatState), CurrentStamina, MaxStamina,
+			CombatActionStateToText(CurrentCombatState), CurrentStamina, MaxStamina,
 			(Heavy.Montage || Heavy.AnimSequence) ? TEXT("已配置") : TEXT("缺失"));
 	}
 	return false;
@@ -180,6 +186,10 @@ bool UCWCombatComponent::EquipWeapon(UCWWeaponDataAsset* NewWeapon)
 
 	CurrentWeapon = NewWeapon;
 	CurrentComboIndex = 0;
+	if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(GetOwner()))
+	{
+		Streaming->PreloadWeaponPresentationAsync(NewWeapon);
+	}
 
 	if (NewWeapon->LightAttackCombo.Num() > 0)
 	{
@@ -494,7 +504,22 @@ void UCWCombatComponent::EndCurrentCombatAction()
 
 bool UCWCombatComponent::ExecuteAttack(const FCWAttackData& AttackData)
 {
-	return UCWCombatTraceSolver::ExecuteAttack(this, AttackData);
+	const bool bStarted = UCWCombatTraceSolver::ExecuteAttack(this, AttackData);
+	if (bStarted && GetOwner())
+	{
+		const FVector Origin = GetOwner()->GetActorLocation();
+		const FVector Forward = GetOwner()->GetActorForwardVector();
+		OnCombatFeedbackCue.Broadcast(FName(TEXT("Combat.Feedback.Swing")), Origin, Forward);
+		if (CurrentWeapon && !CurrentWeapon->SwingSFX.IsNull())
+		{
+			UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(GetOwner());
+			if (USoundBase* SwingSfx = Streaming ? Streaming->GetOrRequestAsync(CurrentWeapon->SwingSFX, FName(TEXT("CombatPresentation"))) : CurrentWeapon->SwingSFX.Get())
+			{
+				UGameplayStatics::PlaySoundAtLocation(GetWorld(), SwingSfx, Origin);
+			}
+		}
+	}
+	return bStarted;
 }
 
 void UCWCombatComponent::ProcessPrecisionHit(const FHitResult& SweepHit, const FVector& SwingDirection, float Damage, float PoiseDamage)
@@ -589,14 +614,28 @@ void UCWCombatComponent::ApplyAnimSetDefaults(const UCWCharacterAnimSetDataAsset
 		return;
 	}
 
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(GetOwner());
+	if (Streaming)
+	{
+		Streaming->PreloadCharacterAnimSetAsync(AnimSet, FName(TEXT("CoreAnimSet")));
+	}
+	auto ResolveSoft = [Streaming](const auto& SoftPtr, const TCHAR* Tag)
+	{
+		if (auto* Loaded = SoftPtr.Get())
+		{
+			return Loaded;
+		}
+		return Streaming ? Streaming->ResolveWithTrackedFallback(SoftPtr, Tag) : SoftPtr.LoadSynchronous();
+	};
+
 	// 只填充"当前为空"的槽位：蓝图为单个角色显式指派的动作优先于动作集默认值
 	if (!DodgeAnimSequence)
 	{
-		DodgeAnimSequence = AnimSet->DodgeAnim.LoadSynchronous();
+		DodgeAnimSequence = ResolveSoft(AnimSet->DodgeAnim, TEXT("Combat.DodgeAnim"));
 	}
 	if (!BlockAnimSequence)
 	{
-		BlockAnimSequence = AnimSet->BlockAnim.LoadSynchronous();
+		BlockAnimSequence = ResolveSoft(AnimSet->BlockAnim, TEXT("Combat.BlockAnim"));
 		if (BlockAnimSequence)
 		{
 			BlockPoseTime = AnimSet->BlockPoseTime;
@@ -604,15 +643,15 @@ void UCWCombatComponent::ApplyAnimSetDefaults(const UCWCharacterAnimSetDataAsset
 	}
 	if (!HitReactAnimSequence)
 	{
-		HitReactAnimSequence = AnimSet->HitReactLight.LoadSynchronous();
+		HitReactAnimSequence = ResolveSoft(AnimSet->HitReactLight, TEXT("Combat.HitReactLight"));
 	}
 	if (!HeavyHitReactAnimSequence)
 	{
-		HeavyHitReactAnimSequence = AnimSet->HitReactHeavy.LoadSynchronous();
+		HeavyHitReactAnimSequence = ResolveSoft(AnimSet->HitReactHeavy, TEXT("Combat.HitReactHeavy"));
 	}
 
-	UAnimMontage* ComboMontage = AnimSet->ComboMontage.LoadSynchronous();
-	UAnimMontage* ChargedMontage = AnimSet->ChargedMontage.LoadSynchronous();
+	UAnimMontage* ComboMontage = ResolveSoft(AnimSet->ComboMontage, TEXT("Combat.ComboMontage"));
+	UAnimMontage* ChargedMontage = ResolveSoft(AnimSet->ChargedMontage, TEXT("Combat.ChargedMontage"));
 
 	// 招式表在构造函数里已建好骨架（数值与段名），此处只补蒙太奇指针
 	for (FCWAttackData& Attack : LightAttackCombo)

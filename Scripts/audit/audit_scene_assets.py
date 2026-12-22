@@ -65,11 +65,11 @@ HOT_FILES = (
     "CWKnowledgePropagationSubsystem.cpp",
     "CWHUD.cpp",
     "CWTargetingComponent.cpp",
+    "CWInteractionComponent.cpp",
 )
 
 # ---- 4) 豁免登记（仅报告，不计入失败） ----
 EXEMPT_FILES = {
-    "CWInteractionComponent.cpp": "物品吸附扫描（交互候选求值级，非每帧；v4.2 视规模扩 ItemGrid）",
     "CWCombatComponent.cpp": "调试可视化（对齐 CWVisualProbeSubsystem 豁免口径）",
     "CWSaveSerializer.cpp": "存读档一次性扫描",
     "CWTownSceneBuilder.cpp": "场景构建期一次性扫描",
@@ -93,6 +93,16 @@ SYNC_LOAD_RE = re.compile(
     r"|\bFClassFinder\s*<"
 )
 SYNC_LOAD_EXEMPT = ("/Benchmark/",)
+
+# 软引用同步加载棘轮（防止新增 LoadSynchronous / TryLoad 回归；保持现有 sync_asset_loads=0 不变）
+SOFT_SYNC_LOAD_RE = re.compile(
+    r"\bLoadSynchronous\s*\("
+    r"|\bTryLoad(?:Class)?\s*\("
+    r"|\bStaticLoadClass\s*\("
+    r"|\bLoadClass\s*<"
+    r"|\bLoadPackage\s*\("
+    r"|\bRequestSyncLoad\s*\("
+)
 
 # Runtime 内 WITH_EDITOR 资产改造：白名单仅保留"非资产改造"的编辑器标签读取
 EDITOR_BLOCK_RE = re.compile(r"^\s*#\s*if\s+WITH_EDITOR")
@@ -252,6 +262,7 @@ def main() -> int:
     baseline = load_baseline()
     g4 = scan(ASSET_PATH_RE, ASSET_PATH_EXEMPT)
     g5 = scan(SYNC_LOAD_RE, SYNC_LOAD_EXEMPT)
+    g5b = scan(SOFT_SYNC_LOAD_RE, SYNC_LOAD_EXEMPT)
     g7 = scan(CANVAS_RE, CANVAS_EXEMPT)
     g6_runtime, g6_buildcs = check_runtime_editor_gate()
 
@@ -266,6 +277,12 @@ def main() -> int:
     for f, n, l in g5[:8]:
         print(f"    {f}:{n}  {l[:100]}")
     failures += 1 if g5_fail else 0
+
+    print(f"[5b] 软引用同步加载棘轮门（LoadSynchronous / TryLoad / LoadPackage）")
+    g5b_fail, g5b_base, _ = ratchet_gate("    实测", "soft_sync_loads", len(g5b), baseline, "")
+    for f, n, l in g5b[:5]:
+        print(f"    {f}:{n}  {l[:100]}")
+    failures += 1 if g5b_fail else 0
 
     print("[6] Runtime 编辑器资产改造门（硬门：期望 0）")
     print(f"    Runtime `#if WITH_EDITOR` 资产改造块: {len(g6_runtime)}（期望 0）")
@@ -292,6 +309,7 @@ def main() -> int:
     current_metrics = {
         "hardcoded_asset_paths": {"count": len(g4), "target": 0, "phase": "P1"},
         "sync_asset_loads": {"count": len(g5), "target": 0, "phase": "P1"},
+        "soft_sync_loads": {"count": len(g5b), "target": 0, "phase": "P2"},
         "immediate_mode_draws": {"count": len(g7), "target": 0, "phase": "P3"},
     }
     if args.update_baseline:

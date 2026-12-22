@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 
+#if !UE_BUILD_SHIPPING
 static UCWWorldClockSubsystem* GetCWClock(UWorld* World)
 {
 	return World ? World->GetSubsystem<UCWWorldClockSubsystem>() : nullptr;
@@ -91,6 +92,7 @@ static FAutoConsoleCommandWithWorldAndArgs GCmdPauseClock(
 		Clock->SetClockPaused(bPause);
 		UE_LOG(LogConsoleResponse, Display, TEXT("[cw.PauseClock] Paused=%s"), bPause ? TEXT("true") : TEXT("false"));
 	}));
+#endif
 
 void UCWWorldClockSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

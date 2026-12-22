@@ -8,7 +8,8 @@ Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
-Build/
+# 仅忽略仓库根目录的 Unreal Build/ 产物目录；Scripts/build/ 是入库的打包脚本目录
+/Build/
 *.sln
 *.suo
 *.opensdf

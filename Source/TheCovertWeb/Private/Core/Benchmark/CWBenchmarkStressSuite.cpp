@@ -20,6 +20,9 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformMemory.h"
+#include "Core/CWAssetStreamingSubsystem.h"
+#include "Core/CWProfiling.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -410,6 +413,73 @@ bool UCWBenchmarkStressSuite::RunStressSuite(UCWBenchmarkRunner* Runner)
 
 		UE_LOG(LogCW, Display, TEXT("[WP09-P0-1] 预算分级语义校验 PASS (cap=%d | 高优@cap=%s | 低优@cap=%s | 高优@2cap=%s)"),
 			SoftBudgetCap, *HighPrioAtCap, *LowPrioAtCap, *HighPrioAtHardCap);
+	}
+
+	// =========================================================================
+	// Part E [Client P0/P1]: ParallelFor 多线程五维效用确定性校验 + 内存/流式遥测
+	// =========================================================================
+	{
+		CW_PROFILE_SCOPE(CW_Bench_ParallelMotiveVerify);
+		TArray<ACWNPCCharacter*> AllRegisteredNPCs;
+		Spatial->GetAllRegisteredNPCs(AllRegisteredNPCs, /*bAliveOnly*/ false);
+
+		TArray<FCWNPCMotiveEvalInput> EvalInputs;
+		EvalInputs.Reserve(AllRegisteredNPCs.Num());
+		for (ACWNPCCharacter* NPC : AllRegisteredNPCs)
+		{
+			if (UCWNPCPlannerComponent* Planner = NPC ? NPC->FindComponentByClass<UCWNPCPlannerComponent>() : nullptr)
+			{
+				FCWNPCMotiveEvalInput Snapshot;
+				if (Planner->CaptureMotiveEvalInput(WS, Registry, Snapshot))
+				{
+					EvalInputs.Add(Snapshot);
+				}
+			}
+		}
+
+		TArray<FCWMotiveScoreBreakdown> SerialResults;
+		TArray<FCWMotiveScoreBreakdown> ParallelResults;
+		const double TSerialStart = FPlatformTime::Seconds();
+		UCWNPCPlannerComponent::EvaluateFiveMotivesBatchParallel(EvalInputs, SerialResults, /*bForceSerial*/ true);
+		const double SerialMs = (FPlatformTime::Seconds() - TSerialStart) * 1000.0;
+
+		const double TParStart = FPlatformTime::Seconds();
+		UCWNPCPlannerComponent::EvaluateFiveMotivesBatchParallel(EvalInputs, ParallelResults, /*bForceSerial*/ false);
+		const double ParallelMs = (FPlatformTime::Seconds() - TParStart) * 1000.0;
+
+		if (SerialResults.Num() != ParallelResults.Num())
+		{
+			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL E1] ParallelFor 批量输出数量不一致 (%d vs %d)"), SerialResults.Num(), ParallelResults.Num());
+			return false;
+		}
+		for (int32 i = 0; i < SerialResults.Num(); ++i)
+		{
+			const FCWMotiveScoreBreakdown& A = SerialResults[i];
+			const FCWMotiveScoreBreakdown& B = ParallelResults[i];
+			if (A.SurvivalRoutineScore != B.SurvivalRoutineScore
+				|| A.OccupationEconomyScore != B.OccupationEconomyScore
+				|| A.TerritoryOrderScore != B.TerritoryOrderScore
+				|| A.FactionLongTermScore != B.FactionLongTermScore
+				|| A.QuestStakesScore != B.QuestStakesScore
+				|| A.DominantMotive != B.DominantMotive
+				|| A.TotalScore != B.TotalScore)
+			{
+				UE_LOG(LogCW, Error, TEXT("[WP09 FAIL E2] ParallelFor 确定性校验失败 @ Index=%d"), i);
+				return false;
+			}
+		}
+
+		const FPlatformMemoryStats MemStats = FPlatformMemory::GetStats();
+		const double UsedPhysicalMB = static_cast<double>(MemStats.UsedPhysical) / (1024.0 * 1024.0);
+		const UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(World);
+		UE_LOG(LogCW, Display,
+			TEXT("[WP09-P1] ParallelFor Determinism PASS (N=%d | Serial=%.3fms | Parallel=%.3fms) | PhysMem=%.1fMB | ItemsInGrid=%d | StreamSyncFallbacks=%d"),
+			EvalInputs.Num(),
+			SerialMs,
+			ParallelMs,
+			UsedPhysicalMB,
+			Spatial->GetRegisteredItemCount(),
+			Streaming ? Streaming->GetSyncFallbackCount() : -1);
 	}
 
 	// 口径说明：StressNPCs=36 动态生成，Registered=注册表实时总数（含场景具身与装配前遗留实体）

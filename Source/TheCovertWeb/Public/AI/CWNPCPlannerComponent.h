@@ -16,6 +16,26 @@ class UCWNPCMemoryComponent;
 class ACWAIController;
 
 /**
+ * @struct FCWNPCMotiveEvalInput
+ * @brief 线程安全的纯值快照（POD），供 Worker Thread 通过 ParallelFor 并行执行五维效用打分，
+ *        严禁在并行块内访问任何 UObject 或 World 状态。
+ */
+struct THECOVERTWEB_API FCWNPCMotiveEvalInput
+{
+	float HealthPercent = 100.0f;
+	int32 BasePackageUtilityScore = INDEX_NONE;
+	bool bHasOccupationCapability = false;
+	bool bIsWorkdayHours = false;
+	bool bHasOrderCapability = false;
+	int32 MaxDeterrenceSeverity = 0;
+	int32 PlayerFactionReputation = 0;
+	bool bHasHostileFactionRelation = false;
+	float SemanticFactionImpression = 0.0f;
+	int32 ActiveImpactedQuestCount = 0;
+	int32 ActiveQuestStakeBoostSum = 0;
+};
+
+/**
  * @class UCWNPCPlannerComponent
  * @brief WP-07 确定性自主 NPC HTN 规划引擎（五维统一效用打分 + 内容包 HTN 方法分解 + 深度<=3 计划栈）
  *
@@ -51,6 +71,21 @@ public:
 	FCWMotiveScoreBreakdown EvaluateFiveMotives(
 		const UCWWorldState* WS,
 		const UCWContentRegistrySubsystem* Registry) const;
+
+	/** @brief 在 GameThread 采集只读值快照，供 ParallelFor 批量无锁并行打分 */
+	bool CaptureMotiveEvalInput(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Registry,
+		FCWNPCMotiveEvalInput& OutInput) const;
+
+	/** @brief 纯数值确定性五维效用求值（无 UObject 访问，线程安全） */
+	static FCWMotiveScoreBreakdown EvaluateFiveMotivesFromInput(const FCWNPCMotiveEvalInput& Input);
+
+	/** @brief 使用 ParallelFor 批量并行计算多个 NPC 的五维效用（按索引直写，零锁且与串行比特级一致） */
+	static void EvaluateFiveMotivesBatchParallel(
+		const TArray<FCWNPCMotiveEvalInput>& Inputs,
+		TArray<FCWMotiveScoreBreakdown>& OutResults,
+		bool bForceSerial = false);
 
 	/** @brief 评估候选 HTN 方法、分解为子任务并压入有界计划栈（同时派发当前步叶子 FCWAIPackage） */
 	UFUNCTION(BlueprintCallable, Category = "CW|HTN")
@@ -122,5 +157,6 @@ private:
 	int32 CompletedPlanCount = 0;
 	int32 InvalidatedReplanCount = 0;
 	FName LastDispatchedLeafPackageName = NAME_None;
+	TWeakObjectPtr<ACWAIController> BoundController;
 	bool bBoundToController = false;
 };

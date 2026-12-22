@@ -4,6 +4,8 @@
 #include "AI/CWAIController.h"
 #include "Character/CWNPCCharacter.h"
 #include "Interaction/CWInteractableActor.h"
+#include "Inventory/CWItemActor.h"
+#include "Core/CWProfiling.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,6 +19,8 @@ void UCWSpatialRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	InteractableGrid.Reset();
 	RegisteredNPCEntries.Reset();
 	RegisteredInteractableEntries.Reset();
+	ItemGrid.Reset();
+	RegisteredItemEntries.Reset();
 }
 
 void UCWSpatialRegistrySubsystem::Deinitialize()
@@ -27,6 +31,8 @@ void UCWSpatialRegistrySubsystem::Deinitialize()
 	InteractableGrid.Reset();
 	RegisteredNPCEntries.Reset();
 	RegisteredInteractableEntries.Reset();
+	ItemGrid.Reset();
+	RegisteredItemEntries.Reset();
 	Super::Deinitialize();
 }
 
@@ -52,6 +58,8 @@ FIntPoint UCWSpatialRegistrySubsystem::LocationToCell(const FVector& Location)
 
 void UCWSpatialRegistrySubsystem::RegisterNPC(ACWNPCCharacter* NPC)
 {
+	CW_PROFILE_SCOPE(CW_Spatial_RegisterNPC);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_SpatialGridUpdate);
 	if (!IsValid(NPC))
 	{
 		return;
@@ -66,13 +74,17 @@ void UCWSpatialRegistrySubsystem::RegisterNPC(ACWNPCCharacter* NPC)
 		{
 			if (TArray<TWeakObjectPtr<ACWNPCCharacter>>* Bucket = NPCGrid.Find(*OldCell))
 			{
-				Bucket->RemoveAll([&](const TWeakObjectPtr<ACWNPCCharacter>& Ptr)
+				Bucket->RemoveAllSwap([&](const TWeakObjectPtr<ACWNPCCharacter>& Ptr)
 				{
 					return !Ptr.IsValid() || Ptr.Get() == NPC;
 				});
+				if (Bucket->Num() == 0)
+				{
+					NPCGrid.Remove(*OldCell);
+				}
 			}
 			NPCGrid.FindOrAdd(NewCell).AddUnique(WeakNPC);
-			RegisteredNPCEntries[WeakNPC] = NewCell;
+			RegisteredNPCEntries.Add(WeakNPC, NewCell);
 		}
 	}
 	else
@@ -141,13 +153,17 @@ void UCWSpatialRegistrySubsystem::RegisterInteractable(ACWInteractableActor* Pro
 		{
 			if (TArray<TWeakObjectPtr<ACWInteractableActor>>* Bucket = InteractableGrid.Find(*OldCell))
 			{
-				Bucket->RemoveAll([&](const TWeakObjectPtr<ACWInteractableActor>& Ptr)
+				Bucket->RemoveAllSwap([&](const TWeakObjectPtr<ACWInteractableActor>& Ptr)
 				{
 					return !Ptr.IsValid() || Ptr.Get() == Prop;
 				});
+				if (Bucket->Num() == 0)
+				{
+					InteractableGrid.Remove(*OldCell);
+				}
 			}
 			InteractableGrid.FindOrAdd(NewCell).AddUnique(WeakProp);
-			RegisteredInteractableEntries[WeakProp] = NewCell;
+			RegisteredInteractableEntries.Add(WeakProp, NewCell);
 		}
 	}
 	else
@@ -256,6 +272,114 @@ ACWInteractableActor* UCWSpatialRegistrySubsystem::FindInteractableByID(FName In
 		}
 	}
 	return nullptr;
+}
+
+void UCWSpatialRegistrySubsystem::RegisterItem(ACWItemActor* Item)
+{
+	CW_PROFILE_SCOPE(CW_Spatial_RegisterItem);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_SpatialGridUpdate);
+	if (!IsValid(Item))
+	{
+		return;
+	}
+
+	const FIntPoint NewCell = LocationToCell(Item->GetActorLocation());
+	const TWeakObjectPtr<ACWItemActor> WeakItem(Item);
+	if (const FIntPoint* OldCell = RegisteredItemEntries.Find(WeakItem))
+	{
+		if (*OldCell != NewCell)
+		{
+			if (TArray<TWeakObjectPtr<ACWItemActor>>* Bucket = ItemGrid.Find(*OldCell))
+			{
+				Bucket->RemoveAllSwap([&](const TWeakObjectPtr<ACWItemActor>& Ptr)
+				{
+					return !Ptr.IsValid() || Ptr.Get() == Item;
+				});
+				if (Bucket->Num() == 0)
+				{
+					ItemGrid.Remove(*OldCell);
+				}
+			}
+			ItemGrid.FindOrAdd(NewCell).AddUnique(WeakItem);
+			RegisteredItemEntries[WeakItem] = NewCell;
+		}
+	}
+	else
+	{
+		RegisteredItemEntries.Add(WeakItem, NewCell);
+		ItemGrid.FindOrAdd(NewCell).AddUnique(WeakItem);
+	}
+}
+
+void UCWSpatialRegistrySubsystem::UnregisterItem(ACWItemActor* Item)
+{
+	if (!Item)
+	{
+		return;
+	}
+	const TWeakObjectPtr<ACWItemActor> WeakItem(Item);
+	FIntPoint OldCell;
+	if (RegisteredItemEntries.RemoveAndCopyValue(WeakItem, OldCell))
+	{
+		if (TArray<TWeakObjectPtr<ACWItemActor>>* Bucket = ItemGrid.Find(OldCell))
+		{
+			Bucket->RemoveAllSwap([&](const TWeakObjectPtr<ACWItemActor>& Ptr)
+			{
+				return !Ptr.IsValid() || Ptr.Get() == Item;
+			});
+			if (Bucket->Num() == 0)
+			{
+				ItemGrid.Remove(OldCell);
+			}
+		}
+	}
+}
+
+void UCWSpatialRegistrySubsystem::UpdateItemLocation(ACWItemActor* Item)
+{
+	RegisterItem(Item);
+}
+
+void UCWSpatialRegistrySubsystem::QueryItemsInRadius(
+	const FVector& Origin,
+	float Radius,
+	TArray<ACWItemActor*>& OutItems) const
+{
+	CW_PROFILE_SCOPE(CW_Spatial_QueryItemsInRadius);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_SpatialRadiusQuery);
+	OutItems.Reset();
+	if (Radius <= 0.0f)
+	{
+		return;
+	}
+	const float ClampedRadius = Radius;
+	const float RadiusSq = ClampedRadius * ClampedRadius;
+	const FIntPoint MinCell = LocationToCell(Origin - FVector(ClampedRadius, ClampedRadius, 0.0f));
+	const FIntPoint MaxCell = LocationToCell(Origin + FVector(ClampedRadius, ClampedRadius, 0.0f));
+
+	for (int32 CX = MinCell.X; CX <= MaxCell.X; ++CX)
+	{
+		for (int32 CY = MinCell.Y; CY <= MaxCell.Y; ++CY)
+		{
+			const TArray<TWeakObjectPtr<ACWItemActor>>* Bucket = ItemGrid.Find(FIntPoint(CX, CY));
+			if (!Bucket)
+			{
+				continue;
+			}
+			for (const TWeakObjectPtr<ACWItemActor>& WeakItem : *Bucket)
+			{
+				ACWItemActor* Item = WeakItem.Get();
+				if (!IsValid(Item))
+				{
+					continue;
+				}
+				if (FVector::DistSquared(Origin, Item->GetActorLocation()) <= RadiusSq)
+				{
+					OutItems.Add(Item);
+				}
+			}
+		}
+	}
 }
 
 void UCWSpatialRegistrySubsystem::QueryNPCsInRadius(
@@ -449,12 +573,12 @@ float UCWSpatialRegistrySubsystem::ComputeRecommendedTickInterval(const ACWNPCCh
 		return 0.0f;
 	}
 
-	const float Dist2D = FVector::Dist2D(NPC->GetActorLocation(), PlayerPawn->GetActorLocation());
-	if (Dist2D <= NearFullTickDistance)
+	const float DistSq2D = FVector::DistSquared2D(NPC->GetActorLocation(), PlayerPawn->GetActorLocation());
+	if (DistSq2D <= FMath::Square(NearFullTickDistance))
 	{
 		return 0.0f;
 	}
-	if (Dist2D <= MidThrottleDistance)
+	if (DistSq2D <= FMath::Square(MidThrottleDistance))
 	{
 		return 0.2f;
 	}
@@ -487,6 +611,15 @@ void UCWSpatialRegistrySubsystem::PruneStaleEntriesIfNeeded() const
 	for (auto It = InteractableGrid.CreateIterator(); It; ++It)
 	{
 		It.Value().RemoveAllSwap([](const TWeakObjectPtr<ACWInteractableActor>& Ptr) { return !Ptr.IsValid(); });
+		if (It.Value().Num() == 0) { It.RemoveCurrent(); }
+	}
+	for (auto It = RegisteredItemEntries.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = ItemGrid.CreateIterator(); It; ++It)
+	{
+		It.Value().RemoveAllSwap([](const TWeakObjectPtr<ACWItemActor>& Ptr) { return !Ptr.IsValid(); });
 		if (It.Value().Num() == 0) { It.RemoveCurrent(); }
 	}
 }

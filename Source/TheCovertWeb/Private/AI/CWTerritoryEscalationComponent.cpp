@@ -23,6 +23,7 @@ namespace
 UCWTerritoryEscalationComponent::UCWTerritoryEscalationComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PrimaryComponentTick.TickInterval = 0.2f;
 }
 
@@ -37,6 +38,7 @@ void UCWTerritoryEscalationComponent::ConfigureTerritoryRule(const FCWTerritoryZ
 	bHasRestrictedTerritory = !InRule.ZoneID.IsNone() && InRule.ZoneRadius > 10.0f;
 	CurrentStage = ECWTerritoryEscalationStage::None;
 	TrespassElapsedSeconds = 0.0f;
+	SetComponentTickEnabled(bHasRestrictedTerritory);
 }
 
 void UCWTerritoryEscalationComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -111,23 +113,20 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 	}
 
 	ACWCharacter* PlayerChar = Cast<ACWCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
-	if (!PlayerChar || DoesIntruderHoldValidPass(PlayerChar))
+	if (!PlayerChar)
 	{
 		if (CurrentStage != ECWTerritoryEscalationStage::None)
 		{
-			TransitionStage(ECWTerritoryEscalationStage::None, PlayerChar);
+			TransitionStage(ECWTerritoryEscalationStage::None, nullptr);
 		}
 		return;
 	}
 
-	const float DistToZone = FVector::Dist2D(PlayerChar->GetActorLocation(), TerritoryRule.ZoneCenter);
-	const bool bInsideRestricted = (DistToZone <= TerritoryRule.ZoneRadius);
-	const bool bInOuterPerimeter = (DistToZone <= TerritoryRule.ZoneRadius + 220.0f);
-
-	// 玩家处于潜行未暴露状态下给予温和容错，直到直接被视线捕捉
-	const bool bPerceivesPlayer = OwnerNPC->PerceptionComponent &&
-		OwnerNPC->PerceptionComponent->CanSeeActor(PlayerChar, TerritoryRule.LeashDistance + 250.0f, 150.0f);
-
+	// 廉价 2D 平方距离早退：远在禁区外时直接跳过全表凭证查询与视线检测
+	const float OuterRadius = TerritoryRule.ZoneRadius + 220.0f;
+	const float DistSqToZone = FVector::DistSquared2D(PlayerChar->GetActorLocation(), TerritoryRule.ZoneCenter);
+	const bool bInsideRestricted = (DistSqToZone <= FMath::Square(TerritoryRule.ZoneRadius));
+	const bool bInOuterPerimeter = (DistSqToZone <= FMath::Square(OuterRadius));
 	if (!bInsideRestricted && !bInOuterPerimeter)
 	{
 		if (CurrentStage != ECWTerritoryEscalationStage::None)
@@ -136,6 +135,19 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 		}
 		return;
 	}
+
+	if (DoesIntruderHoldValidPass(PlayerChar))
+	{
+		if (CurrentStage != ECWTerritoryEscalationStage::None)
+		{
+			TransitionStage(ECWTerritoryEscalationStage::None, PlayerChar);
+		}
+		return;
+	}
+
+	// 玩家处于潜行未暴露状态下给予温和容错，直到直接被视线捕捉
+	const bool bPerceivesPlayer = OwnerNPC->PerceptionComponent &&
+		OwnerNPC->PerceptionComponent->CanSeeActor(PlayerChar, TerritoryRule.LeashDistance + 250.0f, 150.0f);
 
 	if (!bInsideRestricted && bInOuterPerimeter)
 	{

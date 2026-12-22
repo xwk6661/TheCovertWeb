@@ -7,6 +7,9 @@
 #include "Core/CWGameModeBase.h"
 #include "Interaction/CWWorldActionService.h"
 #include "Core/CWLog.h"
+#include "Core/CWProfiling.h"
+#include "Async/ParallelFor.h"
+#include "HAL/IConsoleManager.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldClockSubsystem.h"
@@ -14,6 +17,21 @@
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Engine/World.h"
+
+namespace CWPlannerParallelDetail
+{
+	static TAutoConsoleVariable<int32> CVarEnableParallelMotive(
+		TEXT("cw.AI.EnableParallelMotive"),
+		1,
+		TEXT("启用 ParallelFor 并行计算 NPC 五维效用打分 (0=串行, 1=并行)"),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarParallelMotiveThreshold(
+		TEXT("cw.AI.ParallelMotiveThreshold"),
+		8,
+		TEXT("触发 ParallelFor 的最小 NPC 批量阈值"),
+		ECVF_Default);
+}
 
 UCWNPCPlannerComponent::UCWNPCPlannerComponent()
 {
@@ -35,6 +53,12 @@ void UCWNPCPlannerComponent::BeginPlay()
 
 void UCWNPCPlannerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ACWAIController* OldAI = BoundController.Get())
+	{
+		OldAI->OnPackageCompleted.RemoveAll(this);
+	}
+	BoundController.Reset();
+	bBoundToController = false;
 	if (UWorld* World = GetWorld())
 	{
 		if (UCWQuestWebSubsystem* QuestWeb = World->GetSubsystem<UCWQuestWebSubsystem>())
@@ -61,6 +85,12 @@ void UCWNPCPlannerComponent::RegisterHTNMethods(const TArray<FCWContentHTNMethod
 
 void UCWNPCPlannerComponent::ResetPlannerState()
 {
+	if (ACWAIController* OldAI = BoundController.Get())
+	{
+		OldAI->OnPackageCompleted.RemoveAll(this);
+	}
+	BoundController.Reset();
+	bBoundToController = false;
 	PlanStack.Reset();
 	QuestStakeBoosts.Reset();
 	StrategyTaskBoosts.Reset();
@@ -71,18 +101,24 @@ void UCWNPCPlannerComponent::ResetPlannerState()
 
 void UCWNPCPlannerComponent::EnsureControllerBound()
 {
-	if (bBoundToController)
+	ACWNPCCharacter* NPC = Cast<ACWNPCCharacter>(GetOwner());
+	ACWAIController* AI = NPC ? NPC->GetCWAIController() : nullptr;
+	if (AI && BoundController.Get() == AI)
 	{
 		return;
 	}
-	if (ACWNPCCharacter* NPC = Cast<ACWNPCCharacter>(GetOwner()))
+	if (ACWAIController* OldAI = BoundController.Get())
 	{
-		if (ACWAIController* AI = NPC->GetCWAIController())
-		{
-			AI->OnPackageCompleted.RemoveAll(this);
-			AI->OnPackageCompleted.AddUObject(this, &UCWNPCPlannerComponent::HandlePackageFinished);
-			bBoundToController = true;
-		}
+		OldAI->OnPackageCompleted.RemoveAll(this);
+	}
+	BoundController.Reset();
+	bBoundToController = false;
+	if (AI)
+	{
+		AI->OnPackageCompleted.RemoveAll(this);
+		AI->OnPackageCompleted.AddUObject(this, &UCWNPCPlannerComponent::HandlePackageFinished);
+		BoundController = AI;
+		bBoundToController = true;
 	}
 }
 
@@ -116,89 +152,59 @@ namespace
 	}
 }
 
-FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
+bool UCWNPCPlannerComponent::CaptureMotiveEvalInput(
 	const UCWWorldState* WS,
-	const UCWContentRegistrySubsystem* Registry) const
+	const UCWContentRegistrySubsystem* Registry,
+	FCWNPCMotiveEvalInput& OutInput) const
 {
-	FCWMotiveScoreBreakdown Breakdown;
+	OutInput = FCWNPCMotiveEvalInput();
 	const ACWNPCCharacter* NPC = Cast<ACWNPCCharacter>(GetOwner());
 	if (!NPC)
 	{
-		return Breakdown;
+		return false;
 	}
 
 	const UWorld* World = GetWorld();
 	const ACWAIController* AI = NPC->GetCWAIController();
 
-	// 1. Survival & Routine (演进自 ComputePackageUtilityScore + 血量危机/作息窗)
-	int32 Survival = 15;
 	if (NPC->SpecialStats)
 	{
-		const float HPPct = (NPC->SpecialStats->CurrentHealth / FMath::Max(1.0f, NPC->SpecialStats->GetMaxHealth())) * 100.0f;
-		if (HPPct < 35.0f)
-		{
-			Survival += 75;
-		}
+		OutInput.HealthPercent = (NPC->SpecialStats->CurrentHealth / FMath::Max(1.0f, NPC->SpecialStats->GetMaxHealth())) * 100.0f;
 	}
 	if (AI)
 	{
 		const FGameplayTagContainer EvalTags = AI->BuildEvaluationTagContainer();
-		const int32 BasePkgScore = AI->ComputePackageUtilityScore(AI->GetCurrentPackage(), EvalTags);
-		if (BasePkgScore != INDEX_NONE)
-		{
-			Survival = FMath::Max(Survival, BasePkgScore);
-		}
+		OutInput.BasePackageUtilityScore = AI->ComputePackageUtilityScore(AI->GetCurrentPackage(), EvalTags);
 	}
-	Breakdown.SurvivalRoutineScore = Survival;
 
-	// 2. Occupation & Economy (职业特质/工位贸易倾向)
-	int32 Occupation = 15;
-	if (NPC->Capabilities.Contains(FName(TEXT("TradeTools"))) || NPC->Capabilities.Contains(FName(TEXT("AnalyzeSubstance"))))
-	{
-		Occupation += 25;
-	}
+	OutInput.bHasOccupationCapability =
+		NPC->Capabilities.Contains(FName(TEXT("TradeTools"))) ||
+		NPC->Capabilities.Contains(FName(TEXT("AnalyzeSubstance")));
 	if (const UCWWorldClockSubsystem* Clock = World ? World->GetSubsystem<UCWWorldClockSubsystem>() : nullptr)
 	{
 		const float Hr = Clock->GetCurrentHour();
-		if (Hr >= 6.0f && Hr <= 20.0f)
-		{
-			Occupation += 15;
-		}
+		OutInput.bIsWorkdayHours = (Hr >= 6.0f && Hr <= 20.0f);
 	}
-	Breakdown.OccupationEconomyScore = Occupation;
 
-	// 3. Territory & Order (守备/治安职能 + 本地目击证据记忆)
-	int32 Territory = 10;
-	if (NPC->Capabilities.Contains(FName(TEXT("EnforceLaw"))) || NPC->Capabilities.Contains(FName(TEXT("UnlockAccess"))))
-	{
-		Territory += 30;
-	}
+	OutInput.bHasOrderCapability =
+		NPC->Capabilities.Contains(FName(TEXT("EnforceLaw"))) ||
+		NPC->Capabilities.Contains(FName(TEXT("UnlockAccess")));
 	if (const UCWNPCMemoryComponent* MemComp = NPC->GetMemoryComponent())
 	{
-		if (MemComp->GetMaxDeterrenceSeverity() >= 70)
-		{
-			Territory += 40;
-		}
+		OutInput.MaxDeterrenceSeverity = MemComp->GetMaxDeterrenceSeverity();
 	}
-	Breakdown.TerritoryOrderScore = Territory;
 
-	// 4. Faction & LongTermGoal (Semantic Memory + FactionMatrix/Reputation)
-	int32 FactionScore = 10;
 	const FName FactionID = ResolveNPCFactionID(NPC, Registry);
 	if (WS && !FactionID.IsNone())
 	{
-		const int32 PlayerRep = WS->GetFactionReputation(FactionID);
-		if (PlayerRep <= -25)
-		{
-			FactionScore += 35;
-		}
+		OutInput.PlayerFactionReputation = WS->GetFactionReputation(FactionID);
 		if (Registry)
 		{
 			for (const FCWContentFactionSpec& FSpec : Registry->GetAllFactions())
 			{
 				if (FSpec.FactionID != FactionID && WS->GetFactionRelation(FactionID, FSpec.FactionID) <= -20)
 				{
-					FactionScore += 20;
+					OutInput.bHasHostileFactionRelation = true;
 					break;
 				}
 			}
@@ -206,15 +212,12 @@ FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
 	}
 	if (const UCWNPCMemoryComponent* MemComp = NPC->GetMemoryComponent())
 	{
-		if (!FactionID.IsNone() && MemComp->GetSemanticFactionImpression(FactionID) <= -20.0f)
+		if (!FactionID.IsNone())
 		{
-			FactionScore += 25;
+			OutInput.SemanticFactionImpression = MemComp->GetSemanticFactionImpression(FactionID);
 		}
 	}
-	Breakdown.FactionLongTermScore = FactionScore;
 
-	// 5. Dynamic QuestStakes (活跃/潜伏任务涉及此 NPC 或认知记忆关联未结案任务)
-	int32 QuestStakes = 0;
 	if (WS)
 	{
 		if (const UCWQuestWebSubsystem* QuestWeb = World ? World->GetSubsystem<UCWQuestWebSubsystem>() : nullptr)
@@ -226,7 +229,7 @@ FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
 				{
 					if (RT->Lifecycle == ECWQuestLifecycle::Active || RT->Lifecycle == ECWQuestLifecycle::Latent)
 					{
-						QuestStakes += 35;
+						++OutInput.ActiveImpactedQuestCount;
 					}
 				}
 			}
@@ -237,12 +240,72 @@ FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
 			{
 				if (RT->Lifecycle == ECWQuestLifecycle::Active || RT->Lifecycle == ECWQuestLifecycle::Latent)
 				{
-					QuestStakes += BoostPair.Value;
+					OutInput.ActiveQuestStakeBoostSum += BoostPair.Value;
 				}
 			}
 		}
 	}
-	Breakdown.QuestStakesScore = QuestStakes;
+	return true;
+}
+
+FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotivesFromInput(const FCWNPCMotiveEvalInput& Input)
+{
+	FCWMotiveScoreBreakdown Breakdown;
+
+	// 1. Survival & Routine
+	int32 Survival = 15;
+	if (Input.HealthPercent < 35.0f)
+	{
+		Survival += 75;
+	}
+	if (Input.BasePackageUtilityScore != INDEX_NONE)
+	{
+		Survival = FMath::Max(Survival, Input.BasePackageUtilityScore);
+	}
+	Breakdown.SurvivalRoutineScore = Survival;
+
+	// 2. Occupation & Economy
+	int32 Occupation = 15;
+	if (Input.bHasOccupationCapability)
+	{
+		Occupation += 25;
+	}
+	if (Input.bIsWorkdayHours)
+	{
+		Occupation += 15;
+	}
+	Breakdown.OccupationEconomyScore = Occupation;
+
+	// 3. Territory & Order
+	int32 Territory = 10;
+	if (Input.bHasOrderCapability)
+	{
+		Territory += 30;
+	}
+	if (Input.MaxDeterrenceSeverity >= 70)
+	{
+		Territory += 40;
+	}
+	Breakdown.TerritoryOrderScore = Territory;
+
+	// 4. Faction & LongTermGoal
+	int32 FactionScore = 10;
+	if (Input.PlayerFactionReputation <= -25)
+	{
+		FactionScore += 35;
+	}
+	if (Input.bHasHostileFactionRelation)
+	{
+		FactionScore += 20;
+	}
+	if (Input.SemanticFactionImpression <= -20.0f)
+	{
+		FactionScore += 25;
+	}
+	Breakdown.FactionLongTermScore = FactionScore;
+
+	// 5. Dynamic QuestStakes
+	Breakdown.QuestStakesScore = (Input.ActiveImpactedQuestCount * 35) + Input.ActiveQuestStakeBoostSum;
 
 	const struct { ECWMotiveCategory Cat; int32 Val; } Pairs[] = {
 		{ ECWMotiveCategory::SurvivalRoutine,     Breakdown.SurvivalRoutineScore },
@@ -266,6 +329,45 @@ FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
 	Breakdown.DominantMotive = BestCat;
 	Breakdown.TotalScore = Sum;
 	return Breakdown;
+}
+
+FCWMotiveScoreBreakdown UCWNPCPlannerComponent::EvaluateFiveMotives(
+	const UCWWorldState* WS,
+	const UCWContentRegistrySubsystem* Registry) const
+{
+	CW_PROFILE_SCOPE(CW_HTN_EvaluateFiveMotives);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_HTNEvaluateMotives);
+	FCWNPCMotiveEvalInput Input;
+	if (!CaptureMotiveEvalInput(WS, Registry, Input))
+	{
+		return FCWMotiveScoreBreakdown();
+	}
+	return EvaluateFiveMotivesFromInput(Input);
+}
+
+void UCWNPCPlannerComponent::EvaluateFiveMotivesBatchParallel(
+	const TArray<FCWNPCMotiveEvalInput>& Inputs,
+	TArray<FCWMotiveScoreBreakdown>& OutResults,
+	bool bForceSerial)
+{
+	CW_PROFILE_SCOPE(CW_HTN_EvaluateFiveMotivesBatchParallel);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_HTNParallelBatch);
+
+	const int32 Count = Inputs.Num();
+	OutResults.SetNum(Count);
+	if (Count == 0)
+	{
+		return;
+	}
+
+	const bool bEnableParallel = !bForceSerial
+		&& CWPlannerParallelDetail::CVarEnableParallelMotive.GetValueOnAnyThread() != 0
+		&& Count >= FMath::Max(1, CWPlannerParallelDetail::CVarParallelMotiveThreshold.GetValueOnAnyThread());
+
+	ParallelFor(Count, [&Inputs, &OutResults](int32 Index)
+	{
+		OutResults[Index] = EvaluateFiveMotivesFromInput(Inputs[Index]);
+	}, !bEnableParallel);
 }
 
 bool UCWNPCPlannerComponent::CheckFramePreconditions(
@@ -384,6 +486,8 @@ int32 UCWNPCPlannerComponent::ScoreMethodUtility(
 
 bool UCWNPCPlannerComponent::EvaluateAndPlan(bool bForceReplan)
 {
+	CW_PROFILE_SCOPE(CW_HTN_EvaluateAndPlan);
+	CW_SCOPE_CYCLE_COUNTER(STAT_CW_HTNEvaluateAndPlan);
 	EnsureControllerBound();
 	ACWNPCCharacter* NPC = Cast<ACWNPCCharacter>(GetOwner());
 	UWorld* World = GetWorld();
@@ -771,7 +875,7 @@ void UCWNPCPlannerComponent::NotifyQuestStakeSignal(FName QuestID, int32 StakeBo
 {
 	if (!QuestID.IsNone())
 	{
-		QuestStakeBoosts.Add(QuestID, StakeBoost);
+		QuestStakeBoosts.Add(QuestID, FMath::Clamp(StakeBoost, -100, 100));
 	}
 	EvaluateAndPlan(false);
 }

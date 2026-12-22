@@ -13,6 +13,7 @@
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Interaction/CWSmartObjectRegistrySubsystem.h"
+#include "Simulation/CWSpatialRegistrySubsystem.h"
 #include "AI/CWAIController.h"
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCMemoryComponent.h"
@@ -1012,6 +1013,10 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 				ItemObj->TryGetNumberField(TEXT("Roll"), Roll);
 				ItemActor->SetActorLocationAndRotation(
 					FVector(LocX, LocY, LocZ), FRotator(Pitch, Yaw, Roll), false, nullptr, ETeleportType::ResetPhysics);
+				if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
+				{
+					Spatial->UpdateItemLocation(ItemActor);
+				}
 				int32 SavedCount = ItemActor->Count;
 				if (ItemObj->TryGetNumberField(TEXT("Count"), SavedCount)) { ItemActor->Count = SavedCount; }
 				bool bStolen = ItemActor->bIsStolen;

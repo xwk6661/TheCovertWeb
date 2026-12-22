@@ -66,10 +66,10 @@ public:
 	/** @brief 全局开关（`cw.UI.Textures 0` 可随时回退到纯程序绘制，便于 A/B 对照） */
 	static bool IsUIKitEnabled();
 
-private:
-	/** @brief 素材 ID → 包路径 */
+	/** @brief 素材 ID → 包路径（供异步预加载等外部调用方复用同一路径口径） */
 	static FString MakePackagePath(FName AssetId, FName Folder);
 
+private:
 	void BuildIndex() const;
 
 	/** @brief 常量表索引：ID → 行指针（懒构建，故 mutable） */

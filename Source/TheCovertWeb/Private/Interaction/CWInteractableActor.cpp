@@ -2,6 +2,7 @@
 
 #include "Interaction/CWInteractableActor.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Character/CWGestureLibraryDataAsset.h"
 #include "Interaction/CWInteractableVisualLibrary.h"
 #include "Interaction/CWSmartObjectComponent.h"
@@ -31,6 +32,7 @@
 ACWInteractableActor::ACWInteractableActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
@@ -276,6 +278,7 @@ void ACWInteractableActor::Tick(float DeltaSeconds)
 		if (FMath::Abs(CurrentGateYaw - GateOpenTargetYaw) < 1.0f)
 		{
 			bIsOpeningGateAnimation = false;
+			SetActorTickEnabled(false);
 			GateDoorMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 			if (VisualDetailPlacard)
 			{
@@ -585,7 +588,14 @@ bool ACWInteractableActor::ExecuteInvestigation(ACWCharacter* Interactor, FStrin
 			{
 				const UCWGestureLibraryDataAsset* Lib = Cfg->ResolveGestureLibrary();
 				const FCWGestureRow* BowRow = Lib ? Lib->FindByTag(FName(TEXT("Anim.Gesture.Bow"))) : nullptr;
-				UAnimSequence* InspectSeq = BowRow ? BowRow->Anim.LoadSynchronous() : nullptr;
+				UAnimSequence* InspectSeq = BowRow ? BowRow->Anim.Get() : nullptr;
+				if (!InspectSeq && BowRow && !BowRow->Anim.IsNull())
+				{
+					if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this))
+					{
+						InspectSeq = Streaming->GetOrRequestAsync(BowRow->Anim, FName(TEXT("NPCGestures")));
+					}
+				}
 				if (InspectSeq)
 				{
 					AnimInst->PlaySlotAnimationAsDynamicMontage(InspectSeq, FName(TEXT("DefaultSlot")), 0.12f, 0.18f, 1.65f);
@@ -978,6 +988,7 @@ void ACWInteractableActor::TriggerOpenGate()
 	{
 		bIsOpened = true;
 		bIsOpeningGateAnimation = true;
+		SetActorTickEnabled(true);
 		bIsLocked = false;
 		UCWInteractionFlowDispatcher::RetractSceneBarriers(GetWorld());
 		UE_LOG(LogCW, Display, TEXT("[Interactable] 门禁触发开启: %s"), *InteractableID.ToString());
@@ -997,6 +1008,7 @@ void ACWInteractableActor::ApplySavedState(bool bInActive, bool bInOpened, bool 
 		{
 			CurrentGateYaw = GateOpenTargetYaw;
 			bIsOpeningGateAnimation = true;
+			SetActorTickEnabled(true);
 			if (GateDoorMesh)
 			{
 				GateDoorMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
@@ -1006,6 +1018,7 @@ void ACWInteractableActor::ApplySavedState(bool bInActive, bool bInOpened, bool 
 		{
 			CurrentGateYaw = 0.0f;
 			bIsOpeningGateAnimation = false;
+			SetActorTickEnabled(false);
 			if (GateDoorMesh)
 			{
 				GateDoorMesh->SetRelativeRotation(InitialGateRelativeRotation);

@@ -9,6 +9,7 @@
 #include "UObject/Package.h"
 #include "UI/CWUITheme.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 namespace CWUIKitCVars
 {
@@ -120,7 +121,11 @@ UTexture2D* UCWUIKitSubsystem::Resolve(FName AssetId)
 	}
 
 	const FString PackagePath = MakePackagePath(AssetId, FName((*RowPtr)->Folder));
-	UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *PackagePath);
+	// FSoftObjectPath 从单个字符串构造时，仅包路径（无 '.'）会得到空 AssetName，ResolveObject/LoadSynchronous 恒失败；
+	// 必须拼成 <Package>.<AssetName> 的对象路径（与 TSoftObjectPtr::ToSoftObjectPath 口径一致）。
+	const FSoftObjectPath TexPath(FString::Printf(TEXT("%s.%s"), *PackagePath, *AssetId.ToString()));
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
+	UTexture2D* Texture = Cast<UTexture2D>(Streaming ? Streaming->ResolvePathWithTrackedFallback(TexPath, TEXT("UIKit.Texture")) : TexPath.TryLoad());
 	if (!Texture)
 	{
 		if (!WarnedMissing.Contains(AssetId))

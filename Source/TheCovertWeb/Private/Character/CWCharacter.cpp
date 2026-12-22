@@ -11,6 +11,9 @@
 #include "Character/CWLocomotionComponent.h"
 #include "Character/CWCharacterAnimSetDataAsset.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
+#include "Templates/SubclassOf.h"
+#include "HAL/IConsoleManager.h"
 #include "Character/CWCharacterDebugLibrary.h"
 #include "Combat/CWCombatComponent.h"
 #include "Combat/CWTargetingComponent.h"
@@ -39,6 +42,7 @@
 #include "Combat/CWWeaponDataAsset.h"
 #include "Kismet/GameplayStatics.h"
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommand CCmdSetWalkSpeed(
 	TEXT("cw.SetWalkSpeed"),
 	TEXT("设置玩家步行基础速度 (cm/s). 示例: cw.SetWalkSpeed 220"),
@@ -150,6 +154,7 @@ static FAutoConsoleCommand CCmdToggleWalk(
 		}
 	})
 );
+#endif
 
 
 ACWCharacter::ACWCharacter()
@@ -290,17 +295,24 @@ void ACWCharacter::ApplyProjectAnimSet()
 		CombatComponent->ApplyAnimSetDefaults(AnimSet);
 	}
 
+	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
 	if (!UnarmedAnimBPClass && !AnimSet->UnarmedAnimBPClass.IsNull())
 	{
-		UnarmedAnimBPClass = AnimSet->UnarmedAnimBPClass.LoadSynchronous();
+		UnarmedAnimBPClass = Streaming
+			? Streaming->ResolveClassWithTrackedFallback(AnimSet->UnarmedAnimBPClass, TEXT("CWCharacter.UnarmedAnimBP"))
+			: TSubclassOf<UAnimInstance>(AnimSet->UnarmedAnimBPClass.Get() ? AnimSet->UnarmedAnimBPClass.Get() : Cast<UClass>(AnimSet->UnarmedAnimBPClass.ToSoftObjectPath().TryLoad()));
 	}
 	if (!CrouchAnimBPClass && !AnimSet->CrouchAnimBPClass.IsNull())
 	{
-		CrouchAnimBPClass = AnimSet->CrouchAnimBPClass.LoadSynchronous();
+		CrouchAnimBPClass = Streaming
+			? Streaming->ResolveClassWithTrackedFallback(AnimSet->CrouchAnimBPClass, TEXT("CWCharacter.CrouchAnimBP"))
+			: TSubclassOf<UAnimInstance>(AnimSet->CrouchAnimBPClass.Get() ? AnimSet->CrouchAnimBPClass.Get() : Cast<UClass>(AnimSet->CrouchAnimBPClass.ToSoftObjectPath().TryLoad()));
 	}
 	if (!DefaultMovesetAsset && !AnimSet->DefaultMoveset.IsNull())
 	{
-		DefaultMovesetAsset = AnimSet->DefaultMoveset.LoadSynchronous();
+		DefaultMovesetAsset = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->DefaultMoveset, TEXT("CWCharacter.DefaultMoveset"))
+			: (AnimSet->DefaultMoveset.Get() ? AnimSet->DefaultMoveset.Get() : Cast<UCWWeaponDataAsset>(AnimSet->DefaultMoveset.ToSoftObjectPath().TryLoad()));
 	}
 }
 

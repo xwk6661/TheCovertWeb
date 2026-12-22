@@ -2,6 +2,7 @@
 
 #include "Core/CWGameModeBase.h"
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/Scene/CWSceneSetupSubsystem.h"
 #include "Core/Scene/CWSceneDefinitionDataAsset.h"
 #include "Core/Scene/CWVisualProbeSubsystem.h"
@@ -75,6 +76,12 @@ void ACWGameModeBase::InitGame(const FString& MapName, const FString& Options, F
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 
+	// 启动异步资源流式预加载（FStreamableManager），消除运行期热路径同步 IO 卡顿
+	if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this))
+	{
+		Streaming->PreloadCoreGameplayAssets();
+	}
+
 	// 0. 应用 L1 全局配置层（Project Settings -> Game -> TheCovertWeb）的软引用默认类。
 	//    软引用解析失败时自动回退构造函数里的原生兜底类，保证任何存档/关卡都能起局。
 	if (const UCWProjectSettings* ProjectSettings = UCWProjectSettings::Get())
@@ -145,6 +152,7 @@ void ACWGameModeBase::StartPlay()
 	// 已在 Phase 0 迁出 Runtime 模块；需要修复时在编辑器执行 cw.FixupBlendSpaces
 	// 或 unreal.CWEditorAnimationTools.fixup_locomotion_blend_spaces()（TheCovertWebEditor 模块）。
 
+#if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("cwbench")) || FParse::Param(FCommandLine::Get(), TEXT("aiwbench")))
 	{
 		FString Scenario = TEXT("tes_features");
@@ -160,6 +168,7 @@ void ACWGameModeBase::StartPlay()
 		RunHeadlessBenchmark(Scenario);
 	}
 	else
+#endif
 	{
 		UWorld* World = GetWorld();
 		FString MapName = World ? World->GetMapName() : TEXT("");
@@ -200,10 +209,12 @@ void ACWGameModeBase::StartPlay()
 
 						// 可选端到端战斗探针：命令行加 -cwcombatprobe 时自动模拟一次完整三段连招，
 						// 并沿途抓取引擎截图 + 记录位移，用于无人值守验证"跟手度 / 滑步 / 飞踢姿态"。
+#if !UE_BUILD_SHIPPING
 						if (FParse::Param(FCommandLine::Get(), TEXT("cwcombatprobe")) && Combat)
 						{
 							RunCombatVisualProbe();
 						}
+#endif
 
 					// 确保 ArenaEnemy 已与玩家完成战斗锁定与战术 AI 激活
 	// 注：本处 TActorIterator 仅服务于调试探针/调试可视化，按迁移策略豁免（非运行时业务路径）。
@@ -241,26 +252,32 @@ void ACWGameModeBase::StartPlay()
 		if (FPaths::FileExists(ContentPackPath))
 		{
 			SetupContentPackScene(TEXT("Data/ContentPacks/") + CleanMapName + TEXT(".json"));
+#if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("cwsceneprobe")))
 			{
 				RunScenarioVisualProbe(CleanMapName);
 			}
+#endif
 		}
 		else if (MapName.Contains(TEXT("MinimalSandbox")))
 		{
 			SetupMinimalSandboxScene();
+#if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("cwminimalprobe")))
 			{
 				RunMinimalVisualProbe();
 			}
+#endif
 		}
 		else
 		{
 			SetupPlayableDemoScene();
+#if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("cwsandboxprobe")))
 			{
 				RunSandboxVisualProbe();
 			}
+#endif
 		}
 		}
 	}
@@ -270,12 +287,16 @@ void ACWGameModeBase::StartPlay()
 
 void ACWGameModeBase::RunHeadlessBenchmark(const FString& Scenario)
 {
+#if !UE_BUILD_SHIPPING
 	if (!BenchmarkRunner)
 	{
 		BenchmarkRunner = NewObject<UCWBenchmarkRunner>(this, TEXT("CWBenchmarkRunner"));
 		BenchmarkRunner->Initialize(this);
 	}
 	BenchmarkRunner->RunHeadlessBenchmark(Scenario);
+#else
+	(void)Scenario;
+#endif
 }
 
 
@@ -297,15 +318,23 @@ bool ACWGameModeBase::SetupContentPackScene(const FString& PackRelativePath)
 }
 void ACWGameModeBase::RunCombatVisualProbe()
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunCombatVisualProbe(this); } }
+#endif
 }
 void ACWGameModeBase::RunSandboxVisualProbe()
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunSandboxVisualProbe(this); } }
+#endif
 }
 void ACWGameModeBase::RunScenarioVisualProbe(const FString& ProbeTag)
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunScenarioVisualProbe(this, ProbeTag); } }
+#else
+	(void)ProbeTag;
+#endif
 }
 bool ACWGameModeBase::SetupMinimalSandboxScene()
 {
@@ -340,5 +369,7 @@ bool ACWGameModeBase::SetupMinimalSandboxScene()
 }
 void ACWGameModeBase::RunMinimalVisualProbe()
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunMinimalVisualProbe(this); } }
+#endif
 }

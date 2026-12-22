@@ -292,12 +292,12 @@ public:
 	 * @param PayloadJSON  附加结构化 JSON 负载字符串
 	 * @return 生成的不可变世界事件对象
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Simulation|Events")
 	/**
 	 * @brief 发射一条不可变世界事件
 	 * @param bInstigatorUnidentified [P2-5] 施害者身份未识别（目击者只见「一名穿制服的人」等遮蔽场景）
 	 * @param FactionInstigator      [P2-5] 派系级归因，bInstigatorUnidentified 为真时写入事件供派系路由
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Events")
 	FCWWorldEvent EmitEvent(
 		FGameplayTag EventTag,
 		FName InstigatorID,
@@ -305,4 +305,8 @@ public:
 		const FString& PayloadJSON = TEXT("{}"),
 		bool bInstigatorUnidentified = false,
 		FName FactionInstigator = NAME_None);
+
+private:
+	static constexpr int32 MaxEventEmitDepth = 16;
+	int32 EventEmitDepth = 0;
 };

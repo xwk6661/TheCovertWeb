@@ -1,6 +1,7 @@
 ﻿// Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/CWBenchmarkRunner.h"
+#if !UE_BUILD_SHIPPING
 #include "Core/Benchmark/CWBenchmarkSimulationSuite.h"
 #include "Core/Benchmark/CWBenchmarkWorldSuite.h"
 #include "Core/Benchmark/CWBenchmarkNarrativeSuite.h"
@@ -15,6 +16,7 @@
 #include "Core/Benchmark/CWBenchmarkMinimalSuite.h"
 #include "Core/Benchmark/CWBenchmarkBlackRiverSuite.h"
 #include "Core/Benchmark/CWBenchmarkSuiteBase.h"
+#endif
 #include "Core/CWGameModeBase.h"
 #include "UI/CWInventoryWidget.h"
 #include "Combat/CWCombatComponent.h"
@@ -75,6 +77,10 @@ void UCWBenchmarkRunner::Initialize(ACWGameModeBase* InOwner)
 
 void UCWBenchmarkRunner::RunHeadlessBenchmark(const FString& Scenario)
 {
+#if UE_BUILD_SHIPPING
+	UE_LOG(LogCW, Warning, TEXT("[Benchmark] Disabled in Shipping build: %s"), *Scenario);
+	return;
+#else
 	// 按名字注册场景，统一输出带逐条明细的 JSON 报告
 	struct FRegisteredSuiteEntry
 	{
@@ -103,7 +109,14 @@ void UCWBenchmarkRunner::RunHeadlessBenchmark(const FString& Scenario)
 		UE_LOG(LogCW, Display, TEXT("[%s] %s (%d/%d) -> %s"),
 			*Scenario, bSuitePassed ? TEXT("ALL_PASS") : TEXT("FAIL"),
 			Report.PassedCount(), Report.Cases.Num(), *(SavedDir / FoundSuite->SummaryFileName));
-		FGenericPlatformMisc::RequestExit(false);
+		if (FApp::IsUnattended())
+		{
+			FPlatformMisc::RequestExitWithStatus(false, bSuitePassed ? 0 : 1);
+		}
+		else
+		{
+			FGenericPlatformMisc::RequestExit(false);
+		}
 		return;
 	}
 
@@ -377,6 +390,7 @@ void UCWBenchmarkRunner::RunHeadlessBenchmark(const FString& Scenario)
 	{
 		FPlatformMisc::RequestExit(!bAllPassed);
 	}
+#endif
 }
 
 

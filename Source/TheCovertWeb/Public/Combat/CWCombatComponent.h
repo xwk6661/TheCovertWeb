@@ -11,6 +11,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCombatStateChanged, ECWCombatAct
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnStaminaChanged, float, CurrentStamina, float, MaxStamina);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPoiseChanged, float, CurrentPoise, float, MaxPoise);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPrecisionHitLanded, const FCWPrecisionHitResult&, HitResult);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCombatFeedbackCue, FName, CueTag, FVector, ImpactLocation, FVector, ImpactNormal);
 
 class UCWWeaponDataAsset;
 class UCWCharacterAnimSetDataAsset;
@@ -32,6 +33,7 @@ public:
 	UCWCombatComponent();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	// -------------------------------------------------------------------------
@@ -51,6 +53,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
 	FOnPrecisionHitLanded OnPrecisionHitLanded;
+
+	/** 数据驱动战斗视听反馈委托（供 Niagara / MetaSound / 蓝图表现层订阅） */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
+	FOnCombatFeedbackCue OnCombatFeedbackCue;
 
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
 	FOnWeaponEquippedSignature OnWeaponEquipped;
@@ -404,8 +410,11 @@ private:
 	// 卡肉定时器句柄
 	FTimerHandle HitStopTimerHandle;
 
-	/** 记录上一次被命中的受创实体弱指针，便于快速恢复受创实体的局部时间膨胀 */
+	/** 记录上一次被命中的受创实体弱指针 */
 	TWeakObjectPtr<AActor> LastHitVictimActor = nullptr;
+
+	/** 记录所有处于局部卡肉时间膨胀中的受创实体，防止短时间内连续命中多目标时旧目标永久滞留慢放 */
+	TArray<TWeakObjectPtr<AActor>> ActiveHitStopActors;
 	FTimerHandle CombatActionEndTimerHandle;
 	FTimerHandle ComboWindowTimerHandle;
 	FTimerHandle DodgeTimerHandle;
@@ -416,6 +425,8 @@ private:
 	FTimerHandle RiposteRecoveryTimerHandle;
 	FTimerHandle FallbackHitTimerHandle;
 	FTimerHandle FallbackRecoveryTimerHandle;
+	FTimerHandle FinisherHopTimerHandle;
+	FTimerHandle DeflectRecoveryTimerHandle;
 	void RestoreTimeDilation();
 
 	/** 当前攻击的运行时数据快照（供无 AnimNotify 蒙太奇的原生判定回退使用） */
