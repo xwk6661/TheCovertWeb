@@ -143,8 +143,6 @@ TSharedPtr<FStreamableHandle> UCWAssetStreamingSubsystem::PreloadPathsAsync(
 		return nullptr;
 	}
 
-	AsyncRequestedAssetCount += ValidPaths.Num();
-
 	const bool bNeedsCombined = PendingExistingHandles.Num() > 0;
 	TSharedPtr<FStreamableHandle> Handle = GetStreamableManager().RequestAsyncLoad(
 		ValidPaths,
@@ -156,6 +154,7 @@ TSharedPtr<FStreamableHandle> UCWAssetStreamingSubsystem::PreloadPathsAsync(
 
 	if (Handle.IsValid())
 	{
+		AsyncRequestedAssetCount += ValidPaths.Num();
 		GroupHandles.FindOrAdd(EffectiveGroup).Add(Handle);
 		for (const FSoftObjectPath& Path : ValidPaths)
 		{
@@ -178,6 +177,8 @@ TSharedPtr<FStreamableHandle> UCWAssetStreamingSubsystem::PreloadPathsAsync(
 	}
 	else if (bNeedsCombined)
 	{
+		UE_LOG(LogCW, Warning, TEXT("[AssetStreaming] RequestAsyncLoad 返回无效句柄，组=%s 新路径数=%d"),
+			*EffectiveGroup.ToString(), ValidPaths.Num());
 		TSharedPtr<FStreamableHandle> Combined = GetStreamableManager().CreateCombinedHandle(PendingExistingHandles);
 		if (Combined.IsValid())
 		{

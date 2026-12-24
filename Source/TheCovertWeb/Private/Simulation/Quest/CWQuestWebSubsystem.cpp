@@ -66,6 +66,7 @@ bool UCWQuestWebSubsystem::IsHighSalienceBoundaryEvent(const FCWWorldEvent& Even
 {
 	const FString Tag = Event.EventTag.ToString();
 	return Tag.StartsWith(TEXT("Act.Combat.Eliminated"))
+		|| Tag.StartsWith(TEXT("Act.Combat.Death"))
 		|| Tag.StartsWith(TEXT("Act.Crime."))
 		|| Tag.StartsWith(TEXT("Act.Item.Destroyed"))
 		|| Tag.StartsWith(TEXT("Act.Faction."))
@@ -493,6 +494,12 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 					SkipAct.ReasonOrSummary = TEXT("Preemptive downstream jump (Policy=Full)");
 					Batch.Actions.Add(SkipAct);
 				}
+				else if (PrevObj.JumpablePolicy == ECWJumpablePolicy::Partial)
+				{
+					// Partial 跳步保留节点待叙事补全（避免与 Full 混淆或被静默忽略）
+					UE_LOG(LogCW, Log, TEXT("[QuestWeb] 任务 %s 节点 %s 为 Partial 策略，保留供后续叙事补全。"),
+						*QID.ToString(), *PrevObj.ObjectiveID.ToString());
+				}
 			}
 		}
 
@@ -533,6 +540,65 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 
 		if (Batch.Actions.Num() > 0)
 		{
+			const bool bWillResolve = Batch.Actions.ContainsByPredicate([](const FCWQuestMutationAction& A)
+			{
+				return A.ActionType == ECWQuestMutationActionType::ResolveQuest;
+			});
+			if (bWillResolve && RuntimePtr->QuestEpoch == Batch.ExpectedQuestEpoch && RuntimePtr->Lifecycle != ECWQuestLifecycle::Resolved)
+			{
+				if (const FCWContentQuestFrameSpec* Frame = QuestFramesByID.Find(QID))
+				{
+					for (const FCWContentBeliefUpdate& Upd : Frame->BeliefUpdatesOnResolve)
+					{
+						if (Upd.BeliefKey.IsNone())
+						{
+							continue;
+						}
+						if (!Upd.NPCID.IsNone())
+						{
+							BoundSimulation->SetIsolatedNPCBelief(
+								Upd.NPCID,
+								Upd.BeliefKey,
+								Upd.Value,
+								1.0f,
+								ECWBeliefSource::DirectWitness,
+								QID);
+						}
+						if (Upd.bPropagateToFaction && Reg)
+						{
+							FName TargetFaction = NAME_None;
+							if (!Upd.NPCID.IsNone())
+							{
+								if (const FCWSceneNPCSpec* SrcSpec = Reg->FindNPCSpec(Upd.NPCID))
+								{
+									TargetFaction = SrcSpec->FactionTag;
+								}
+								else if (const FCWContentFactionSpec* FacSpec = Reg->FindFactionOfEntity(Upd.NPCID))
+								{
+									TargetFaction = FacSpec->FactionID;
+								}
+							}
+							if (!TargetFaction.IsNone())
+							{
+								for (const TPair<FName, FCWSceneNPCSpec>& NPCPair : Reg->GetNPCSpecMap())
+								{
+									if (NPCPair.Key != Upd.NPCID && NPCPair.Value.FactionTag == TargetFaction)
+									{
+										BoundSimulation->SetIsolatedNPCBelief(
+											NPCPair.Key,
+											Upd.BeliefKey,
+											Upd.Value,
+											1.0f,
+											ECWBeliefSource::HeardFromNPC,
+											Upd.NPCID);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
 			if (BoundSimulation->CommitQuestMutationBatch(Batch))
 			{
 				bAnyMutation = true;

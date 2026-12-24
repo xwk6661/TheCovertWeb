@@ -5,10 +5,16 @@
 #include "Character/CWCharacter.h"
 #include "Character/CWNPCCharacter.h"
 #include "Combat/CWCombatComponent.h"
+#include "Combat/CWTargetingComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
 #include "Inventory/CWItemActor.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
 #include "Core/CWLog.h"
+#include "Core/CWProjectSettings.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
 #include "Simulation/CWSpecialStatsComponent.h"
@@ -19,7 +25,7 @@
 
 void UCWCharacterDebugLibrary::DropTestItem(ACWCharacter* Character)
 {
-	if (!Character)
+	if (!Character || Character->bIsDead)
 	{
 		return;
 	}
@@ -52,7 +58,7 @@ void UCWCharacterDebugLibrary::DropTestItem(ACWCharacter* Character)
 
 void UCWCharacterDebugLibrary::TickFallbackMovement(ACWCharacter* Character)
 {
-	if (!Character)
+	if (!Character || Character->bIsDead)
 	{
 		return;
 	}
@@ -110,7 +116,7 @@ void UCWCharacterDebugLibrary::TickFallbackMovement(ACWCharacter* Character)
 
 void UCWCharacterDebugLibrary::TickZoneEntryMilestones(ACWCharacter* Character)
 {
-	if (!Character)
+	if (!Character || Character->bIsDead)
 	{
 		return;
 	}
@@ -163,7 +169,7 @@ void UCWCharacterDebugLibrary::TickZoneEntryMilestones(ACWCharacter* Character)
 
 void UCWCharacterDebugLibrary::TickWhiteboxMeleeSweep(ACWCharacter* Character, float DeltaTime)
 {
-	if (!Character)
+	if (!Character || Character->bIsDead)
 	{
 		return;
 	}
@@ -240,20 +246,19 @@ void UCWCharacterDebugLibrary::TickWhiteboxMeleeSweep(ACWCharacter* Character, f
 									else
 									{
 										TargetNPC->ReceiveDamage(FinalDMG, Character);
-									}
-
-									// 物理击退冲量
-									FVector KnockDir = (TargetNPC->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
-									TargetNPC->LaunchCharacter(KnockDir * 320.0f + FVector(0.f, 0.f, 140.0f), true, true);
-
-									// HUD 打击反馈：命中准心 + 浮动伤害跳字
-									APlayerController* PC = Cast<APlayerController>(Character->GetController());
-									if (PC)
-									{
-										if (ACWHUD* AIHUD = Cast<ACWHUD>(PC->GetHUD()))
+										const FVector KnockDir = (TargetNPC->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
+										if (UCharacterMovementComponent* NPCMove = TargetNPC->GetCharacterMovement())
 										{
-											AIHUD->ShowHitMarker();
-											AIHUD->AddFloatingDamage(FinalDMG, bCrit, Hit.ImpactPoint);
+											NPCMove->Velocity.X = KnockDir.X * 220.0f;
+											NPCMove->Velocity.Y = KnockDir.Y * 220.0f;
+										}
+										if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+										{
+											if (ACWHUD* AIHUD = Cast<ACWHUD>(PC->GetHUD()))
+											{
+												AIHUD->ShowHitMarker();
+												AIHUD->AddFloatingDamage(FinalDMG, bCrit, Hit.ImpactPoint);
+											}
 										}
 									}
 
@@ -299,7 +304,7 @@ void UCWCharacterDebugLibrary::TickWhiteboxMeleeSweep(ACWCharacter* Character, f
 
 void UCWCharacterDebugLibrary::ApplyCharacterDamage(ACWCharacter* Character, float DamageAmount, AActor* Attacker, float PoiseDamageOverride)
 {
-	if (!Character)
+	if (!Character || Character->bIsDead)
 	{
 		return;
 	}
@@ -328,16 +333,27 @@ void UCWCharacterDebugLibrary::ApplyCharacterDamage(ACWCharacter* Character, flo
 		// 回退路径：外部直接调用 Character->ReceiveDamage（如测试套件或原生近战）
 		if (Character->CombatComponent->bIsParryWindowOpen)
 		{
-			Character->OnParrySuccess(Attacker);
-			if (ICWCombatEntityInterface* Entity = Cast<ICWCombatEntityInterface>(Attacker))
+			bool bFacingAttacker = true;
+			if (Attacker)
 			{
-				Entity->OnDeflected(Character->GetActorLocation(), Character->GetActorForwardVector());
-				if (UCWCombatComponent* AtkCombat = Attacker->FindComponentByClass<UCWCombatComponent>())
-				{
-					AtkCombat->ApplyPoiseDamage(100.0f, Character);
-				}
+				const FVector ToAttacker = (Attacker->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
+				bFacingAttacker = FVector::DotProduct(Character->GetActorForwardVector(), ToAttacker) > 0.35f;
 			}
-			return;
+			if (bFacingAttacker)
+			{
+				Character->CombatComponent->RecoverFromParry();
+				Character->OnParrySuccess(Attacker);
+				Character->CombatComponent->TriggerHitStop(0.09f, 0.05f);
+				if (ICWCombatEntityInterface* Entity = Cast<ICWCombatEntityInterface>(Attacker))
+				{
+					Entity->OnDeflected(Character->GetActorLocation(), Character->GetActorForwardVector());
+					if (UCWCombatComponent* AtkCombat = Attacker->FindComponentByClass<UCWCombatComponent>())
+					{
+						AtkCombat->ApplyPoiseDamage(FMath::Max(100.0f, AtkCombat->MaxPoise), Character);
+					}
+				}
+				return;
+			}
 		}
 
 		if (Character->CombatComponent->CurrentCombatState == ECWCombatActionState::Blocking)
@@ -351,7 +367,7 @@ void UCWCharacterDebugLibrary::ApplyCharacterDamage(ACWCharacter* Character, flo
 			else
 			{
 				// 防御精力打崩：架势破防！
-				Character->CombatComponent->ApplyPoiseDamage(100.0f, Attacker);
+				Character->CombatComponent->ApplyPoiseDamage(FMath::Max(100.0f, Character->CombatComponent->MaxPoise), Attacker);
 				Character->OnPoiseBreak(Attacker);
 			}
 		}
@@ -413,53 +429,191 @@ void UCWCharacterDebugLibrary::ApplyCharacterDamage(ACWCharacter* Character, flo
 		Character->SpecialStats->OnSpecialStatsChanged.Broadcast();
 	}
 
-	// 角色材质红闪反馈
-	Character->DamageFlashTimer = 0.22f;
-	if (Character->AvatarMesh)
+	// 骨骼与白盒网格受击闪红 + 镜头视野抽动与震屏
+	Character->TriggerBodyVisualFlash(FLinearColor(1.0f, 0.14f, 0.12f), 0.20f);
+	Character->TriggerCameraImpact(2.6f, 8.5f);
+	if (APlayerController* ShakePC = Cast<APlayerController>(Character->GetController()))
 	{
-		UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(Character->AvatarMesh->GetMaterial(0));
-		if (DynMat)
+		if (const UCWProjectSettings* Cfg = UCWProjectSettings::Get())
 		{
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.15f, 0.15f));
+			if (UClass* ShakeClass = Cfg->HitCameraShakeClass.Get())
+			{
+				ShakePC->ClientStartCameraShake(ShakeClass, 0.90f);
+			}
 		}
 	}
 
-	// 被击退受击冲量
-	if (Attacker)
+	// 仅在绕过 ProcessPrecisionHit 直接调用 ReceiveDamage 时施加纯水平微击退，避免双重击退与离地浮空
+	if (PoiseDamageOverride < 0.0f && Attacker)
 	{
 		FVector KnockDir = (Character->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
 		if (!KnockDir.IsNearlyZero())
 		{
-			Character->LaunchCharacter(KnockDir * 200.f + FVector(0.f, 0.f, 80.f), false, false);
+			if (UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement())
+			{
+				MoveComp->Velocity.X = KnockDir.X * 180.0f;
+				MoveComp->Velocity.Y = KnockDir.Y * 180.0f;
+				if (MoveComp->IsMovingOnGround() && MoveComp->Velocity.Z > 0.0f)
+				{
+					MoveComp->Velocity.Z = 0.0f;
+				}
+			}
 		}
 	}
 
-	// HUD 伤害通知
+	// HUD 伤害飘字与目标追踪（减少顶部横幅遮挡罗盘）
 	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
 	{
 		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
 		{
-			HUD->ShowNotification(FString::Printf(TEXT("【受创】遭到敌意近战打击，损失 %.1f 点生命值！"), DamageAmount), FLinearColor(1.0f, 0.25f, 0.25f));
+			HUD->RecordCombatTarget(Attacker);
+			HUD->AddCombatCallout(
+				FString::Printf(TEXT("-%d"), FMath::RoundToInt(DamageAmount)),
+				FLinearColor(1.0f, 0.30f, 0.28f),
+				Character->GetActorLocation() + FVector(0.f, 0.f, 65.f),
+				DamageAmount >= 30.0f);
 		}
 	}
 
 	// 玩家阵亡逻辑
 	if (Character->SpecialStats && Character->SpecialStats->IsDead())
 	{
-		UE_LOG(LogCW, Warning, TEXT("[Player] Player died from combat damage!"));
-		if (Character->AvatarMesh)
+		Character->HandleDeath();
+	}
+}
+
+bool ACWCharacter::IsDead() const
+{
+	return bIsDead || (SpecialStats && SpecialStats->IsDead());
+}
+
+void ACWCharacter::HandleDeath()
+{
+	if (bIsDead)
+	{
+		return;
+	}
+	bIsDead = true;
+	bIsAttacking = false;
+	AttackTimer = 0.0f;
+	bHitAppliedThisSwing = false;
+
+	UE_LOG(LogCW, Warning, TEXT("[Player] Player died from combat damage!"));
+
+	CustomTimeDilation = 1.0f;
+	if (!FMath::IsNearlyEqual(CurrentTimeDilation, 1.0f))
+	{
+		CurrentTimeDilation = 1.0f;
+		if (UWorld* World = GetWorld())
 		{
-			Character->AvatarMesh->SetRelativeLocation(FVector(0.f, 0.f, -75.f));
-			Character->AvatarMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+			UGameplayStatics::SetGlobalTimeDilation(World, 1.0f);
 		}
-		Character->GetCharacterMovement()->DisableMovement();
-		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	}
+
+	if (TargetingComponent)
+	{
+		TargetingComponent->BreakLock();
+	}
+
+	if (CombatComponent)
+	{
+		CombatComponent->CancelAllActionsAndTimers();
+		CombatComponent->SetComponentTickEnabled(false);
+	}
+
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+		MoveComp->DisableMovement();
+	}
+
+	if (UCapsuleComponent* Cap = GetCapsuleComponent())
+	{
+		Cap->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	}
+
+	USkeletalMeshComponent* SkelMesh = GetMesh();
+	if (SkelMesh && SkelMesh->GetSkeletalMeshAsset())
+	{
+		SkelMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		if (UAnimInstance* AnimInst = SkelMesh->GetAnimInstance())
 		{
-			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			AnimInst->Montage_Stop(0.05f);
+		}
+		if (DeathAnimSequence)
+		{
+			// 单节点播放死亡动作并停在倒地末帧，防止播完自动站回待机姿势
+			SkelMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			SkelMesh->PlayAnimation(DeathAnimSequence, false);
+		}
+		else if (AvatarMesh)
+		{
+			AvatarMesh->SetRelativeLocation(FVector(0.f, 0.f, -75.f));
+			AvatarMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+		}
+	}
+	else if (AvatarMesh)
+	{
+		AvatarMesh->SetRelativeLocation(FVector(0.f, 0.f, -75.f));
+		AvatarMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	}
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+		{
+			if (HUD->IsAnyModalOpen())
 			{
-				HUD->ShowNotification(TEXT("【阵亡】生命值已耗尽！请按 [F9] 快速读取存档。"), FLinearColor(1.0f, 0.15f, 0.15f));
+				HUD->CloseAllModalStates();
 			}
+			HUD->ShowNotification(TEXT("生命值已耗尽，按 [F9] 读取存档"), FLinearColor(1.0f, 0.20f, 0.18f), 8.0f);
 		}
+	}
+}
+
+void ACWCharacter::ReviveFromLoad()
+{
+	USkeletalMeshComponent* SkelMesh = GetMesh();
+	const bool bNeedsAnimRestore = bIsDead || (SkelMesh && SkelMesh->GetAnimationMode() != EAnimationMode::AnimationBlueprint);
+
+	bIsDead = false;
+	bIsAttacking = false;
+	AttackTimer = 0.0f;
+	bHitAppliedThisSwing = false;
+	DamageFlashTimer = 0.0f;
+	bHasBodyFlashActive = false;
+	CustomTimeDilation = 1.0f;
+
+	if (UCapsuleComponent* Cap = GetCapsuleComponent())
+	{
+		Cap->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	}
+
+	if (SkelMesh)
+	{
+		SkelMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+		if (bNeedsAnimRestore)
+		{
+			SkelMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			CurrentAppliedAnimBPClass = nullptr;
+			UpdateLocomotionAnimInstance();
+			bRootMotionModeApplied = false;
+		}
+	}
+
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		if (MoveComp->MovementMode == MOVE_None)
+		{
+			MoveComp->SetMovementMode(MOVE_Walking);
+		}
+	}
+
+	if (CombatComponent)
+	{
+		CombatComponent->CancelAllActionsAndTimers();
+		CombatComponent->SetComponentTickEnabled(true);
+		CombatComponent->ResetPoise();
 	}
 }
 
@@ -526,6 +680,10 @@ void UCWCharacterDebugLibrary::ToggleCombatDebug(ACWCharacter* Character)
 	if (Character->CombatComponent)
 	{
 		Character->CombatComponent->bShowCombatDebug = bEnabled;
+		if (bEnabled)
+		{
+			Character->CombatComponent->EnsureCombatTickEnabled();
+		}
 	}
 	UE_LOG(LogCW, Warning, TEXT("[Input] Character->OnToggleCombatDebug [B] 触发! 当前战斗碰撞箱可视化=%s"), bEnabled ? TEXT("开启") : TEXT("关闭"));
 

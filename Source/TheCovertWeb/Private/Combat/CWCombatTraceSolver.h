@@ -34,4 +34,7 @@ public:
 	static void StopBlockMontage(UCWCombatComponent* Combat);
 	static void StopParryMontage(UCWCombatComponent* Combat);
 	static void CommitDamage(UCWCombatComponent* Combat, AActor* Victim, AActor* Attacker, float Damage, float PoiseDamage);
+	static void TriggerRiposteImpactFeedback(UCWCombatComponent* Combat, AActor* Target, float DamageDealt);
+	static void ConsumeBufferedCombatAction(UCWCombatComponent* Combat);
+	static void FinishActiveAttackMontage(UCWCombatComponent* Combat);
 };

@@ -291,6 +291,15 @@ void UCWNPCMemoryComponent::MarkQuestMemoriesSettled(FName QuestID, UCWWorldSimu
 	}
 	UCWWorldSimulation* Sim = ResolveWorldSimulation(ExplicitSim);
 	bool bModified = false;
+	for (FCWNPCMemoryRecord& Rec : WorkingMemories)
+	{
+		if (Rec.LinkedQuestID == QuestID && !Rec.bSettled)
+		{
+			Rec.bSettled = true;
+			Rec.DecayRatePerGameHour = 0.03f;
+			bModified = true;
+		}
+	}
 	for (FCWNPCMemoryRecord& Rec : EpisodicMemories)
 	{
 		if (Rec.LinkedQuestID == QuestID && !Rec.bSettled)
@@ -415,7 +424,11 @@ bool UCWNPCMemoryComponent::HasMatchingPredicateMemory(ECWPredicateOp Op, FName 
 			if (!SubjectID.IsNone() && R.Predicate.SubjectID != SubjectID) { continue; }
 			if (!TagOrKey.IsNone() && R.Predicate.TagOrKey != TagOrKey) { continue; }
 			if (!ExpectedValue.IsEmpty() && !R.Predicate.ExpectedValue.Equals(ExpectedValue, ESearchCase::IgnoreCase)) { continue; }
-			if (Threshold != 0 && R.Predicate.Threshold < Threshold) { continue; }
+			if (Threshold != 0)
+			{
+				const bool bUpperBound = (Op == ECWPredicateOp::FactionRelationLE);
+				if (bUpperBound ? (R.Predicate.Threshold > Threshold) : (R.Predicate.Threshold < Threshold)) { continue; }
+			}
 			return true;
 		}
 		return false;
@@ -478,8 +491,31 @@ bool UCWNPCMemoryComponent::LoadFromWorldState(const UCWWorldState* State)
 		WorkingMemories = Bank->WorkingMemories;
 		EpisodicMemories = Bank->EpisodicMemories;
 		SemanticMemories = Bank->SemanticMemories;
+
+		// 读档后推进 LocalMemorySerial，防止新记忆 ID 与既有存档尾号冲突并覆盖旧记录
+		auto AdvanceSerialFromPool = [this](const TArray<FCWNPCMemoryRecord>& Pool)
+		{
+			for (const FCWNPCMemoryRecord& Rec : Pool)
+			{
+				const FString IdStr = Rec.MemoryID.ToString();
+				int32 LastUnderscore = INDEX_NONE;
+				if (IdStr.FindLastChar(TEXT('_'), LastUnderscore))
+				{
+					const int32 Parsed = FCString::Atoi(*IdStr.Mid(LastUnderscore + 1));
+					if (Parsed > LocalMemorySerial)
+					{
+						LocalMemorySerial = Parsed;
+					}
+				}
+			}
+		};
+		AdvanceSerialFromPool(WorkingMemories);
+		AdvanceSerialFromPool(EpisodicMemories);
+		AdvanceSerialFromPool(SemanticMemories);
 		return true;
 	}
+	ClearAllMemories();
+	LocalMemorySerial = 0;
 	return false;
 }
 

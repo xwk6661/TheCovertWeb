@@ -163,7 +163,7 @@ void UCWHUDRootWidget::BuildCombatPanel()
 	CombatStateBorder = MakeBorder(TEXT("CombatStateBorder"), FLinearColor(0.012f, 0.016f, 0.025f, 0.9f), FMargin(8.0f, 2.0f));
 	CombatStateText = MakeText(TEXT("CombatStateText"), 11, CWUITheme::TextPrimary);
 	CombatStateBorder->SetContent(CombatStateText);
-	AddToCanvas(CombatStateBorder, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(16.0f, -138.0f),
+	AddToCanvas(CombatStateBorder, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(16.0f, -148.0f),
 		FVector2D::ZeroVector, true);
 	CombatStateBorder->SetVisibility(ESlateVisibility::Collapsed);
 }
@@ -204,8 +204,8 @@ void UCWHUDRootWidget::BuildLockOn()
 	AddToPanel(LockOnCanvas, LockOnImage, FAnchors(0.0f, 0.0f, 0.0f, 0.0f), FVector2D(0.0f, 0.0f),
 		FVector2D(38.0f, 22.0f), FVector2D(24.0f, 24.0f));
 
-	LockOnText = MakeText(TEXT("LockOnText"), 11, CWUITheme::GoldTitle);
-	LockOnText->SetText(FText::FromString(TEXT("◆ 锁定")));
+	LockOnText = MakeText(TEXT("LockOnText"), 14, CWUITheme::GoldTitle);
+	LockOnText->SetText(FText::FromString(TEXT("◆")));
 	LockOnText->SetJustification(ETextJustify::Center);
 	AddToPanel(LockOnCanvas, LockOnText, FAnchors(0.0f, 0.0f, 0.0f, 0.0f), FVector2D(0.0f, 0.0f),
 		FVector2D(0.0f, 2.0f), FVector2D(100.0f, 16.0f));
@@ -637,7 +637,7 @@ void UCWHUDRootWidget::RefreshFloatingDamage(
 			Text->SetText(Damage.Text);
 			SetTextColor(Text, Damage.Color);
 			Text->SetRenderOpacity(Damage.Opacity);
-			SetFontSize(Text, (Damage.bCritical ? 18.0f : 16.0f) * S);
+			SetFontSize(Text, (Damage.bCritical ? 21.0f : 17.0f) * S);
 			Text->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 			SetSlotPos(Text, Damage.ScreenPosition);
 		}

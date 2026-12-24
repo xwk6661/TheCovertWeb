@@ -23,6 +23,7 @@
 #include "Character/CWNPCPerceptionComponent.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWLog.h"
+#include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWSemanticProvider.h"
 #include "Interaction/CWActionValidator.h"
 #include "Interaction/CWInteractableActor.h"
@@ -237,7 +238,12 @@ bool UCWNPCStrategyService::LaunchAsyncStrategyRequest(
 			ResolvedCog->bHasInFlightRequest = false;
 			const int32 EffectiveRetryCount = bHadMeta ? Meta.RetryCount : RetryCount;
 
-			if (bHttpOk && !RawJson.IsEmpty())
+			const FCWCognitiveVerdict FinalVerdict = WeakThis->ProcessProposalResponse(
+				ResolvedNPC, CompletedReqId, CapturedEpoch, CapturedSeqID,
+				Snapshot, bHttpOk, ElapsedMs, RawJson, EffectiveRetryCount, true);
+
+			// 仅在 Schema 与四维门禁全部校验通过后才写入回放缓存，避免污染后续回放测试
+			if (bHttpOk && !RawJson.IsEmpty() && FinalVerdict.bApproved)
 			{
 				const FString CacheKey = FString::Printf(TEXT("%s:%s"), *ResolvedNPC->NPCID.ToString(), *EventDesc);
 				if (!WeakThis->RecordedReplayCache.Contains(CacheKey))
@@ -252,10 +258,6 @@ bool UCWNPCStrategyService::LaunchAsyncStrategyRequest(
 				}
 				WeakThis->RecordedReplayCache.Add(CacheKey, RawJson);
 			}
-
-			WeakThis->ProcessProposalResponse(
-				ResolvedNPC, CompletedReqId, CapturedEpoch, CapturedSeqID,
-				Snapshot, bHttpOk, ElapsedMs, RawJson, EffectiveRetryCount, true);
 		});
 
 	*bDispatchReturned = true;
@@ -383,6 +385,12 @@ FCWCognitiveVerdict UCWNPCStrategyService::ProcessProposalResponse(
 
 		if (bAllowFallbackOrRetry)
 		{
+			if (NPC->IsDead() || Cog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+			{
+				Verdict.RejectReason = ECWCognitiveRejectReason::StaleEpochDropped;
+				Verdict.RejectDetail = TEXT("超时回退放弃：NPC 已阵亡或认知纪元已过期");
+				return Verdict;
+			}
 			const FCWCognitiveProposal FallbackProp = EvaluateDeterministicUtilityPlan(Snapshot);
 			const FCWCognitiveVerdict FallbackVerdict = UCWActionValidator::ValidateCognitiveProposal(
 				GM->WorldState, Snapshot, CWNPCStrategyDetail::ProposalToJsonString(FallbackProp), &FallbackProp);
@@ -420,6 +428,12 @@ FCWCognitiveVerdict UCWNPCStrategyService::ProcessProposalResponse(
 			ECWCognitiveRejectReason::SchemaInvalid, RawJson, Verdict.RejectDetail);
 		if (bAllowFallbackOrRetry)
 		{
+			if (NPC->IsDead() || Cog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+			{
+				Verdict.RejectReason = ECWCognitiveRejectReason::StaleEpochDropped;
+				Verdict.RejectDetail = TEXT("超时回退放弃：NPC 已阵亡或认知纪元已过期");
+				return Verdict;
+			}
 			const FCWCognitiveProposal FallbackProp = EvaluateDeterministicUtilityPlan(Snapshot);
 			const FCWCognitiveVerdict FallbackVerdict = UCWActionValidator::ValidateCognitiveProposal(
 				GM->WorldState, Snapshot, CWNPCStrategyDetail::ProposalToJsonString(FallbackProp), &FallbackProp);
@@ -569,10 +583,79 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		return;
 	}
 
+	// 规则约束护栏：禁止同阵营/任务相关 NPC 反向收购应交付给另一角色的活跃任务关键物品（例如学徒花钱买师父急用的草药）
+	auto ShouldStripDealProposal = [&](const FCWDealProposal& Proposal) -> bool
+	{
+		const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+		if (!Reg || Proposal.PlayerGives.Num() == 0)
+		{
+			return false;
+		}
+		const FCWSceneNPCSpec* MySpec = Reg->FindNPCSpec(NPC->NPCID);
+		const FName MyFaction = MySpec ? MySpec->FactionTag : FName();
+		for (const FCWContentInteractionEffect& Eff : Proposal.PlayerGives)
+		{
+			if (Eff.KeyOrItemID.IsNone()) { continue; }
+			const CWDialogueHelper::FCWItemHandoffInfo Handoff =
+				CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, MyFaction, Eff.KeyOrItemID);
+			if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient &&
+				(Handoff.bRecipientSameFaction || Handoff.bSpeakerInSameQuest))
+			{
+				UE_LOG(LogCW, Warning, TEXT("[NPCStrategy] 拦截异常交易提案：%s 不可反向收购属于 %s 的任务关键物品 %s"),
+					*NPC->NPCID.ToString(), *Handoff.RecipientNPCID.ToString(), *Eff.KeyOrItemID.ToString());
+				return true;
+			}
+		}
+		return false;
+	};
+	const bool bStripDeal = ShouldStripDealProposal(P.DealProposal);
+	const UCWContentRegistrySubsystem* CommitReg = UCWContentRegistrySubsystem::Get(World);
+	const FCWSceneNPCSpec* CommitSelfSpec = CommitReg ? CommitReg->FindNPCSpec(NPC->NPCID) : nullptr;
+	const uint32 CommitQuestSig = CWDialogueHelper::BuildQuestStateSignature(
+		GM->WorldState, CommitReg, NPC->NPCID, CommitSelfSpec ? CommitSelfSpec->FactionTag : FName());
+
+	// 玩家正在与该 NPC 对话时，仅落账认知/关系更新，禁止往当前对话菜单强塞交易条款或打断行动切去巡查
+	ACWAIController* AI = NPC->GetCWAIController();
+	const bool bInActiveDialogue = (AI && AI->IsInDialogue());
+	if (bInActiveDialogue)
+	{
+		if (P.RumorStrategy != ECWRumorStrategy::None)
+		{
+			Cog->ActiveRumorStrategy = P.RumorStrategy;
+		}
+		if (P.MotiveBoosts.Num() > 0)
+		{
+			if (UCWNPCPlannerComponent* Planner = NPC->GetPlannerComponent())
+			{
+				Planner->ApplyStrategyMotiveBoosts(P.MotiveBoosts, true);
+			}
+		}
+		const FString DeferredBark = P.BarkLine.IsEmpty()
+			? ResolveFallbackReactionLine(NPC->NPCID, P.Goal, P.TargetID)
+			: P.BarkLine;
+		const FString DeferredBrief = P.GreetingBrief.IsEmpty()
+			? ResolveFallbackReactionLine(NPC->NPCID, P.Goal, P.TargetID)
+			: P.GreetingBrief;
+		Cog->CacheCognitiveLines(DeferredBark, DeferredBrief, Cog->GetCognitiveEpochUnsigned(), P.SituationComment, CommitQuestSig);
+		return;
+	}
+
 	// 2. Pipeline B 社会策略状态同步 (RumorPolicy / DealTerms / HTN MotiveBoosts)
-	Cog->ActiveRumorStrategy = P.RumorStrategy;
-	Cog->ActiveDealTerms = P.DealProposalTerms;
-	Cog->ActiveDealProposal = P.DealProposalTerms.IsEmpty() ? FCWDealProposal() : P.DealProposal;
+	// 确定性回退的 RumorStrategy 默认为 None，避免静默抹掉既有的 Withhold/Distort 策略
+	if (P.RumorStrategy != ECWRumorStrategy::None)
+	{
+		Cog->ActiveRumorStrategy = P.RumorStrategy;
+	}
+	if (!bStripDeal)
+	{
+		Cog->ActiveDealTerms = P.DealProposalTerms;
+		Cog->ActiveDealProposal = P.DealProposal;
+	}
+	else
+	{
+		Cog->ActiveDealTerms.Empty();
+		Cog->ActiveDealProposal = FCWDealProposal();
+	}
 	if (P.MotiveBoosts.Num() > 0)
 	{
 		if (UCWNPCPlannerComponent* Planner = NPC->GetPlannerComponent())
@@ -589,14 +672,13 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		? ResolveFallbackReactionLine(NPC->NPCID, P.Goal, P.TargetID)
 		: P.GreetingBrief;
 
-	Cog->CacheCognitiveLines(EffectiveBark, EffectiveBrief, Cog->GetCognitiveEpochUnsigned(), P.SituationComment);
+	Cog->CacheCognitiveLines(EffectiveBark, EffectiveBrief, Cog->GetCognitiveEpochUnsigned(), P.SituationComment, CommitQuestSig);
 
 	Cog->ActiveGoal = P.Goal;
 	Cog->ActiveGoalTargetID = P.TargetID;
 	Cog->ActiveGoalPriority = NewPriority;
 	Cog->CommitmentUntilWorldTime = NowTime + 8.0;
 
-	ACWAIController* AI = NPC->GetCWAIController();
 	if (!AI)
 	{
 		return;

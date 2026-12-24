@@ -114,16 +114,19 @@ TStatId UCWWorldClockSubsystem::GetStatId() const
 
 bool UCWWorldClockSubsystem::IsTickable() const
 {
-	return !bClockPaused && TimeScaleHoursPerSecond > 0.0f && GetWorld() != nullptr && GetWorld()->IsGameWorld();
+	return !bClockPaused && (TimeScaleHoursPerSecond > 0.0f || (bCrisisActive && !bCrisisExpired)) && GetWorld() != nullptr && GetWorld()->IsGameWorld();
 }
 
 void UCWWorldClockSubsystem::Tick(float DeltaTime)
 {
-	if (!IsTickable() || DeltaTime <= 0.0f)
+	if (!IsTickable() || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0.0f)
 	{
 		return;
 	}
-	AdvanceHours(DeltaTime * TimeScaleHoursPerSecond);
+	if (TimeScaleHoursPerSecond > 0.0f)
+	{
+		AdvanceHours(DeltaTime * TimeScaleHoursPerSecond);
+	}
 
 	if (bCrisisActive && !bCrisisExpired)
 	{
@@ -173,19 +176,16 @@ void UCWWorldClockSubsystem::SetTimeOfDay(float InHour, int32 InDay)
 
 void UCWWorldClockSubsystem::AdvanceHours(float DeltaHours)
 {
-	if (DeltaHours <= 0.0f)
+	if (!FMath::IsFinite(DeltaHours) || DeltaHours <= 0.0f)
 	{
 		return;
 	}
 
 	TotalElapsedHours += DeltaHours;
-	float RawHour = CurrentHour + DeltaHours;
-	while (RawHour >= 24.0f)
-	{
-		RawHour -= 24.0f;
-		++CurrentDay;
-	}
-	CurrentHour = RawHour;
+	const float RawHour = CurrentHour + DeltaHours;
+	const int32 DaysAdvanced = FMath::FloorToInt(RawHour / 24.0f);
+	CurrentDay += FMath::Max(0, DaysAdvanced);
+	CurrentHour = RawHour - static_cast<float>(FMath::Max(0, DaysAdvanced)) * 24.0f;
 
 	const int32 NewIntHour = GetCurrentIntHour();
 	if (NewIntHour != LastBroadcastIntHour)

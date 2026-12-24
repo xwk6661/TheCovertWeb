@@ -46,16 +46,33 @@ namespace
 		}
 	}
 
+	struct FInventoryFilterDescriptor
+	{
+		const TCHAR* Label;
+		const TCHAR* IconAssetId;
+		bool bMatchAll;
+		ECWItemCategory Category;
+	};
+
+	const FInventoryFilterDescriptor GInventoryFilters[] =
+	{
+		{ TEXT("全部"),   TEXT("UI_Cat_All"),        true,  ECWItemCategory::Misc },
+		{ TEXT("消耗品"), TEXT("UI_Cat_Consumable"), false, ECWItemCategory::Consumable },
+		{ TEXT("文书"),   TEXT("UI_Cat_Document"),   false, ECWItemCategory::Document },
+		{ TEXT("证物"),   TEXT("UI_Cat_Evidence"),   false, ECWItemCategory::Evidence },
+		{ TEXT("财货"),   TEXT("UI_Cat_Misc"),       false, ECWItemCategory::Misc },
+	};
+
+	constexpr int32 GInventoryFilterCount = UE_ARRAY_COUNT(GInventoryFilters);
+
 	bool MatchesFilter(const FCWItemMetadata& Meta, int32 FilterIndex)
 	{
-		switch (FilterIndex)
+		if (FilterIndex < 0 || FilterIndex >= GInventoryFilterCount)
 		{
-		case 1: return Meta.Category == ECWItemCategory::Consumable;
-		case 2: return Meta.Category == ECWItemCategory::Document;
-		case 3: return Meta.Category == ECWItemCategory::Evidence;
-		case 4: return Meta.Category == ECWItemCategory::Misc;
-		default: return true;
+			return true;
 		}
+		const FInventoryFilterDescriptor& Desc = GInventoryFilters[FilterIndex];
+		return Desc.bMatchAll || Meta.Category == Desc.Category;
 	}
 }
 
@@ -111,11 +128,15 @@ void UCWInventoryController::Refresh(ACWHUD* InHUD)
 		TEXT("银币 %d   ·   负重 %.1f / %.1f kg%s"),
 		Coins, CurrentWeight, MaxWeight, bOverweight ? TEXT(" (已超重!)") : TEXT("")));
 
-	const int32 CurrentFilter = FMath::Clamp(BoundHUD->GetInventoryCategoryFilter(), 0, 4);
-	Model.Filters.SetNum(5);
-	for (int32 FilterIndex = 0; FilterIndex < Model.Filters.Num(); ++FilterIndex)
+	const int32 CurrentFilter = FMath::Clamp(BoundHUD->GetInventoryCategoryFilter(), 0, GInventoryFilterCount - 1);
+	Model.ActiveFilterIndex = CurrentFilter;
+	Model.Filters.SetNum(GInventoryFilterCount);
+	for (int32 FilterIndex = 0; FilterIndex < GInventoryFilterCount; ++FilterIndex)
 	{
-		Model.Filters[FilterIndex].bSelected = CurrentFilter == FilterIndex;
+		FCWInventoryFilterViewModel& Filter = Model.Filters[FilterIndex];
+		Filter.bSelected = CurrentFilter == FilterIndex;
+		Filter.Label = FText::FromString(GInventoryFilters[FilterIndex].Label);
+		Filter.IconAssetId = FName(GInventoryFilters[FilterIndex].IconAssetId);
 	}
 
 	TArray<int32> FilteredIndices;
@@ -256,19 +277,19 @@ void UCWInventoryController::DispatchAction(ECWInventoryAction Action, int32 Val
 	{
 	case ECWInventoryAction::Close:
 		BoundHUD->CloseInventory();
-		break;
+		return;
 	case ECWInventoryAction::OpenCharacterSheet:
 		BoundHUD->CloseInventory();
 		BoundHUD->OpenCharacterSheet();
-		break;
+		return;
 	case ECWInventoryAction::OpenQuestLog:
 		BoundHUD->CloseInventory();
 		BoundHUD->OpenQuestLog();
-		break;
+		return;
 	case ECWInventoryAction::OpenMap:
 		BoundHUD->CloseInventory();
 		BoundHUD->OpenMap();
-		break;
+		return;
 	case ECWInventoryAction::SetFilter:
 		BoundHUD->SetInventoryCategoryFilter(Value);
 		break;

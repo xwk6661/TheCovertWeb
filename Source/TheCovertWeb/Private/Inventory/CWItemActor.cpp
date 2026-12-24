@@ -103,6 +103,7 @@ void ACWItemActor::BeginPlay()
 	else
 	{
 		SetActorTickEnabled(false);
+		bIsAsleep = false;
 		PutPhysicalItemToSleep();
 	}
 }
@@ -296,6 +297,10 @@ void ACWItemActor::Tick(float DeltaSeconds)
 		else
 		{
 			RestAccumulatedTime = 0.0f;
+			if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+			{
+				Spatial->UpdateItemLocation(this);
+			}
 		}
 	}
 }
@@ -317,6 +322,10 @@ void ACWItemActor::OnComponentHit(
 			{
 				GetWorldTimerManager().SetTimer(SleepTimerHandle, this, &ACWItemActor::PutPhysicalItemToSleep, SleepDelaySeconds, false);
 			}
+		}
+		else if (GetWorld() && GetWorldTimerManager().IsTimerActive(SleepTimerHandle))
+		{
+			GetWorldTimerManager().ClearTimer(SleepTimerHandle);
 		}
 	}
 }

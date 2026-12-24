@@ -2,8 +2,12 @@
 
 #include "Dialogue/CWTextAssembler.h"
 #include "Core/CWLog.h"
+#include "Core/CWGameModeBase.h"
+#include "Engine/World.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWCausalOntologyLibrary.h"
+#include "Simulation/CWWorldState.h"
+#include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -309,6 +313,10 @@ void UCWTextAssembler::LoadRuleDBFromCSV()
 			Row.ConditionExpr = DRule.RuleKey.ToString();
 			Row.SpecificityWeight = DRule.Priority > 0 ? DRule.Priority : 90;
 			Row.LineVariants = DRule.Text;
+			Row.RequiredTruthKey = DRule.RequiredTruthKey;
+			Row.SpeakerRoleTag = DRule.SpeakerRoleTag;
+			Row.ConditionGroups = DRule.ConditionGroups;
+			Row.bHasCondition = !DRule.SpeakerRoleTag.IsNone() || !DRule.RequiredTruthKey.IsNone() || DRule.ConditionGroups.Num() > 0;
 			RuleDBRows.Add(MoveTemp(Row));
 		}
 	}
@@ -337,9 +345,30 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 	const FString& ContextTag,
 	int32 RelationScore,
 	FCWNPCDialogueState& InOutState,
-	bool bAllowFallbackDefault)
+	bool bAllowFallbackDefault,
+	bool* bOutMatchedConditional,
+	const UCWWorldState* ExplicitWS)
 {
+	if (bOutMatchedConditional)
+	{
+		*bOutMatchedConditional = false;
+	}
 	LoadRuleDBFromCSV();
+
+	const UCWWorldState* WS = ExplicitWS;
+	if (!WS)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (const ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+			{
+				WS = GM->WorldState;
+			}
+		}
+	}
+
+	const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this);
+	const FCWSceneNPCSpec* NSpec = Registry ? Registry->FindNPCSpec(NPCID) : nullptr;
 
 	const FString EffectiveTag = !ContextTag.IsEmpty()
 		? ContextTag
@@ -347,7 +376,7 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 		: (RelationScore <= -10 ? TEXT("Greeting_Suspicious") : TEXT("Greeting_Default")));
 
 	TArray<FCWDialogueRuleRow> DynamicRows;
-	if (const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this))
+	if (Registry)
 	{
 		for (const FCWContentDialogueRule& DRule : Registry->GetDialogueRules())
 		{
@@ -357,12 +386,17 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 			Row.ConditionExpr = DRule.RuleKey.ToString();
 			Row.SpecificityWeight = DRule.Priority > 0 ? DRule.Priority + 150 : 180;
 			Row.LineVariants = DRule.Text;
+			Row.RequiredTruthKey = DRule.RequiredTruthKey;
+			Row.SpeakerRoleTag = DRule.SpeakerRoleTag;
+			Row.ConditionGroups = DRule.ConditionGroups;
+			Row.bHasCondition = !DRule.SpeakerRoleTag.IsNone() || !DRule.RequiredTruthKey.IsNone() || DRule.ConditionGroups.Num() > 0;
 			DynamicRows.Add(MoveTemp(Row));
 		}
 	}
 
 	const FCWDialogueRuleRow* BestRow = nullptr;
 	int32 BestScore = -1;
+	bool bBestMatchedConditional = false;
 
 	auto EvalRows = [&](const TArray<FCWDialogueRuleRow>& Rows)
 	{
@@ -383,6 +417,28 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 				continue;
 			}
 
+			if (!Row.SpeakerRoleTag.IsNone())
+			{
+				if (!NSpec || !NSpec->RoleTags.Contains(Row.SpeakerRoleTag))
+				{
+					continue;
+				}
+			}
+			if (!Row.RequiredTruthKey.IsNone())
+			{
+				if (!WS || (!WS->IsWorldTruthTrue(Row.RequiredTruthKey) && !WS->HasGlobalFact(Row.RequiredTruthKey)))
+				{
+					continue;
+				}
+			}
+			if (Row.ConditionGroups.Num() > 0)
+			{
+				if (!WS || !UCWQuestWebSubsystem::EvaluatePredicateGroups(Row.ConditionGroups, WS, NPCID, Registry))
+				{
+					continue;
+				}
+			}
+
 			int32 Score = Row.SpecificityWeight;
 			if (Row.Speaker == NPCID)
 			{
@@ -392,11 +448,24 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 			{
 				Score += 200;
 			}
+			if (!Row.RequiredTruthKey.IsNone())
+			{
+				Score += 40;
+			}
+			if (Row.ConditionGroups.Num() > 0)
+			{
+				Score += 50;
+			}
+			if (!Row.SpeakerRoleTag.IsNone())
+			{
+				Score += 20;
+			}
 
 			if (Score > BestScore)
 			{
 				BestScore = Score;
 				BestRow = &Row;
+				bBestMatchedConditional = Row.bHasCondition;
 			}
 		}
 	};
@@ -406,6 +475,10 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 
 	if (BestRow && !BestRow->LineVariants.IsEmpty())
 	{
+		if (bOutMatchedConditional)
+		{
+			*bOutMatchedConditional = bBestMatchedConditional;
+		}
 		if (BestRow->ConditionExpr == TEXT("Fallback_Default") && EffectiveTag != TEXT("Fallback_Default"))
 		{
 			UE_LOG(LogCW, Warning,

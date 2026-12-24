@@ -59,6 +59,20 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		Result.Add(AskStatus);
 	}
 
+	// 1.5 由 AI 结合当前世界状态、人物关系与可见物品动态生成的追问/回应选项
+	for (int32 OptIdx = 0; OptIdx < DynamicAIOptions.Num(); ++OptIdx)
+	{
+		const FString& OptLabel = DynamicAIOptions[OptIdx];
+		if (OptLabel.IsEmpty())
+		{
+			continue;
+		}
+		FCWDialogueChoice DynOpt;
+		DynOpt.ChoiceID = FName(*FString::Printf(TEXT("AIDyn_%d"), OptIdx));
+		DynOpt.ChoiceText = FText::FromString(OptLabel);
+		Result.Add(DynOpt);
+	}
+
 	// 2. 策划关键叙事锚点（KeyAnchors，按 ConditionGroups 实时求值）
 	if (Reg)
 	{
@@ -70,9 +84,42 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 				{
 					continue;
 				}
-				// 2~3 层浅层对话树：子锚点需在父锚点被询问后（或父锚点产出的全局事实已落账时）才解锁
+				// 2~3 层浅层对话树：子锚点需在父锚点被询问后（或父锚点产出的全局事实已落账时）才解锁，
+				// 且任一祖先锚点的 ConditionGroups 失效时（如对应危机已解除），子锚点也必须一并隐藏。
 				if (!Anchor.ParentAnchorID.IsNone())
 				{
+					bool bAncestorsValid = true;
+					TSet<FName> VisitedAncestors;
+					FName CursorParentID = Anchor.ParentAnchorID;
+					while (!CursorParentID.IsNone() && !VisitedAncestors.Contains(CursorParentID))
+					{
+						VisitedAncestors.Add(CursorParentID);
+						const FCWContentDialogueAnchorSpec* AncestorSpec = nullptr;
+						for (const FCWContentDialogueAnchorSpec& Cand : Spec->KeyAnchors)
+						{
+							if (Cand.AnchorID == CursorParentID)
+							{
+								AncestorSpec = &Cand;
+								break;
+							}
+						}
+						if (!AncestorSpec)
+						{
+							break;
+						}
+						if (AncestorSpec->ConditionGroups.Num() > 0 &&
+							!UCWQuestWebSubsystem::EvaluatePredicateGroups(AncestorSpec->ConditionGroups, WS, NPCID, Reg))
+						{
+							bAncestorsValid = false;
+							break;
+						}
+						CursorParentID = AncestorSpec->ParentAnchorID;
+					}
+					if (!bAncestorsValid)
+					{
+						continue;
+					}
+
 					const FName ParentChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.ParentAnchorID.ToString()));
 					bool bParentUnlocked = ChoicesTaken.Contains(ParentChoiceID);
 					if (!bParentUnlocked && WS)
@@ -436,4 +483,73 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	}
 
 	return Secondary;
+}
+
+bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallbackGreeting) const
+{
+	OutFallbackGreeting.Empty();
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	if (!NPC)
+	{
+		return false;
+	}
+	UWorld* World = NPC->GetWorld();
+	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+	if (!WS || !Reg)
+	{
+		return false;
+	}
+	const FCWSceneNPCSpec* NSpec = Reg->FindNPCSpec(NPC->NPCID);
+	const FName MyFaction = NSpec ? NSpec->FactionTag : FName();
+
+	const CWDialogueHelper::FCWItemHandoffInfo Handoff =
+		CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPC->NPCID, MyFaction);
+	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
+	{
+		OutFallbackGreeting = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName);
+		return true;
+	}
+	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
+	{
+		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"),
+			*Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
+		return true;
+	}
+	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook)
+	{
+		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName);
+		return true;
+	}
+
+	bool bAnyActiveRelated = false;
+	bool bAnyResolvedRelated = false;
+	for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+	{
+		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction))
+		{
+			continue;
+		}
+		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+		if (!QState)
+		{
+			continue;
+		}
+		if (QState->Lifecycle == ECWQuestLifecycle::Active)
+		{
+			bAnyActiveRelated = true;
+		}
+		else if (QState->Lifecycle == ECWQuestLifecycle::Resolved)
+		{
+			bAnyResolvedRelated = true;
+		}
+	}
+
+	if (bAnyResolvedRelated && !bAnyActiveRelated)
+	{
+		OutFallbackGreeting = TEXT("多亏先前的事有了着落，眼下这边总算安稳多了。你还有什么事吗？");
+		return true;
+	}
+	return false;
 }

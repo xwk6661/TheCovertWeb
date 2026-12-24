@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Core/CWTypes.h"
+#include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWTextAssembler.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
@@ -238,12 +239,15 @@ namespace CWDialogueHelper
 		int32 RelScore,
 		FCWNPCDialogueState& DialogueState,
 		const FString& FallbackLine,
-		bool bAllowGenericFallback = true)
+		bool bAllowGenericFallback = true,
+		bool* bOutMatchedConditional = nullptr,
+		const UCWWorldState* ExplicitWS = nullptr)
 	{
 		if (GM && GM->TextAssembler)
 		{
+			const UCWWorldState* WS = ExplicitWS ? ExplicitWS : GM->WorldState;
 			const FString Line = GM->TextAssembler->QueryContextualRuleLine(
-				NPCID, RuleTag, RelScore, DialogueState, bAllowGenericFallback);
+				NPCID, RuleTag, RelScore, DialogueState, bAllowGenericFallback, bOutMatchedConditional, WS);
 			if (!Line.IsEmpty())
 			{
 				return Line;

@@ -1,0 +1,9 @@
+{
+  "comment": "国内每日免费额度备选（零改代码）：魔搭社区 API-Inference 原生支持 chat_template_kwargs.enable_thinking=false。",
+  "endpoint": "https://api-inference.modelscope.cn/v1/chat/completions",
+  "model": "Qwen/Qwen3.8-Flash-Next",
+  "api_key": "REPLACE_WITH_YOUR_MODELSCOPE_TOKEN",
+  "timeout_seconds": 12.0,
+  "max_tokens": 1536,
+  "disable_thinking": true
+}

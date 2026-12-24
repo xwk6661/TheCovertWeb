@@ -22,10 +22,10 @@ namespace
 	{
 		switch (Lifecycle)
 		{
-		case ECWQuestLifecycle::Active:   return TEXT("活跃");
-		case ECWQuestLifecycle::Resolved: return TEXT("已解决");
+		case ECWQuestLifecycle::Active:   return TEXT("进行中");
+		case ECWQuestLifecycle::Resolved: return TEXT("已完成");
 		case ECWQuestLifecycle::Failed:   return TEXT("已失败");
-		default:                          return TEXT("潜伏");
+		default:                          return TEXT("未开始");
 		}
 	}
 
@@ -43,12 +43,12 @@ namespace
 	{
 		switch (State)
 		{
-		case ECWQuestObjectiveState::Active:                        return TEXT("[进行中]");
-		case ECWQuestObjectiveState::Completed:                     return TEXT("[已完成]");
-		case ECWQuestObjectiveState::Invalidated:                   return TEXT("[前提已破坏]");
-		case ECWQuestObjectiveState::SkippedResolved:               return TEXT("[已跳过收束]");
-		case ECWQuestObjectiveState::ActivePendingNarrativeCatchup: return TEXT("[待叙事补述]");
-		default:                                                    return TEXT("[未激活]");
+		case ECWQuestObjectiveState::Active:                        return TEXT("•");
+		case ECWQuestObjectiveState::Completed:                     return TEXT("✓");
+		case ECWQuestObjectiveState::Invalidated:                   return TEXT("✕");
+		case ECWQuestObjectiveState::SkippedResolved:               return TEXT("✓");
+		case ECWQuestObjectiveState::ActivePendingNarrativeCatchup: return TEXT("•");
+		default:                                                    return TEXT("○");
 		}
 	}
 
@@ -117,11 +117,11 @@ void UCWQuestLogController::BuildViewModel(
 	OutModel = FCWQuestLogViewModel();
 	OutModel.bVisible = bOpen;
 	OutModel.BrandText = FText::FromString(TEXT("THE COVERT WEB // 任务"));
-	OutModel.TitleText = FText::FromString(TEXT("因果任务图谱"));
-	OutModel.SubtitleText = FText::FromString(TEXT("DYNAMIC QUEST WEB · 因果任务链"));
-	OutModel.EmptyText = FText::FromString(TEXT("当前没有可追踪的任务。"));
+	OutModel.TitleText = FText::FromString(TEXT("任务日志"));
+	OutModel.SubtitleText = FText::FromString(TEXT("黑河商路 · 当前委托"));
+	OutModel.EmptyText = FText::FromString(TEXT("当前没有进行中的任务。"));
 	OutModel.FooterText = FText::FromString(TEXT("[J / Esc] 关闭任务日志"));
-	OutModel.StatusText = FText::FromString(TEXT("任务 0 · 因果图谱"));
+	OutModel.StatusText = FText::FromString(TEXT("共 0 项任务"));
 	OutModel.StatusColor = CWUITheme::GoldTitle;
 	if (!HUD || !bOpen)
 	{
@@ -139,7 +139,7 @@ void UCWQuestLogController::BuildViewModel(
 
 	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetAllQuestsSnapshot(GameMode->WorldState);
 	OutModel.bShowEmpty = Quests.Num() == 0;
-	OutModel.StatusText = FText::FromString(FString::Printf(TEXT("任务 %d · 因果图谱"), Quests.Num()));
+	OutModel.StatusText = FText::FromString(FString::Printf(TEXT("共 %d 项任务"), Quests.Num()));
 
 	const int32 RowCount = FMath::Min(Quests.Num(), MaxQuestRows);
 	OutModel.Rows.Reserve(RowCount);
@@ -155,7 +155,7 @@ void UCWQuestLogController::BuildViewModel(
 				? CWUITheme::VitalDanger
 				: CWUITheme::GoldTitle);
 		Row.IconAssetId = CWUIKitMap::QuestIcon(Quest.QuestID);
-		Row.EpochText = FText::FromString(FString::Printf(TEXT("Epoch %d"), Quest.QuestEpoch));
+		Row.EpochText = FText::FromString(FString::Printf(TEXT("阶段 %d"), Quest.QuestEpoch));
 		Row.LifecycleText = FText::FromString(LifecycleLabel(Quest.Lifecycle));
 		Row.LifecycleColor = LifecycleColor(Quest.Lifecycle);
 

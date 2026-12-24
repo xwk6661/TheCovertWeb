@@ -5,6 +5,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
+#include "Misc/DateTime.h"
 #include "Core/CWLog.h"
 
 namespace
@@ -283,7 +284,7 @@ bool UCWWorldStateSerializer::ExportDeltaSave(const UCWWorldState* State, FStrin
 
 	TSharedRef<FJsonObject> RootObject = MakeShared<FJsonObject>();
 	RootObject->SetNumberField(TEXT("SchemaVersion"), CurrentSchemaVersion);
-	RootObject->SetNumberField(TEXT("SaveTimestamp"), static_cast<double>(FPlatformTime::Seconds()));
+	RootObject->SetNumberField(TEXT("SaveTimestamp"), static_cast<double>(FDateTime::UtcNow().ToUnixTimestamp()));
 	RootObject->SetStringField(TEXT("SaveGameSeed"), FString::Printf(TEXT("%lld"), State->SaveGameSeed));
 	RootObject->SetNumberField(TEXT("SaveGameSeed_Num"), static_cast<double>(State->SaveGameSeed));
 	RootObject->SetStringField(TEXT("NextEventSeqID"), FString::Printf(TEXT("%lld"), State->NextEventSeqID));
@@ -301,6 +302,11 @@ bool UCWWorldStateSerializer::ExportDeltaSave(const UCWWorldState* State, FStrin
 		EvObj->SetStringField(TEXT("InstigatorID"), Ev.InstigatorID.ToString());
 		EvObj->SetStringField(TEXT("TargetID"), Ev.TargetID.ToString());
 		EvObj->SetStringField(TEXT("PayloadJSON"), Ev.PayloadJSON);
+		EvObj->SetBoolField(TEXT("bInstigatorUnidentified"), Ev.bInstigatorUnidentified);
+		if (!Ev.FactionInstigator.IsNone())
+		{
+			EvObj->SetStringField(TEXT("FactionInstigator"), Ev.FactionInstigator.ToString());
+		}
 		EventLogArr.Add(MakeShared<FJsonValueObject>(EvObj));
 	}
 	RootObject->SetArrayField(TEXT("EventLog"), EventLogArr);
@@ -639,7 +645,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			{
 				for (const TSharedPtr<FJsonValue>& Val : *StacksArray)
 				{
-					const TSharedPtr<FJsonObject> StackObj = Val->AsObject();
+					const TSharedPtr<FJsonObject> StackObj = Val.IsValid() ? Val->AsObject() : nullptr;
 					if (!StackObj.IsValid()) { continue; }
 					FCWItemStack Stack;
 					FString Str;
@@ -1008,7 +1014,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		}
 	}
 
-	// 事务性原子提交至权威状态
+	// 事务性原子提交至权威状态（先 Reset 防止跨存档残留旧事件，缺字段时同步对齐 EarliestRetainedSeqID 水位线）
 	State->SaveGameSeed = TempSeed;
 	if (bHasNextSeq) { State->NextEventSeqID = TempNextSeqID; }
 	if (bHasEarliestSeq) { State->EarliestRetainedSeqID = TempEarliestSeq; }
@@ -1022,7 +1028,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			TSharedPtr<FJsonObject> EvObj = Val.IsValid() ? Val->AsObject() : nullptr;
 			if (!EvObj.IsValid()) { continue; }
 			FCWWorldEvent Ev;
-			FString EventSeqStr, TagStr, InstStr, TargStr;
+			FString EventSeqStr, TagStr, InstStr, TargStr, FactionInstStr;
 			if (EvObj->TryGetStringField(TEXT("EventSeqID"), EventSeqStr)) { Ev.EventSeqID = FCString::Atoi64(*EventSeqStr); }
 			EvObj->TryGetNumberField(TEXT("Timestamp"), Ev.Timestamp);
 			if (EvObj->TryGetStringField(TEXT("EventTag"), TagStr) && !TagStr.IsEmpty())
@@ -1032,8 +1038,21 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			if (EvObj->TryGetStringField(TEXT("InstigatorID"), InstStr)) { Ev.InstigatorID = FName(*InstStr); }
 			if (EvObj->TryGetStringField(TEXT("TargetID"), TargStr)) { Ev.TargetID = FName(*TargStr); }
 			EvObj->TryGetStringField(TEXT("PayloadJSON"), Ev.PayloadJSON);
+			EvObj->TryGetBoolField(TEXT("bInstigatorUnidentified"), Ev.bInstigatorUnidentified);
+			if (EvObj->TryGetStringField(TEXT("FactionInstigator"), FactionInstStr) && !FactionInstStr.IsEmpty())
+			{
+				Ev.FactionInstigator = FName(*FactionInstStr);
+			}
 			State->EventLog.Add(MoveTemp(Ev));
 		}
+		if (State->EventLog.Num() > 0 && !bHasEarliestSeq)
+		{
+			State->EarliestRetainedSeqID = State->EventLog[0].EventSeqID;
+		}
+	}
+	else if (!bHasEarliestSeq)
+	{
+		State->EarliestRetainedSeqID = State->NextEventSeqID;
 	}
 	if (bHasContainers) { State->Containers = MoveTemp(TempContainers); }
 	if (bHasBounty) { State->BountyLedger = MoveTemp(TempBounty); }

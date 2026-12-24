@@ -4,9 +4,12 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Core/CWLog.h"
 
 UCWQuestLogWidget::UCWQuestLogWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -79,6 +82,88 @@ void UCWQuestLogWidget::CollectCardWidgets()
 		{
 			QuestCardObjectives.Add(Cast<UTextBlock>(FindWidget(
 				FString::Printf(TEXT("QuestCard%dObj%d"), CardIdx, ObjIdx))));
+		}
+	}
+
+	// 运行时将 WBP 中的双列网格/行容器重排为单列满宽纵向列表，避免改动二进制 .uasset
+	if (QuestListBox && QuestCardWidgets.Num() > 0)
+	{
+		TSet<UPanelWidget*> OldContainers;
+		bool bNeedsReparent = false;
+		for (UWidget* Card : QuestCardWidgets)
+		{
+			if (Card && Card->GetParent() && Card->GetParent() != QuestListBox)
+			{
+				OldContainers.Add(Card->GetParent());
+				bNeedsReparent = true;
+			}
+		}
+
+		if (bNeedsReparent)
+		{
+			for (UWidget* Card : QuestCardWidgets)
+			{
+				if (Card && Card->GetParent() && Card->GetParent() != QuestListBox)
+				{
+					Card->RemoveFromParent();
+				}
+			}
+
+			// 清理已清空的旧双列行容器（最多向上清理两层，保留 QuestListBox 与 QuestListScroll）
+			for (UPanelWidget* Container : OldContainers)
+			{
+				UPanelWidget* Cur = Container;
+				for (int32 Depth = 0; Depth < 2 && Cur && Cur != QuestListBox && Cur != QuestListScroll; ++Depth)
+				{
+					if (Cur->GetChildrenCount() == 0)
+					{
+						UPanelWidget* NextParent = Cur->GetParent();
+						Cur->RemoveFromParent();
+						Cur = NextParent;
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+
+			for (UWidget* Card : QuestCardWidgets)
+			{
+				if (!Card)
+				{
+					continue;
+				}
+				if (Card->GetParent() == QuestListBox)
+				{
+					Card->RemoveFromParent();
+				}
+				if (UVerticalBoxSlot* VSlot = QuestListBox->AddChildToVerticalBox(Card))
+				{
+					VSlot->SetHorizontalAlignment(HAlign_Fill);
+					VSlot->SetVerticalAlignment(VAlign_Top);
+					VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+					VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+				}
+			}
+
+			UE_LOG(LogCW, Log, TEXT("[QuestLog] Reparented %d quest cards into single-column QuestListBox."), QuestCardWidgets.Num());
+		}
+		else
+		{
+			for (UWidget* Card : QuestCardWidgets)
+			{
+				if (Card)
+				{
+					if (UVerticalBoxSlot* VSlot = Cast<UVerticalBoxSlot>(Card->Slot))
+					{
+						VSlot->SetHorizontalAlignment(HAlign_Fill);
+						VSlot->SetVerticalAlignment(VAlign_Top);
+						VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+						VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+					}
+				}
+			}
 		}
 	}
 }

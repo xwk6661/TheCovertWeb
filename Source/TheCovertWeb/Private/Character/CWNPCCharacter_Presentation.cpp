@@ -80,20 +80,64 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 	const FVector PlayerForward = -ToPlayer;
 	const FVector PlayerRight = FVector::CrossProduct(FVector::UpVector, PlayerForward).GetSafeNormal();
 
-	// 摄像机安放于玩家右肩正后方：后撤 45cm，右偏 48cm，提升至视平线高度 155cm
-	const FVector CamWorldLoc = PlayerLoc - (PlayerForward * 45.0f) + (PlayerRight * 48.0f) + FVector(0.0f, 0.0f, 155.0f);
+	// 直接瞄准 NPC 实际头部骨骼位置，兼容站立、俯身工作、下蹲等多种动作姿态；
+	// 加合理高度区间保护，避免骨骼尚未刷新到最新姿态时镜头掉到腰部以下。
+	FVector HeadLoc = NPCLoc + FVector(0.0f, 0.0f, 62.0f);
+	if (USkeletalMeshComponent* SkelMesh = GetMesh())
+	{
+		if (SkelMesh->GetSkeletalMeshAsset())
+		{
+			FVector RawHead = HeadLoc;
+			bool bGotBone = false;
+			if (SkelMesh->DoesSocketExist(FName(TEXT("head"))))
+			{
+				RawHead = SkelMesh->GetSocketLocation(FName(TEXT("head")));
+				bGotBone = true;
+			}
+			else if (SkelMesh->DoesSocketExist(FName(TEXT("neck_01"))))
+			{
+				RawHead = SkelMesh->GetSocketLocation(FName(TEXT("neck_01"))) + FVector(0.0f, 0.0f, 12.0f);
+				bGotBone = true;
+			}
+			if (bGotBone && RawHead.Z >= NPCLoc.Z + 22.0f && RawHead.Z <= NPCLoc.Z + 90.0f)
+			{
+				HeadLoc = RawHead;
+			}
+		}
+	}
 
-	// 目标视线焦点：NPC 头部/胸膛偏右 (在镜头中呈现在左侧 35% 黄金分割点)
-	const FVector FocalPoint = NPCLoc + FVector(0.0f, 0.0f, 145.0f) + (PlayerRight * 18.0f);
+	// 镜头保持在玩家身前且略高于视线，焦点放在下巴到颈肩处，让头部和肩膀完整落在底部对白栏上方
+	const float Dist2D = FVector::Dist2D(NPCLoc, PlayerLoc);
+	const float MaxBeforePlayer = FMath::Max(105.0f, Dist2D - 35.0f);
+	const float CamDist = FMath::Min(175.0f, (Dist2D > 210.0f) ? 175.0f : MaxBeforePlayer);
+	const float SideOffset = (Dist2D < 140.0f) ? 38.0f : 26.0f;
+	const FVector FocalPoint = HeadLoc + FVector(0.0f, 0.0f, -8.0f);
+	FVector CamWorldLoc = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) + (PlayerRight * SideOffset);
+
+	// 墙体与药架遮挡拉近保护，防止机位贴墙或穿过木架拍到砖面
+	if (UWorld* World = GetWorld())
+	{
+		FHitResult CamHit;
+		FCollisionQueryParams TraceParams(TEXT("DialogueCamTrace"), false);
+		TraceParams.AddIgnoredActor(this);
+		TraceParams.AddIgnoredActor(PlayerPawn);
+		if (World->LineTraceSingleByChannel(CamHit, FocalPoint, CamWorldLoc, ECC_Visibility, TraceParams) && CamHit.bBlockingHit)
+		{
+			const FVector SafeDir = (FocalPoint - CamWorldLoc).GetSafeNormal();
+			CamWorldLoc = CamHit.ImpactPoint + SafeDir * 16.0f;
+		}
+	}
+
 	const FRotator CamWorldRot = (FocalPoint - CamWorldLoc).Rotation();
 
 	if (DialogueCameraComponent)
 	{
+		DialogueCameraComponent->SetActive(true);
 		DialogueCameraComponent->bUsePawnControlRotation = false;
 		DialogueCameraComponent->SetUsingAbsoluteLocation(true);
 		DialogueCameraComponent->SetUsingAbsoluteRotation(true);
 		DialogueCameraComponent->SetWorldLocationAndRotation(CamWorldLoc, CamWorldRot);
-		DialogueCameraComponent->FieldOfView = 58.0f;
+		DialogueCameraComponent->FieldOfView = 55.0f;
 	}
 
 	if (APlayerController* PC = Cast<APlayerController>(PlayerPawn->GetController()))

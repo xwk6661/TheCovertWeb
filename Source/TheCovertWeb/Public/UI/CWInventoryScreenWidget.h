@@ -9,8 +9,9 @@
 
 class UButton;
 class UImage;
+class UScrollBox;
 class UTextBlock;
-class UUniformGridPanel;
+class UVerticalBox;
 class UCWDossierHeaderWidget;
 class UCWInventorySlotWidget;
 
@@ -63,6 +64,17 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
 	TObjectPtr<UButton> FilterButton4 = nullptr;
 
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FilterIcon0 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FilterIcon1 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FilterIcon2 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FilterIcon3 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FilterIcon4 = nullptr;
+
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> FilterText0 = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
@@ -74,8 +86,11 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> FilterText4 = nullptr;
 
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> SlotScroll = nullptr;
+
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
-	TObjectPtr<UUniformGridPanel> SlotGrid = nullptr;
+	TObjectPtr<UVerticalBox> SlotGrid = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory", meta = (BindWidget))
 	TObjectPtr<UImage> InspectorIcon = nullptr;
@@ -122,6 +137,11 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextBlock>> FilterTexts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> FilterIcons;
+
+	int32 LastFilterIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	FSlateBrush DefaultInspectorIconBrush;

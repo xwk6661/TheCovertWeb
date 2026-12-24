@@ -6,6 +6,7 @@
 #include "CWCharacterSheetController.generated.h"
 
 class UCWCharacterSheetWidget;
+class UCWSpecialStatsComponent;
 
 UCLASS()
 class THECOVERTWEB_API UCWCharacterSheetController : public UObject
@@ -37,6 +38,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCWCharacterSheetWidget> View = nullptr;
+
+	TWeakObjectPtr<UCWSpecialStatsComponent> BoundStats;
 
 	bool bIsEventsBound = false;
 };

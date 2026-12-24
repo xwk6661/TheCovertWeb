@@ -94,6 +94,9 @@ void UCWHUDStatusController::Refresh(
 	ViewModel.Crosshair.bVisible = true;
 	ViewModel.Crosshair.bUseTexture =
 		BoundHUD->HasUIKitTexture(TEXT("UI_Crosshair_Reticle"));
+	ViewModel.Crosshair.HitMarkerAlpha =
+		FMath::Clamp(BoundHUD->GetHitMarkerTimer() / 0.25f, 0.0f, 1.0f);
+	BoundHUD->TickCombatTarget(DeltaSeconds);
 	BuildStealth(BoundHUD, ViewModel.Stealth);
 	BuildPrompt(BoundHUD, ViewW, ViewH, UIScale, ViewModel.Prompt);
 	BuildSituation(BoundHUD, ViewModel.Situation);
@@ -332,6 +335,19 @@ void UCWHUDStatusController::BuildPrompt(
 				SubColor = bWitnessed
 					? FLinearColor(1.0f, 0.38f, 0.28f, 1.0f)
 					: FLinearColor(0.38f, 0.95f, 0.56f, 1.0f);
+			}
+			else if (NPC->IsCombatActive() || NPC->CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee)
+			{
+				if (NPC->CombatComponent && NPC->CombatComponent->CurrentCombatState == ECWCombatActionState::PoiseBroken)
+				{
+					Prompt = TEXT("[X] 处决");
+					TextColor = FLinearColor(1.0f, 0.86f, 0.16f, 1.0f);
+					BorderColor = FLinearColor(1.0f, 0.78f, 0.12f, 0.95f);
+				}
+				else
+				{
+					return;
+				}
 			}
 			else
 			{
@@ -616,11 +632,11 @@ void UCWHUDStatusController::BuildSituation(
 			const FString LifeLabel = FormatLifecycleLabel(Quest.Lifecycle);
 			const FLinearColor HeaderCol = Quest.Lifecycle == ECWQuestLifecycle::Resolved
 				? CWUITheme::VitalAP : CWUITheme::GoldTitle;
-			AddLine(FString::Printf(TEXT("◆ %s  [%s]"), *Title, *LifeLabel), HeaderCol);
+			AddLine(FString::Printf(TEXT("◆ %s · %s"), *Title, *LifeLabel), HeaderCol);
 
 			FString BestObj = Quest.Lifecycle == ECWQuestLifecycle::Resolved
-				? TEXT("所有关键因果已闭环收束")
-				: TEXT("自由查证并推动局势变化");
+				? TEXT("此事已告一段落")
+				: TEXT("四处打听，寻找新的线索");
 			FString BestPrefix = Quest.Lifecycle == ECWQuestLifecycle::Resolved ? TEXT("✓ ") : TEXT("• ");
 			FLinearColor ObjCol = Quest.Lifecycle == ECWQuestLifecycle::Resolved
 				? CWUITheme::VitalAP : CWUITheme::CyanAccent;
@@ -704,28 +720,30 @@ void UCWHUDStatusController::BuildCombat(
 		Vital.FillColor = Colors[Index];
 	}
 
-	FString StateBadge = TEXT("【常态 空闲】");
-	FLinearColor StateColor(0.5f, 0.85f, 0.5f);
+	FString StateBadge = TEXT("待命");
+	FLinearColor StateColor(0.55f, 0.85f, 0.55f);
 	switch (CombatState)
 	{
 	case ECWCombatActionState::Windup:
-		StateBadge = TEXT("【攻击 抬手蓄力】"); StateColor = FLinearColor(1.0f, 0.75f, 0.2f); break;
+		StateBadge = TEXT("抬手蓄力"); StateColor = FLinearColor(1.0f, 0.78f, 0.22f); break;
 	case ECWCombatActionState::ActiveDamage:
-		StateBadge = TEXT("【劈砍 判定激活中】"); StateColor = FLinearColor(1.0f, 0.25f, 0.25f); break;
+		StateBadge = TEXT("判定中"); StateColor = FLinearColor(1.0f, 0.28f, 0.24f); break;
 	case ECWCombatActionState::Recovery:
-		StateBadge = TEXT("【后摇 恢复中】"); StateColor = FLinearColor(0.7f, 0.7f, 0.4f); break;
+		StateBadge = TEXT("收招"); StateColor = FLinearColor(0.76f, 0.76f, 0.45f); break;
 	case ECWCombatActionState::Blocking:
-		StateBadge = TEXT("【举盾 防御姿态 (免伤85%)】"); StateColor = FLinearColor(0.2f, 0.65f, 1.0f); break;
+		StateBadge = TEXT("格挡防御"); StateColor = FLinearColor(0.28f, 0.70f, 1.0f); break;
 	case ECWCombatActionState::Parrying:
-		StateBadge = TEXT("【完美弹反 招架帧生效中！】"); StateColor = FLinearColor(1.0f, 0.85f, 0.1f); break;
+		StateBadge = TEXT("弹反窗口"); StateColor = FLinearColor(1.0f, 0.86f, 0.14f); break;
 	case ECWCombatActionState::Dodge:
-		StateBadge = TEXT("【翻滚闪避 无敌帧生效中！】"); StateColor = FLinearColor(0.3f, 1.0f, 0.9f); break;
+		StateBadge = TEXT("闪避无敌"); StateColor = FLinearColor(0.28f, 0.96f, 0.88f); break;
 	case ECWCombatActionState::Staggered:
-		StateBadge = TEXT("【受创 轻度硬直】"); StateColor = FLinearColor(0.95f, 0.45f, 0.45f); break;
+		StateBadge = TEXT("受击硬直"); StateColor = FLinearColor(0.95f, 0.45f, 0.45f); break;
 	case ECWCombatActionState::PoiseBroken:
-		StateBadge = TEXT("【架势崩溃 破防虚弱大硬直！】"); StateColor = FLinearColor(1.0f, 0.15f, 0.15f); break;
+		StateBadge = TEXT("架势崩溃"); StateColor = FLinearColor(1.0f, 0.18f, 0.18f); break;
 	case ECWCombatActionState::Deflected:
-		StateBadge = TEXT("【弹刀 被弹反反冲僵直！】"); StateColor = FLinearColor(1.0f, 0.5f, 0.15f); break;
+		StateBadge = TEXT("弹刀反冲"); StateColor = FLinearColor(1.0f, 0.52f, 0.18f); break;
+	case ECWCombatActionState::Executing:
+		StateBadge = TEXT("处决中"); StateColor = FLinearColor(1.0f, 0.84f, 0.18f); break;
 	default:
 		break;
 	}
@@ -742,7 +760,19 @@ void UCWHUDStatusController::BuildEnemyBar(
 	ACWHUD* HUD, FCWHUDEnemyBarViewModel& OutModel) const
 {
 	ACWCharacter* PlayerChar = GetPlayerCharacter(HUD);
-	ACWNPCCharacter* TargetNPC = HUD->CurrentDialogueNPC;
+	ACWNPCCharacter* TargetNPC = nullptr;
+	if (PlayerChar && PlayerChar->TargetingComponent && PlayerChar->TargetingComponent->IsLockedOn())
+	{
+		TargetNPC = Cast<ACWNPCCharacter>(PlayerChar->TargetingComponent->GetLockedTarget());
+	}
+	if (!TargetNPC)
+	{
+		TargetNPC = HUD->GetLastCombatTarget();
+	}
+	if (!TargetNPC)
+	{
+		TargetNPC = HUD->CurrentDialogueNPC;
+	}
 	if (!TargetNPC && PlayerChar && PlayerChar->InteractionComponent)
 	{
 		TargetNPC = PlayerChar->InteractionComponent->FocusedNPC;
@@ -820,21 +850,31 @@ void UCWHUDStatusController::BuildFloatingDamages(
 		Index >= 0 && OutModels.Num() < 8; --Index)
 	{
 		const FCWFloatingDamage& Damage = HUD->ActiveFloatingDamages[Index];
-		const float Elapsed = 0.9f - Damage.RemainingLife;
+		const float MaxLife = Damage.bHasCustomStyle && Damage.bCritical ? 1.15f : (Damage.bHasCustomStyle ? 0.95f : 0.9f);
+		const float Elapsed = FMath::Max(0.0f, MaxLife - Damage.RemainingLife);
 		FVector2D ScreenLoc;
 		if (!CWHUDRootWidgetInternal::ProjectWorldToHUDCanvas(
-			PC, Damage.WorldLocation + FVector(0.0f, 0.0f, Elapsed * 45.0f), ScreenLoc))
+			PC, Damage.WorldLocation + FVector(0.0f, 0.0f, Elapsed * 52.0f), ScreenLoc))
 		{
 			continue;
 		}
+		ScreenLoc.X += Damage.HorizontalOffset * UIScale;
 		FCWHUDFloatingDamageViewModel Item;
 		Item.bCritical = Damage.bCritical;
-		Item.Text = FText::FromString(Damage.bCritical
-			? FString::Printf(TEXT("-%d 暴击!"), FMath::RoundToInt(Damage.Damage))
-			: FString::Printf(TEXT("-%d"), FMath::RoundToInt(Damage.Damage)));
-		Item.Color = Damage.bCritical
-			? FLinearColor(1.0f, 0.85f, 0.1f, 1.0f)
-			: FLinearColor(1.0f, 0.25f, 0.25f, 1.0f);
+		if (Damage.bHasCustomStyle)
+		{
+			Item.Text = FText::FromString(Damage.CustomLabel);
+			Item.Color = Damage.CustomColor;
+		}
+		else
+		{
+			Item.Text = FText::FromString(Damage.bCritical
+				? FString::Printf(TEXT("-%d 暴击!"), FMath::RoundToInt(Damage.Damage))
+				: FString::Printf(TEXT("-%d"), FMath::RoundToInt(Damage.Damage)));
+			Item.Color = Damage.bCritical
+				? FLinearColor(1.0f, 0.85f, 0.1f, 1.0f)
+				: FLinearColor(1.0f, 0.25f, 0.25f, 1.0f);
+		}
 		Item.Opacity = FMath::Clamp(Damage.RemainingLife / 0.4f, 0.0f, 1.0f);
 		Item.ScreenPosition = ScreenLoc;
 		OutModels.Add(Item);

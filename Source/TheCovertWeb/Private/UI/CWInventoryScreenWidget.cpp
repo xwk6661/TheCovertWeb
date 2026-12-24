@@ -2,8 +2,10 @@
 
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/UniformGridPanel.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "UI/CWDossierHeaderWidget.h"
 #include "UI/CWInventorySlotWidget.h"
@@ -35,6 +37,7 @@ void UCWInventoryScreenWidget::NativeOnInitialized()
 
 	FilterButtons = { FilterButton0, FilterButton1, FilterButton2, FilterButton3, FilterButton4 };
 	FilterTexts = { FilterText0, FilterText1, FilterText2, FilterText3, FilterText4 };
+	FilterIcons = { FilterIcon0, FilterIcon1, FilterIcon2, FilterIcon3, FilterIcon4 };
 
 	if (DossierHeader)
 	{
@@ -81,6 +84,17 @@ void UCWInventoryScreenWidget::NativeOnInitialized()
 	{
 		for (UWidget* ChildWidget : SlotGrid->GetAllChildren())
 		{
+			if (!ChildWidget)
+			{
+				continue;
+			}
+			if (UVerticalBoxSlot* VSlot = Cast<UVerticalBoxSlot>(ChildWidget->Slot))
+			{
+				VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+				VSlot->SetHorizontalAlignment(HAlign_Fill);
+				VSlot->SetVerticalAlignment(VAlign_Top);
+				VSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 2.0f));
+			}
 			UCWInventorySlotWidget* SlotWidget = Cast<UCWInventorySlotWidget>(ChildWidget);
 			if (SlotWidget)
 			{
@@ -105,18 +119,41 @@ void UCWInventoryScreenWidget::ApplyViewModel(const FCWInventoryScreenViewModel&
 
 	for (int32 FilterIndex = 0; FilterIndex < 5; ++FilterIndex)
 	{
-		const bool bSelected = ViewModel.Filters.IsValidIndex(FilterIndex)
-			&& ViewModel.Filters[FilterIndex].bSelected;
+		const bool bHasFilter = ViewModel.Filters.IsValidIndex(FilterIndex);
+		const bool bSelected = bHasFilter && ViewModel.Filters[FilterIndex].bSelected;
 		if (FilterTexts.IsValidIndex(FilterIndex) && FilterTexts[FilterIndex])
 		{
+			if (bHasFilter && !ViewModel.Filters[FilterIndex].Label.IsEmpty())
+			{
+				FilterTexts[FilterIndex]->SetText(ViewModel.Filters[FilterIndex].Label);
+			}
 			FilterTexts[FilterIndex]->SetColorAndOpacity(FSlateColor(
 				bSelected ? CWUITheme::GoldTitle : CWUITheme::TextSecondary));
+		}
+		if (bHasFilter && !ViewModel.Filters[FilterIndex].IconAssetId.IsNone()
+			&& FilterIcons.IsValidIndex(FilterIndex) && FilterIcons[FilterIndex])
+		{
+			ApplyIcon(
+				FilterIcons[FilterIndex],
+				ViewModel.Filters[FilterIndex].IconAssetId,
+				FilterIcons[FilterIndex]->GetBrush(),
+				FilterIcons[FilterIndex]->GetVisibility(),
+				true);
 		}
 		if (FilterButtons.IsValidIndex(FilterIndex) && FilterButtons[FilterIndex])
 		{
 			FilterButtons[FilterIndex]->SetBackgroundColor(bSelected
 				? FLinearColor(1.0f, 0.82f, 0.42f, 1.0f)
 				: FLinearColor(0.62f, 0.68f, 0.78f, 1.0f));
+		}
+	}
+
+	if (ViewModel.ActiveFilterIndex != LastFilterIndex)
+	{
+		LastFilterIndex = ViewModel.ActiveFilterIndex;
+		if (SlotScroll)
+		{
+			SlotScroll->ScrollToStart();
 		}
 	}
 

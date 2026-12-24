@@ -119,6 +119,8 @@ private:
 	};
 
 	bool DispatchEscalation(const FCWQuestArbiterEscalation& Escalation);
+	void DrainQueuedEscalations();
+	int32 ScoreEscalationPriority(const FCWQuestArbiterEscalation& Escalation, const UCWQuestWebSubsystem* QuestWeb) const;
 	void LaunchAsyncArbiterRequest(
 		const FCWQuestArbiterEscalation& Escalation,
 		int64 CapturedSeqID,
@@ -170,6 +172,7 @@ private:
 	bool bProcessingEscalations = false;
 
 	TMap<FGuid, FInFlightArbiterRequest> InFlightRequests;
+	TArray<FCWQuestArbiterEscalation> QueuedEscalations;
 	TMap<FName, double> LastQuestDispatchTime;
 	TMap<FName, int32> PerQuestCorrectionRejects;
 

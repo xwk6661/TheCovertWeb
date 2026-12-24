@@ -54,9 +54,25 @@ void UCWAnimNotifyStateWeaponTrace::NotifyBegin(USkeletalMeshComponent* MeshComp
 		WeaponComp = MeshComp;
 	}
 
-	TArray<FVector> StartPositions = SampleSocketLocations(WeaponComp, MeshComp, ActiveSockets, OwnerActor);
+	// 清理已销毁的 MeshComp 弱引用记录，防止 Map 长期积累过期键
+	for (auto It = PreviousSocketPositionsMap.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = HitActorsMap.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = LastLimbSocketMap.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+
+	FName SelectedLimb = NAME_None;
+	TArray<FVector> StartPositions = SampleSocketLocations(WeaponComp, MeshComp, ActiveSockets, OwnerActor, SelectedLimb);
 	PreviousSocketPositionsMap.Add(MeshComp, StartPositions);
 	HitActorsMap.Add(MeshComp, TSet<TWeakObjectPtr<AActor>>());
+	LastLimbSocketMap.Add(MeshComp, SelectedLimb);
 
 	// 驱动战斗组件进入活跃判定状态
 	if (CombatComp)
@@ -99,27 +115,56 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 		WeaponComp = MeshComp;
 	}
 
-	TArray<FVector> CurrentPositions = SampleSocketLocations(WeaponComp, MeshComp, ActiveSockets, OwnerActor);
-	TArray<FVector>* PrevPositionsPtr = PreviousSocketPositionsMap.Find(MeshComp);
-	TSet<TWeakObjectPtr<AActor>>* HitActorsPtr = HitActorsMap.Find(MeshComp);
-
-	if (!PrevPositionsPtr || !HitActorsPtr)
+	FName SelectedLimb = NAME_None;
+	TArray<FVector> CurrentPositions = SampleSocketLocations(WeaponComp, MeshComp, ActiveSockets, OwnerActor, SelectedLimb);
+	TWeakObjectPtr<USkeletalMeshComponent> WeakMesh(MeshComp);
+	if (!PreviousSocketPositionsMap.Contains(WeakMesh) || !HitActorsMap.Contains(WeakMesh))
 	{
 		return;
 	}
 
-	const float BaseDMG = DamageOverride > 0.0f ? DamageOverride : (CombatComp ? 25.0f : 20.0f);
-	const float PoiseDMG = PoiseDamageOverride > 0.0f ? PoiseDamageOverride : (CombatComp ? 35.0f : 30.0f);
+	// 将上一帧坐标拷入局部数组，避免 ProcessPrecisionHit 重入触发 NotifyEnd/NotifyBegin 引起 TMap 重哈希悬空指针
+	TArray<FVector> PrevPositions = PreviousSocketPositionsMap.FindChecked(WeakMesh);
+	const FName PrevLimb = LastLimbSocketMap.FindRef(WeakMesh);
+	if (PrevLimb != SelectedLimb)
+	{
+		// 左右拳/左右脚切换帧只重置锚点，禁止跨躯干拉线扫掠
+		PrevPositions = CurrentPositions;
+	}
+
+	const FCWAttackData& PendingAtk = CombatComp ? CombatComp->GetPendingAttackData() : FCWAttackData();
+	const float DefaultBaseDMG = (CombatComp && PendingAtk.BaseDamage > 0.0f) ? PendingAtk.BaseDamage : 25.0f;
+	const float DefaultPoiseDMG = (CombatComp && PendingAtk.PoiseDamage > 0.0f) ? PendingAtk.PoiseDamage : 35.0f;
+	const float BaseDMG = DamageOverride > 0.0f ? DamageOverride : DefaultBaseDMG;
+	const float PoiseDMG = PoiseDamageOverride > 0.0f ? PoiseDamageOverride : DefaultPoiseDMG;
+
+	auto PassesTorsoGate = [CombatComp](const FHitResult& Hit, AActor* Victim) -> bool
+	{
+		if (ACharacter* VictimChar = Cast<ACharacter>(Victim))
+		{
+			USkeletalMeshComponent* VictimMesh = VictimChar->GetMesh();
+			const FVector CoreLoc = (VictimMesh && VictimMesh->DoesSocketExist(FName(TEXT("spine_03"))))
+				? VictimMesh->GetSocketLocation(FName(TEXT("spine_03")))
+				: VictimChar->GetActorLocation();
+			const bool bIsKickAttack = CombatComp && CombatComp->IsAttackKickType(CombatComp->GetPendingAttackData());
+			const float MaxDist = bIsKickAttack ? 110.0f : 75.0f;
+			return FVector::Dist2D(Hit.ImpactPoint, CoreLoc) <= MaxDist;
+		}
+		return true;
+	};
 
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(OwnerActor);
 	QueryParams.bTraceComplex = true;
 	QueryParams.bReturnPhysicalMaterial = false;
 
+	TWeakObjectPtr<UCWCombatComponent> WeakCombat(CombatComp);
+	TWeakObjectPtr<AActor> WeakOwner(OwnerActor);
+
 	// 对每一个插槽，从上一帧位置向当前帧位置扫掠球体
 	for (int32 i = 0; i < CurrentPositions.Num(); ++i)
 	{
-		FVector StartPos = (PrevPositionsPtr->IsValidIndex(i)) ? (*PrevPositionsPtr)[i] : CurrentPositions[i];
+		FVector StartPos = PrevPositions.IsValidIndex(i) ? PrevPositions[i] : CurrentPositions[i];
 		FVector EndPos = CurrentPositions[i];
 		FVector SwingDir = (EndPos - StartPos).GetSafeNormal();
 		if (SwingDir.IsNearlyZero())
@@ -143,37 +188,26 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 			for (const FHitResult& Hit : HitResults)
 			{
 				AActor* Victim = Hit.GetActor();
-				if (!Victim || Victim == OwnerActor)
+				if (!Victim || Victim == WeakOwner.Get())
+				{
+					continue;
+				}
+				if (!PassesTorsoGate(Hit, Victim))
 				{
 					continue;
 				}
 
-				// 精准物理判定校验：过滤虚空边缘假命中 (躯干 spine_03 门禁)
-				if (ACharacter* VictimChar = Cast<ACharacter>(Victim))
-				{
-					USkeletalMeshComponent* VictimMesh = VictimChar->GetMesh();
-					FVector CoreLoc = (VictimMesh && VictimMesh->DoesSocketExist(FName(TEXT("spine_03"))))
-						? VictimMesh->GetSocketLocation(FName(TEXT("spine_03")))
-						: VictimChar->GetActorLocation();
-					const bool bIsKickAttack = CombatComp && CombatComp->IsAttackKickType(CombatComp->GetPendingAttackData());
-					const float MaxDist = bIsKickAttack ? 110.0f : 75.0f;
-					if (FVector::Dist2D(Hit.ImpactPoint, CoreLoc) > MaxDist)
-					{
-						continue;
-					}
-				}
-
-				// 去重：本次挥砍每个目标只命中一次
-				if (HitActorsPtr->Contains(Victim))
+				// 每次提交命中前重新查找 TMap，杜绝重入后的悬空引用
+				TSet<TWeakObjectPtr<AActor>>* LiveHitActors = HitActorsMap.Find(WeakMesh);
+				if (!LiveHitActors || LiveHitActors->Contains(Victim))
 				{
 					continue;
 				}
+				LiveHitActors->Add(Victim);
 
-				HitActorsPtr->Add(Victim);
-
-				if (CombatComp)
+				if (UCWCombatComponent* LiveCombat = WeakCombat.Get())
 				{
-					CombatComp->ProcessPrecisionHit(Hit, SwingDir, BaseDMG, PoiseDMG);
+					LiveCombat->ProcessPrecisionHit(Hit, SwingDir, BaseDMG, PoiseDMG);
 				}
 			}
 		}
@@ -184,7 +218,11 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 	{
 		FVector SegmentStart = CurrentPositions[i];
 		FVector SegmentEnd = CurrentPositions[i + 1];
-		FVector SwingDir = OwnerActor->GetActorForwardVector();
+		FVector SwingDir = (SegmentEnd - SegmentStart).GetSafeNormal();
+		if (SwingDir.IsNearlyZero() && WeakOwner.IsValid())
+		{
+			SwingDir = WeakOwner->GetActorForwardVector();
+		}
 
 		TArray<FHitResult> EdgeHits;
 		bool bEdgeHit = World->SweepMultiByChannel(
@@ -202,16 +240,25 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 			for (const FHitResult& Hit : EdgeHits)
 			{
 				AActor* Victim = Hit.GetActor();
-				if (!Victim || Victim == OwnerActor || HitActorsPtr->Contains(Victim))
+				if (!Victim || Victim == WeakOwner.Get())
+				{
+					continue;
+				}
+				if (!PassesTorsoGate(Hit, Victim))
 				{
 					continue;
 				}
 
-				HitActorsPtr->Add(Victim);
-
-				if (CombatComp)
+				TSet<TWeakObjectPtr<AActor>>* LiveHitActors = HitActorsMap.Find(WeakMesh);
+				if (!LiveHitActors || LiveHitActors->Contains(Victim))
 				{
-					CombatComp->ProcessPrecisionHit(Hit, SwingDir, BaseDMG, PoiseDMG);
+					continue;
+				}
+				LiveHitActors->Add(Victim);
+
+				if (UCWCombatComponent* LiveCombat = WeakCombat.Get())
+				{
+					LiveCombat->ProcessPrecisionHit(Hit, SwingDir, BaseDMG, PoiseDMG);
 				}
 			}
 		}
@@ -223,7 +270,7 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 	{
 		for (int32 i = 0; i < CurrentPositions.Num(); ++i)
 		{
-			const FVector StartPos = (PrevPositionsPtr->IsValidIndex(i)) ? (*PrevPositionsPtr)[i] : CurrentPositions[i];
+			const FVector StartPos = PrevPositions.IsValidIndex(i) ? PrevPositions[i] : CurrentPositions[i];
 			const FVector EndPos = CurrentPositions[i];
 
 			// 绘制当前帧采样球体 (留存 1.2s，慢放时清晰呈现动态立体打击弧面)
@@ -250,8 +297,15 @@ void UCWAnimNotifyStateWeaponTrace::NotifyTick(USkeletalMeshComponent* MeshComp,
 		}
 	}
 
-	// 更新上一帧位置
-	*PrevPositionsPtr = CurrentPositions;
+	// 更新上一帧位置（仅在该次通知仍存活于 Map 中时写回，避免被重入 NotifyEnd 移除后重新写入残留）
+	if (TArray<FVector>* LivePrevPositions = PreviousSocketPositionsMap.Find(WeakMesh))
+	{
+		*LivePrevPositions = MoveTemp(CurrentPositions);
+	}
+	if (FName* LiveLimb = LastLimbSocketMap.Find(WeakMesh))
+	{
+		*LiveLimb = SelectedLimb;
+	}
 }
 
 void UCWAnimNotifyStateWeaponTrace::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
@@ -262,6 +316,7 @@ void UCWAnimNotifyStateWeaponTrace::NotifyEnd(USkeletalMeshComponent* MeshComp, 
 
 	PreviousSocketPositionsMap.Remove(MeshComp);
 	HitActorsMap.Remove(MeshComp);
+	LastLimbSocketMap.Remove(MeshComp);
 
 	AActor* OwnerActor = MeshComp->GetOwner();
 	if (OwnerActor)
@@ -274,8 +329,9 @@ void UCWAnimNotifyStateWeaponTrace::NotifyEnd(USkeletalMeshComponent* MeshComp, 
 	}
 }
 
-TArray<FVector> UCWAnimNotifyStateWeaponTrace::SampleSocketLocations(USceneComponent* WeaponComp, USkeletalMeshComponent* MeshComp, const TArray<FName>& InSocketNames, AActor* OwnerActor) const
+TArray<FVector> UCWAnimNotifyStateWeaponTrace::SampleSocketLocations(USceneComponent* WeaponComp, USkeletalMeshComponent* MeshComp, const TArray<FName>& InSocketNames, AActor* OwnerActor, FName& OutSelectedLimb) const
 {
+	OutSelectedLimb = NAME_None;
 	TArray<FVector> Locations;
 
 	// 1. 若配置了特定插槽名称，优先在武器组件与骨骼网格体中查找
@@ -335,6 +391,7 @@ TArray<FVector> UCWAnimNotifyStateWeaponTrace::SampleSocketLocations(USceneCompo
 
 			if (MeshComp->DoesSocketExist(FootSocket))
 			{
+				OutSelectedLimb = FootSocket;
 				const FVector FootLoc = MeshComp->GetSocketLocation(FootSocket);
 				FVector LegDir = Forward;
 				if (MeshComp->DoesSocketExist(KneeSocket))
@@ -385,6 +442,7 @@ TArray<FVector> UCWAnimNotifyStateWeaponTrace::SampleSocketLocations(USceneCompo
 
 			if (MeshComp->DoesSocketExist(HandSocket))
 			{
+				OutSelectedLimb = HandSocket;
 				const FVector FistLoc = MeshComp->GetSocketLocation(HandSocket);
 				FVector PunchDir = Forward;
 				if (MeshComp->DoesSocketExist(ElbowSocket))

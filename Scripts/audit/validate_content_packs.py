@@ -721,6 +721,7 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         "ItemOrServiceCoinCost",
         "HTNMethodTableID",
         "InitialRelations",
+        "RelationNotes",
         "SpecialStats",
         "bPreferDynamicDialogueContext",
         "AvatarColor",
@@ -848,6 +849,7 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         for relation in relations.values():
             if not -100 <= relation <= 100:
                 report.error(f"{path}.InitialRelations", "relation values must be in [-100, 100]")
+        _string_map(npc, "RelationNotes", path, report)
         _int_map(npc, "SpecialStats", path, report)
         _expect(npc, "bPreferDynamicDialogueContext", bool, path, report)
         _vector(npc, "AvatarColor", path, report, 4)
@@ -1157,6 +1159,7 @@ def _validate_rules(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         "SpeakerID",
         "SpeakerRoleTag",
         "RequiredTruthKey",
+        "ConditionGroups",
         "EmotionTag",
         "Text",
         "Priority",
@@ -1212,6 +1215,13 @@ def _validate_rules(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         speaker = rule.get("SpeakerID")
         if speaker and speaker not in ids.npcs:
             report.error(f"{path}.SpeakerID", f"unknown NPC {speaker!r}")
+        validate_predicate_groups(
+            rule.get("ConditionGroups"),
+            f"{path}.ConditionGroups",
+            report,
+            required=False,
+            ids=ids,
+        )
         if rule_key == "Greeting_Default":
             if speaker:
                 greeting_default_speakers.add(speaker)
@@ -1253,6 +1263,14 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
         "ResolutionPredicateGroups",
         "Objectives",
         "NPCStakeHints",
+        "ResolvedNPCStakeHints",
+        "BeliefUpdatesOnResolve",
+    }
+    belief_update_allowed = {
+        "NPCID",
+        "BeliefKey",
+        "Value",
+        "bPropagateToFaction",
     }
     objective_allowed = {
         "ObjectiveID",
@@ -1299,6 +1317,26 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
                 report.error(f"{path}.NPCStakeHints.{key}", "must be non-empty")
             if key not in ids.npcs and key not in ids.factions:
                 report.error(f"{path}.NPCStakeHints.{key}", f"unknown NPC or faction {key!r}")
+        resolved_hints = _string_map(quest, "ResolvedNPCStakeHints", path, report)
+        for key, value in resolved_hints.items():
+            if not _nonempty(value):
+                report.error(f"{path}.ResolvedNPCStakeHints.{key}", "must be non-empty")
+            if key not in ids.npcs and key not in ids.factions:
+                report.error(f"{path}.ResolvedNPCStakeHints.{key}", f"unknown NPC or faction {key!r}")
+        for update_index, entry in enumerate(_object_array(quest, "BeliefUpdatesOnResolve", path, report)):
+            entry_path = f"{path}.BeliefUpdatesOnResolve[{update_index}]"
+            _check_keys(entry, belief_update_allowed, entry_path, report)
+            npc_id = _expect(entry, "NPCID", str, entry_path, report, required=True)
+            if npc_id is not None:
+                if not npc_id.strip():
+                    report.error(f"{entry_path}.NPCID", "must be non-empty")
+                elif npc_id not in ids.npcs:
+                    report.error(f"{entry_path}.NPCID", f"unknown NPC {npc_id!r}")
+            belief_key = _expect(entry, "BeliefKey", str, entry_path, report, required=True)
+            if belief_key is not None and not belief_key.strip():
+                report.error(f"{entry_path}.BeliefKey", "must be non-empty")
+            _expect(entry, "Value", str, entry_path, report)
+            _expect(entry, "bPropagateToFaction", bool, entry_path, report)
         validate_predicate_groups(
             quest.get("ResolutionPredicateGroups"),
             f"{path}.ResolutionPredicateGroups",
@@ -1337,6 +1375,44 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
                     report,
                     ids,
                 )
+
+    interaction_rules = [r for r in (data.get("InteractionRules") or []) if isinstance(r, dict)]
+    for quest_index, quest in enumerate(_object_array(data, "QuestFrames", "ContentPack", report)):
+        for objective_index, objective in enumerate(quest.get("Objectives") or []):
+            if not isinstance(objective, dict):
+                continue
+            for hook_index, hook in enumerate(objective.get("InteractionHooks") or []):
+                if not isinstance(hook, dict):
+                    continue
+                req_item = hook.get("RequiredItemOrFactID")
+                hook_id = hook.get("HookID")
+                if (
+                    isinstance(req_item, str)
+                    and req_item.startswith("Item_")
+                    and req_item != "Item_PlayerCoins"
+                    and isinstance(hook_id, str)
+                    and hook_id
+                ):
+                    has_remove_rule = any(
+                        rule.get("TriggerAction") == hook_id
+                        and any(
+                            isinstance(eff, dict)
+                            and eff.get("EffectType") == "RemoveItem"
+                            and eff.get("TargetID") == req_item
+                            for eff in (rule.get("Effects") or [])
+                        )
+                        for rule in interaction_rules
+                    )
+                    if not has_remove_rule:
+                        hook_path = (
+                            f"ContentPack.QuestFrames[{quest_index}]"
+                            f".Objectives[{objective_index}].InteractionHooks[{hook_index}]"
+                        )
+                        report.warn(
+                            hook_path,
+                            f"item-triggered hook {hook_id!r} requires {req_item!r} "
+                            f"but has no matching InteractionRules entry removing it",
+                        )
 
 
 def _validate_pois(data: dict[str, Any], ids: PackIds, report: Report) -> None:

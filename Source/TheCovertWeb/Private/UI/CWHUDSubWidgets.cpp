@@ -367,10 +367,17 @@ void UCWHUDCenterReticleWidget::ApplyViewModel(const FCWCrosshairSurfaceViewMode
 {
 	const bool bVisible = Crosshair.bVisible;
 	const bool bUseTexture = bVisible && Crosshair.bUseTexture;
+	const float HitAlpha = FMath::Clamp(Crosshair.HitMarkerAlpha, 0.0f, 1.0f);
+	const FLinearColor ReticleTint = FMath::Lerp(
+		FLinearColor::White,
+		FLinearColor(1.0f, 0.72f, 0.18f, 1.0f),
+		HitAlpha);
 	if (CrosshairTexture)
 	{
 		CrosshairTexture->SetVisibility(bUseTexture
 			? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		CrosshairTexture->SetColorAndOpacity(ReticleTint);
+		CrosshairTexture->SetRenderScale(FVector2D(1.0f + HitAlpha * 0.28f));
 	}
 	for (TObjectPtr<UImage>& Line : CrosshairLines)
 	{
@@ -378,6 +385,8 @@ void UCWHUDCenterReticleWidget::ApplyViewModel(const FCWCrosshairSurfaceViewMode
 		{
 			Line->SetVisibility(bVisible && !bUseTexture
 				? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			Line->SetColorAndOpacity(ReticleTint);
+			Line->SetRenderScale(FVector2D(1.0f + HitAlpha * 0.25f));
 		}
 	}
 
@@ -813,7 +822,7 @@ void UCWHUDCombatOverlayWidget::ApplyViewModel(const FCWHUDEnemyBarViewModel& En
 			Text->SetText(Damage.Text);
 			Text->SetColorAndOpacity(FSlateColor(Damage.Color));
 			Text->SetRenderOpacity(Damage.Opacity);
-			SetFontSizeLocal(Text, (Damage.bCritical ? 18.0f : 16.0f) * S);
+			SetFontSizeLocal(Text, (Damage.bCritical ? 21.0f : 17.0f) * S);
 			Text->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 			SetSlotPosLocal(Text, Damage.ScreenPosition);
 		}

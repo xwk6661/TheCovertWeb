@@ -51,11 +51,16 @@ UCWSaveManager* UCWSaveManager::Get(const UObject* WorldContextObject)
 		}
 	}
 
-	// 针对无 GameMode 的独立单元测试或极早期调用的单例降级兜底
+	// 针对无 GameMode 的独立单元测试或极早期调用的单例降级兜底（以 AddToRoot 防 GC 提前回收丢失累计时长与轮转索引）
 	static TWeakObjectPtr<UCWSaveManager> FallbackManager;
 	if (!FallbackManager.IsValid() || FallbackManager->CachedWorld != World)
 	{
-		UCWSaveManager* NewManager = NewObject<UCWSaveManager>(World);
+		if (UCWSaveManager* OldFallback = FallbackManager.Get())
+		{
+			OldFallback->RemoveFromRoot();
+		}
+		UCWSaveManager* NewManager = NewObject<UCWSaveManager>(GetTransientPackage());
+		NewManager->AddToRoot();
 		NewManager->Initialize(World);
 		FallbackManager = NewManager;
 	}
@@ -84,10 +89,17 @@ FString UCWSaveManager::GetSaveDirectory() const
 
 FString UCWSaveManager::GetSaveFilePath(const FString& SlotName) const
 {
-	FString CleanSlot = SlotName;
+	FString CleanSlot = FPaths::GetCleanFilename(SlotName);
 	if (CleanSlot.EndsWith(TEXT(".json")))
 	{
 		CleanSlot = FPaths::GetBaseFilename(CleanSlot);
+	}
+	CleanSlot.ReplaceInline(TEXT(".."), TEXT(""));
+	CleanSlot.ReplaceInline(TEXT(":"), TEXT(""));
+	CleanSlot.TrimStartAndEndInline();
+	if (CleanSlot.IsEmpty())
+	{
+		CleanSlot = TEXT("InvalidSlot");
 	}
 	return GetSaveDirectory() / (CleanSlot + TEXT(".json"));
 }

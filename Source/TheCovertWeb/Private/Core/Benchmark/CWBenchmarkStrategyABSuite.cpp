@@ -378,7 +378,7 @@ bool UCWBenchmarkStrategyABSuite::RunStrategyAndABSuite(UCWBenchmarkRunner* Runn
 		{
 			UE_LOG(LogCW, Error,
 				TEXT("[WP08 FAIL] Group B 需要真实 LiveLLM（Mode=0）但未配置 API Key。")
-				TEXT(" 请设置环境变量 CW_LLM_API_KEY 后在 Windows + UE5.6 环境重跑。"));
+				TEXT(" 请设置环境变量 CW_LLM_API_KEY 后在 Windows + UE5.9 环境重跑。"));
 			CWBenchmarkWP08Detail::SetCognitiveModeConsole(1);
 			return false;
 		}

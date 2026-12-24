@@ -21,6 +21,7 @@ UCWInteractionComponent::UCWInteractionComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
+	PrimaryComponentTick.TickInterval = 0.066f; // ~15Hz 焦点扫描，避免每帧 3 次复杂射线检测
 
 	TraceDistance = 400.0f;          // 4米射线探测
 	MagneticSnapRadius = 50.0f;      // 50厘米软吸附半径

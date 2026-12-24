@@ -1,0 +1,9 @@
+{
+  "comment": "极致低延迟备选（需先应用 Patches/CWLLMTransportClient_multi_provider_thinking.patch）：Groq 免费层 8K TPM，建议控制并发。",
+  "endpoint": "https://api.groq.com/openai/v1/chat/completions",
+  "model": "qwen/qwen3.8-27b",
+  "api_key": "REPLACE_WITH_YOUR_GROQ_API_KEY",
+  "timeout_seconds": 10.0,
+  "max_tokens": 1536,
+  "disable_thinking": true
+}

@@ -45,5 +45,8 @@ private:
 	// 本次挥砍命中过的目标黑名单 (单次挥砍每个目标仅受创一次)
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, TSet<TWeakObjectPtr<AActor>>> HitActorsMap;
 
-	TArray<FVector> SampleSocketLocations(USceneComponent* WeaponComp, USkeletalMeshComponent* MeshComp, const TArray<FName>& InSocketNames, AActor* OwnerActor) const;
+	// 记录上次采样选择的肢体锚点（左右拳/左右脚切换时重置起点，防止扫掠跨胸腔假命中）
+	TMap<TWeakObjectPtr<USkeletalMeshComponent>, FName> LastLimbSocketMap;
+
+	TArray<FVector> SampleSocketLocations(USceneComponent* WeaponComp, USkeletalMeshComponent* MeshComp, const TArray<FName>& InSocketNames, AActor* OwnerActor, FName& OutSelectedLimb) const;
 };

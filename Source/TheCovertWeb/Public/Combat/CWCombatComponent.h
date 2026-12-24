@@ -269,6 +269,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat|Action")
 	void EndCurrentCombatAction();
 
+	/** 清理所有战斗定时器、动作窗与缩放（不注销组件生命周期，供死亡与重置复用） */
+	void CancelAllActionsAndTimers();
+
+	/** 从弹反姿态立即恢复到待命（供弹反成功结算及回退路径复用） */
+	UFUNCTION(BlueprintCallable, Category = "Combat|State")
+	void RecoverFromParry();
+
+	/** 唤醒战斗组件 Tick（休眠优化配合外部调试/状态变更触发） */
+	void EnsureCombatTickEnabled();
+
 	// -------------------------------------------------------------------------
 	// 物理骨骼真实打击仲裁与卡肉顿帧 (Precision Hit Authority & Hit Stop)
 	// -------------------------------------------------------------------------
@@ -402,10 +412,13 @@ private:
 	float PoiseDelayTimer = 0.0f;
 	float PoiseBrokenTimer = 0.0f;
 
-	// 输入缓冲池记录
+	// 输入缓冲池记录（收紧至 0.26s，同时支持闪避与弹反预输入）
 	ECWAttackType BufferedAttack = ECWAttackType::None;
+	bool bBufferedDodge = false;
+	bool bBufferedParry = false;
+	FVector BufferedDodgeDirection = FVector::ForwardVector;
 	float BufferTimer = 0.0f;
-	const float MaxBufferTime = 0.45f;
+	const float MaxBufferTime = 0.26f;
 
 	// 卡肉定时器句柄
 	FTimerHandle HitStopTimerHandle;
@@ -428,6 +441,25 @@ private:
 	FTimerHandle FinisherHopTimerHandle;
 	FTimerHandle DeflectRecoveryTimerHandle;
 	void RestoreTimeDilation();
+	void SaveBaselineMovesetIfNeeded();
+	void RestoreBaselineMoveset();
+
+	/** 局部顿帧引用计数（避免多攻击者同时命中同一受害者时先结束者覆盖仍在顿帧中的时间缩放） */
+	int32 HitStopRefCount = 0;
+
+	/** 首次切换武器前缓存的默认招式与防御动作基线，防止跨武器切换残留上一把武器的覆写 */
+	bool bHasSavedBaselineMoveset = false;
+	TArray<FCWAttackData> BaselineLightAttackCombo;
+	FCWAttackData BaselineHeavyAttack;
+	FCWAttackData BaselineDodgeAttack;
+	FCWAttackData BaselineRiposteAttack;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> BaselineBlockAnimSequence = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> BaselineParryAnimSequence = nullptr;
+
+	float LastBroadcastStamina = -1.0f;
+	float LastBroadcastPoise = -1.0f;
 
 	/** 当前攻击的运行时数据快照（供无 AnimNotify 蒙太奇的原生判定回退使用） */
 	FCWAttackData PendingAttackData;
@@ -436,7 +468,6 @@ private:
 	TWeakObjectPtr<AActor> RiposteTarget;
 
 	/** 状态自动恢复（招架/硬直/处决/判定回退） */
-	void RecoverFromParry();
 	void RecoverFromStagger();
 	void RecoverFromRiposte();
 	void RecoverFromActiveDamage();

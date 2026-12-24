@@ -16,5 +16,6 @@ class THECOVERTWEB_API UCWHUDCompassRenderer : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 public:
 	static void AddFloatingDamage(ACWHUD* HUD, float InDamage, bool bInCrit, const FVector& InWorldLoc);
+	static void AddCombatCallout(ACWHUD* HUD, const FString& Label, FLinearColor Color, const FVector& InWorldLoc, bool bEmphasize);
 	static void ShowNotification(ACWHUD* HUD, const FString& Message, FLinearColor Color, float Duration);
 };

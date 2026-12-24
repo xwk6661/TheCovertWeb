@@ -109,8 +109,8 @@ bool UCWSpecialStatsComponent::EvaluateNegotiationCheck(
 		}
 	}
 
-	// 2. 最终交涉门槛 = 基础难度 + 性格修正 - 恩怨威慑 - 呈递物证加成
-	int32 FinalThreshold = BaseDifficulty + PersonalityMod - AnchorDeterrenceMod - LeveragePower;
+	// 2. 最终交涉门槛 = 基础难度 + 性格修正 + 恩怨威慑 - 呈递物证加成（严重恩怨使对方更难被说服）
+	int32 FinalThreshold = BaseDifficulty + PersonalityMod + AnchorDeterrenceMod - LeveragePower;
 	int32 PlayerSkill = (OverridePlayerSkill >= 0) ? OverridePlayerSkill : GetSpeech();
 	int32 RawDelta = PlayerSkill - FinalThreshold;
 	OutDeltaNorm = RawDelta + BreakthroughMod;
@@ -268,47 +268,66 @@ bool UCWSpecialStatsComponent::AllocateStatPoint(FName StatName, int32 Points)
 	}
 
 	const FString StatStr = StatName.ToString().ToLower();
+	int32 ActualAdded = 0;
 	if (StatStr == TEXT("strength") || StatStr == TEXT("s"))
 	{
-		Strength = FMath::Clamp(Strength + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Strength + Points, 1, 10);
+		ActualAdded = NewVal - Strength;
+		Strength = NewVal;
 	}
 	else if (StatStr == TEXT("perception") || StatStr == TEXT("p"))
 	{
-		Perception = FMath::Clamp(Perception + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Perception + Points, 1, 10);
+		ActualAdded = NewVal - Perception;
+		Perception = NewVal;
 	}
 	else if (StatStr == TEXT("endurance") || StatStr == TEXT("e"))
 	{
 		const float OldMaxHealth = GetMaxHealth();
-		Endurance = FMath::Clamp(Endurance + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Endurance + Points, 1, 10);
+		ActualAdded = NewVal - Endurance;
+		Endurance = NewVal;
 		CurrentHealth += (GetMaxHealth() - OldMaxHealth);
 	}
 	else if (StatStr == TEXT("charisma") || StatStr == TEXT("c"))
 	{
-		Charisma = FMath::Clamp(Charisma + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Charisma + Points, 1, 10);
+		ActualAdded = NewVal - Charisma;
+		Charisma = NewVal;
 	}
 	else if (StatStr == TEXT("intelligence") || StatStr == TEXT("i"))
 	{
-		Intelligence = FMath::Clamp(Intelligence + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Intelligence + Points, 1, 10);
+		ActualAdded = NewVal - Intelligence;
+		Intelligence = NewVal;
 	}
 	else if (StatStr == TEXT("agility") || StatStr == TEXT("a"))
 	{
 		const float OldMaxAP = GetMaxActionPoints();
-		Agility = FMath::Clamp(Agility + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Agility + Points, 1, 10);
+		ActualAdded = NewVal - Agility;
+		Agility = NewVal;
 		CurrentActionPoints += (GetMaxActionPoints() - OldMaxAP);
 	}
 	else if (StatStr == TEXT("luck") || StatStr == TEXT("l"))
 	{
-		Luck = FMath::Clamp(Luck + Points, 1, 10);
+		const int32 NewVal = FMath::Clamp(Luck + Points, 1, 10);
+		ActualAdded = NewVal - Luck;
+		Luck = NewVal;
 	}
 	else
 	{
 		return false;
 	}
+	if (ActualAdded <= 0)
+	{
+		return false;
+	}
 
-	UnassignedStatPoints -= Points;
+	UnassignedStatPoints -= ActualAdded;
 	OnSpecialStatsChanged.Broadcast();
 	UE_LOG(LogCW, Log, TEXT("[Stats] 已成功分配基础属性点: %s +%d (剩余点数: %d)"),
-		*StatName.ToString(), Points, UnassignedStatPoints);
+		*StatName.ToString(), ActualAdded, UnassignedStatPoints);
 	return true;
 }
 
@@ -319,12 +338,18 @@ bool UCWSpecialStatsComponent::AllocateSkillPoint(FName SkillName, int32 Points)
 		return false;
 	}
 
-	int32 CurrentAlloc = SkillLevelUpPoints.FindOrAdd(SkillName);
-	SkillLevelUpPoints[SkillName] = FMath::Clamp(CurrentAlloc + Points, 0, 100);
-	UnassignedSkillPoints -= Points;
+	int32& CurrentAlloc = SkillLevelUpPoints.FindOrAdd(SkillName);
+	const int32 NewAlloc = FMath::Clamp(CurrentAlloc + Points, 0, 100);
+	const int32 ActualAdded = NewAlloc - CurrentAlloc;
+	if (ActualAdded <= 0)
+	{
+		return false;
+	}
+	CurrentAlloc = NewAlloc;
+	UnassignedSkillPoints -= ActualAdded;
 	OnSpecialStatsChanged.Broadcast();
 	UE_LOG(LogCW, Log, TEXT("[Stats] 已成功分配派生技能点: %s +%d (当前技能值: %d, 剩余点数: %d)"),
-		*SkillName.ToString(), Points, GetDerivedSkill(SkillName), UnassignedSkillPoints);
+		*SkillName.ToString(), ActualAdded, GetDerivedSkill(SkillName), UnassignedSkillPoints);
 	return true;
 }
 

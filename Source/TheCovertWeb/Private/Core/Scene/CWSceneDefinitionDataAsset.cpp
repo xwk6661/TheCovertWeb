@@ -15,6 +15,7 @@ namespace CWSceneDefJson
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
 		if (!Obj.IsValid() || !Obj->TryGetArrayField(Key, Arr) || !Arr || Arr->Num() < 3) { return Fallback; }
+		if (!(*Arr)[0].IsValid() || !(*Arr)[1].IsValid() || !(*Arr)[2].IsValid()) { return Fallback; }
 		return FVector((*Arr)[0]->AsNumber(), (*Arr)[1]->AsNumber(), (*Arr)[2]->AsNumber());
 	}
 
@@ -22,6 +23,7 @@ namespace CWSceneDefJson
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
 		if (!Obj.IsValid() || !Obj->TryGetArrayField(Key, Arr) || !Arr || Arr->Num() < 3) { return Fallback; }
+		if (!(*Arr)[0].IsValid() || !(*Arr)[1].IsValid() || !(*Arr)[2].IsValid()) { return Fallback; }
 		return FRotator((*Arr)[0]->AsNumber(), (*Arr)[1]->AsNumber(), (*Arr)[2]->AsNumber());
 	}
 
@@ -29,6 +31,7 @@ namespace CWSceneDefJson
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
 		if (!Obj.IsValid() || !Obj->TryGetArrayField(Key, Arr) || !Arr || Arr->Num() < 2) { return Fallback; }
+		if (!(*Arr)[0].IsValid() || !(*Arr)[1].IsValid()) { return Fallback; }
 		return FVector2D((*Arr)[0]->AsNumber(), (*Arr)[1]->AsNumber());
 	}
 
@@ -36,7 +39,8 @@ namespace CWSceneDefJson
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
 		if (!Obj.IsValid() || !Obj->TryGetArrayField(Key, Arr) || !Arr || Arr->Num() < 3) { return Fallback; }
-		const float A = Arr->Num() >= 4 ? static_cast<float>((*Arr)[3]->AsNumber()) : 1.0f;
+		if (!(*Arr)[0].IsValid() || !(*Arr)[1].IsValid() || !(*Arr)[2].IsValid()) { return Fallback; }
+		const float A = (Arr->Num() >= 4 && (*Arr)[3].IsValid()) ? static_cast<float>((*Arr)[3]->AsNumber()) : 1.0f;
 		return FLinearColor(static_cast<float>((*Arr)[0]->AsNumber()), static_cast<float>((*Arr)[1]->AsNumber()), static_cast<float>((*Arr)[2]->AsNumber()), A);
 	}
 
@@ -221,6 +225,7 @@ namespace CWSceneDefJson
 		ReadIntMap(Obj, TEXT("ItemOrServiceCoinCost"), Spec.ItemOrServiceCoinCost);
 		Spec.HTNMethodTableID = FName(*ReadString(Obj, TEXT("HTNMethodTableID")));
 		ReadIntMap(Obj, TEXT("InitialRelations"), Spec.InitialRelations);
+		ReadStringMap(Obj, TEXT("RelationNotes"), Spec.RelationNotes);
 		ReadIntMap(Obj, TEXT("SpecialStats"), Spec.SpecialStats);
 		Spec.bPreferDynamicDialogueContext = ReadBool(Obj, TEXT("bPreferDynamicDialogueContext"), false);
 		if (Obj->HasField(TEXT("AvatarColor")))
@@ -589,6 +594,7 @@ namespace CWSceneDefJson
 				D.SpeakerID = FName(*ReadString(DObj, TEXT("SpeakerID")));
 				D.SpeakerRoleTag = FName(*ReadString(DObj, TEXT("SpeakerRoleTag")));
 				D.RequiredTruthKey = FName(*ReadString(DObj, TEXT("RequiredTruthKey")));
+				D.ConditionGroups = ReadPredicateGroups(DObj, TEXT("ConditionGroups"));
 				D.EmotionTag = FName(*ReadString(DObj, TEXT("EmotionTag")));
 				D.Text = ReadString(DObj, TEXT("Text"));
 				D.Priority = ReadInt(DObj, TEXT("Priority"), 0);
@@ -639,6 +645,33 @@ namespace CWSceneDefJson
 						{
 							Q.NPCStakeHints.Add(FName(*Pair.Key), HintStr);
 						}
+					}
+				}
+				const TSharedPtr<FJsonObject>* ResolvedHintsObj = nullptr;
+				if (QObj->TryGetObjectField(TEXT("ResolvedNPCStakeHints"), ResolvedHintsObj) && ResolvedHintsObj && (*ResolvedHintsObj).IsValid())
+				{
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*ResolvedHintsObj)->Values)
+					{
+						FString HintStr;
+						if (!Pair.Key.IsEmpty() && Pair.Value.IsValid() && Pair.Value->TryGetString(HintStr) && !HintStr.IsEmpty())
+						{
+							Q.ResolvedNPCStakeHints.Add(FName(*Pair.Key), HintStr);
+						}
+					}
+				}
+				const TArray<TSharedPtr<FJsonValue>>* BeliefUpdArr = nullptr;
+				if (QObj->TryGetArrayField(TEXT("BeliefUpdatesOnResolve"), BeliefUpdArr) && BeliefUpdArr)
+				{
+					for (const TSharedPtr<FJsonValue>& BV : *BeliefUpdArr)
+					{
+						const TSharedPtr<FJsonObject> BObj = BV.IsValid() ? BV->AsObject() : nullptr;
+						if (!BObj.IsValid()) { continue; }
+						FCWContentBeliefUpdate B;
+						B.NPCID = FName(*ReadString(BObj, TEXT("NPCID")));
+						B.BeliefKey = FName(*ReadString(BObj, TEXT("BeliefKey")));
+						B.Value = ReadString(BObj, TEXT("Value"), TEXT("false"));
+						B.bPropagateToFaction = ReadBool(BObj, TEXT("bPropagateToFaction"), false);
+						Q.BeliefUpdatesOnResolve.Add(MoveTemp(B));
 					}
 				}
 				Q.HardInvariants = ReadStringArray(QObj, TEXT("HardInvariants"));
@@ -730,6 +763,11 @@ namespace CWSceneDefJson
 UCWSceneDefinitionDataAsset* UCWSceneDefinitionDataAsset::LoadFromJsonFile(UObject* Outer, const FString& RelativePath, FString& OutError)
 {
 	OutError.Reset();
+	if (RelativePath.IsEmpty() || RelativePath.Contains(TEXT("..")) || FPaths::IsRelative(RelativePath) == false)
+	{
+		OutError = FString::Printf(TEXT("非法的场景定义相对路径: %s"), *RelativePath);
+		return nullptr;
+	}
 	const FString FullPath = FPaths::ProjectContentDir() / RelativePath;
 	FString RawJson;
 	if (!FFileHelper::LoadFileToString(RawJson, *FullPath))

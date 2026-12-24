@@ -111,47 +111,51 @@ void UCWArenaSceneBuilder::BuildArenaScene(ACWGameModeBase* GM)
 		ArenaEnemy->NPCID = FName(TEXT("Arena_Enemy"));
 		ArenaEnemy->DisplayName = FText::FromString(TEXT("角斗试炼傀儡"));
 
-		// 确保武器与战斗配置就绪
-		UCWCombatComponent* CombatComp = ArenaEnemy->GetCombatComponent();
-		if (CombatComp)
-		{
-			if (!CombatComp->DefaultWeapon)
-			{
-				// 默认徒手招式资产来自角色动作集（CharacterAnimSet->DefaultMoveset），不再硬编码 DA 路径
-				UCWWeaponDataAsset* DefaultWeaponDA = nullptr;
-				if (Cfg)
-				{
-					if (const UCWCharacterAnimSetDataAsset* AnimSet = Cfg->ResolveCharacterAnimSet())
-					{
-						DefaultWeaponDA = AnimSet->DefaultMoveset.LoadSynchronous();
-					}
-				}
-				if (DefaultWeaponDA)
-				{
-					CombatComp->DefaultWeapon = DefaultWeaponDA;
-					CombatComp->EquipWeapon(DefaultWeaponDA);
-				}
-			}
-
-		}
-
-		// 恢复活跃行为AI：配置为具备类魂真实战斗逻辑的试炼对手
+		// 恢复活跃行为AI：配置为具备类魂真实战斗逻辑的试炼对手，并赋予暗绯战甲基色与玩家珍珠白清晰区分
 		ArenaEnemy->bIsTrainingDummy = false;
 		ArenaEnemy->DisplayName = FText::FromString(TEXT("角斗试炼武士"));
+		ArenaEnemy->AvatarBaseColor = FLinearColor(0.28f, 0.10f, 0.11f);
+		if (USkeletalMeshComponent* EnemyMesh = ArenaEnemy->GetMesh())
+		{
+			for (int32 MatIdx = 0; MatIdx < EnemyMesh->GetNumMaterials(); ++MatIdx)
+			{
+				if (UMaterialInstanceDynamic* EnemyMID = EnemyMesh->CreateAndSetMaterialInstanceDynamic(MatIdx))
+				{
+					EnemyMID->SetVectorParameterValue(TEXT("Paint Tint"), ArenaEnemy->AvatarBaseColor);
+					EnemyMID->SetVectorParameterValue(TEXT("LogoTint"), FLinearColor(1.0f, 0.28f, 0.16f));
+					EnemyMID->SetScalarParameterValue(TEXT("EmissivePower"), 5.5f);
+				}
+			}
+			ArenaEnemy->bBodyFlashMatsInitialized = false;
+		}
 
-		// 为角斗场敌人装配骑士单手剑招式 (全套类魂轻重连击、格挡与单手剑专属移动 BlendSpace)
-		if (UCWWeaponDataAsset* SwordWeapon = Cfg ? Cfg->ResolveSecondaryWeaponAsset() : nullptr)
+		// 优先装配骑士单手剑招式；若未配置备用武器再回落到角色动作集默认招式（避免无意义的重复同步加载）
+		UCWWeaponDataAsset* SwordWeapon = Cfg ? Cfg->ResolveSecondaryWeaponAsset() : nullptr;
+		if (SwordWeapon)
 		{
 			ArenaEnemy->EquipWeapon(SwordWeapon);
 		}
+		else if (UCWCombatComponent* CombatComp = ArenaEnemy->GetCombatComponent())
+		{
+			if (!CombatComp->DefaultWeapon && Cfg)
+			{
+				if (const UCWCharacterAnimSetDataAsset* AnimSet = Cfg->ResolveCharacterAnimSet())
+				{
+					if (UCWWeaponDataAsset* DefaultWeaponDA = AnimSet->DefaultMoveset.LoadSynchronous())
+					{
+						CombatComp->DefaultWeapon = DefaultWeaponDA;
+						CombatComp->EquipWeapon(DefaultWeaponDA);
+					}
+				}
+			}
+		}
 
-		// 任务 2 需求 1: 增加 NPC 血量，以便进行更充分的战斗测试
+		// 充沛血量与更有张力的决斗节奏（移速 85%、更紧凑的攻防节拍）
 		if (ArenaEnemy->SpecialStats)
 		{
 			ArenaEnemy->SpecialStats->Endurance = 46; // 80 + 46 * 20 = 1000 HP 充沛血量，支持多轮充分测试
 			ArenaEnemy->SpecialStats->CurrentHealth = ArenaEnemy->SpecialStats->GetMaxHealth();
-			// 任务 2 需求 4: 将当前竞技场战斗所使用的 NPC 移动速度降低 50%
-			ArenaEnemy->SpecialStats->CustomSpeedMultiplier = 0.5f;
+			ArenaEnemy->SpecialStats->CustomSpeedMultiplier = 0.85f;
 		}
 		if (GM->WorldSimulation)
 		{
@@ -165,9 +169,9 @@ void UCWArenaSceneBuilder::BuildArenaScene(ACWGameModeBase* GM)
 			CombatPkg.PackageType = ECWAIPackageType::Combat;
 			CombatPkg.CombatMode = ECWCombatMode::Melee;
 			CombatPkg.CombatEngagementDistance = 240.0f;
-			CombatPkg.AttackCooldownDuration = 2.4f;
-			CombatPkg.MovementSpeed = 85.0f; // 竞技场 NPC 移速降低 50% (原 170.0f -> 85.0f)
-			CombatPkg.AcceptanceRadius = 160.0f;
+			CombatPkg.AttackCooldownDuration = 1.6f;
+			CombatPkg.MovementSpeed = 165.0f;
+			CombatPkg.AcceptanceRadius = 155.0f;
 			CombatPkg.Priority = 100;
 			CombatPkg.IdleBarks = {
 				FText::FromString(TEXT("来吧，展示你的身手！")),

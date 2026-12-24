@@ -325,6 +325,35 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|Appearance")
 	void SetAvatarColor(FLinearColor NewColor);
 
+	/** @brief 触发骨骼与白盒网格的受击/弹反/破防瞬态高光闪烁 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Appearance")
+	void TriggerBodyVisualFlash(const FLinearColor& FlashColor, float Duration = 0.14f);
+
+	/** @brief 设定或清除敌人出招前摇警示着色（蓄势抬手期间） */
+	UFUNCTION(BlueprintCallable, Category = "CW|Appearance")
+	void SetBodyTelegraphTint(const FLinearColor& TintColor, bool bEnable);
+
+	/** @brief 缓存的骨骼动态材质实例与原始基色 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> BodyFlashMaterials;
+	TArray<FLinearColor> BodyFlashBaseTints;
+	TArray<FLinearColor> BodyFlashBaseColors;
+	TArray<FLinearColor> BodyFlashBaseLogoTints;
+	TArray<float> BodyFlashBaseEmissivePowers;
+	TArray<uint8> BodyFlashParamMask; // bit0=PaintTint, bit1=BaseColor, bit2=Tint, bit3=LogoTint, bit4=EmissivePower
+	bool bBodyFlashMatsInitialized = false;
+	bool bHasBodyFlashActive = false;
+	FLinearColor ActiveBodyFlashColor = FLinearColor::White;
+	float ActiveBodyFlashDuration = 0.14f;
+	bool bHasTelegraphTint = false;
+	FLinearColor ActiveTelegraphColor = FLinearColor::White;
+	float PoiseBreakPulseTime = 0.0f;
+	bool bWasPoiseBreakPulsing = false;
+	void EnsureBodyFlashMaterials();
+	void RestoreBodyBaseMaterials();
+	void ApplyBodyBlendColor(const FLinearColor& OverlayColor, float Alpha, float EmissiveBoost = 16.0f);
+	void UpdateBodyVisualFlash(float DeltaTime);
+
 	// ==========================================
 	// 原生空间感知系统 (视锥 135° + 极限视距 8.5m + 听觉 3.5m + 遮挡判定)
 	// ==========================================

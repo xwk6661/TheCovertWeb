@@ -59,9 +59,15 @@ public:
 
 	UCWDialogueSession();
 
-	/** @brief 本次及历史会话中已被选中的一次性选项集合 */
+	/** @brief 本次及历史会话中已被选中的一次性选项集合（当前对话 NPC） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dialogue|Runtime")
 	TSet<FName> ChoicesTaken;
+
+	/** @brief 按 NPCID 持久化的一次性选项记录，防止切换对话对象时重置并重复刷取奖励 */
+	UPROPERTY(Transient)
+	TMap<FName, FString> ChoicesTakenByNPCSerialized;
+
+	TMap<FName, TSet<FName>> ChoicesTakenByNPC;
 
 	/** @brief 当前所处对话选项层级（默认一级菜单，物证/指证等动作收纳于二级菜单） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dialogue|Runtime")
@@ -137,6 +143,18 @@ public:
 private:
 	TArray<FCWDialogueChoice> BuildRootChoices() const;
 	TArray<FCWDialogueChoice> BuildSecondaryActionChoices() const;
+
+	/** @brief 向 LLM 发起严格基于 NPC 局部认知、相关任务态、人物关系与可见随身物品的动态台词与选项请求 */
+	void RequestLiveDialogueResponse(const FString& PlayerUtterance, bool bIsOpening, const FString& PresetFallbackText, bool bUpdateLine = true);
+	bool HasRelevantResolvedQuestOrVisibleItem(FString& OutFallbackGreeting) const;
+	uint32 LiveDialogueRequestGen = 0;
+
+	/** @brief 由事件预烘焙或引导兜底生成的简短对话选项（<= 2 条，打开对话框 0ms 直接展示） */
+	TArray<FString> DynamicAIOptions;
+
+	/** @brief 当前引导交付目标（若玩家手持该任务物品但对话对象并非收件人） */
+	FString CachedGuidedDeliveryTargetName;
+	FString CachedGuidedItemName;
 
 	bool ExecuteAskStatus(ACWNPCCharacter* NPC, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, const UCWQuestWebSubsystem* QuestWeb, int32 RelScore, FString& OutLine, ECWEmotion& OutMood) const;
 	bool ExecuteAnchorChoice(const FCWDialogueChoice& Choice, const FName& AnchorID, ACWNPCCharacter* NPC, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, FString& OutLine, ECWEmotion& OutMood);

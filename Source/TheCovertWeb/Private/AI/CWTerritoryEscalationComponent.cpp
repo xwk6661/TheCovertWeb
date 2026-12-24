@@ -7,11 +7,13 @@
 #include "Character/CWNPCCharacter.h"
 #include "Character/CWNPCPerceptionComponent.h"
 #include "Core/CWGameModeBase.h"
+#include "Core/CWHUD.h"
 #include "Core/CWLog.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Interaction/CWSmartObjectComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
 
@@ -113,7 +115,7 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 	}
 
 	ACWCharacter* PlayerChar = Cast<ACWCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
-	if (!PlayerChar)
+	if (!PlayerChar || PlayerChar->IsDead())
 	{
 		if (CurrentStage != ECWTerritoryEscalationStage::None)
 		{
@@ -145,6 +147,18 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 		return;
 	}
 
+	// 玩家处于对话、货箱查验、背包、日志等模态界面时暂停越界计时，避免阅读提示时突然遭袭
+	if (APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController()))
+	{
+		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+		{
+			if (HUD->IsAnyModalOpen())
+			{
+				return;
+			}
+		}
+	}
+
 	// 玩家处于潜行未暴露状态下给予温和容错，直到直接被视线捕捉
 	const bool bPerceivesPlayer = OwnerNPC->PerceptionComponent &&
 		OwnerNPC->PerceptionComponent->CanSeeActor(PlayerChar, TerritoryRule.LeashDistance + 250.0f, 150.0f);
@@ -155,11 +169,11 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 		{
 			TransitionStage(ECWTerritoryEscalationStage::CautionWatch, PlayerChar);
 		}
-		else if (!bPerceivesPlayer || (CurrentStage != ECWTerritoryEscalationStage::CautionWatch && TrespassElapsedSeconds <= 0.0f))
+		else if (!bPerceivesPlayer || CurrentStage != ECWTerritoryEscalationStage::CautionWatch)
 		{
-			// 玩家已退回安全区外
+			// 玩家已退回外围缓冲带（非警戒注视阶段或已脱离视线），按滞回速率逐步消退
 			TrespassElapsedSeconds = FMath::Max(0.0f, TrespassElapsedSeconds - DeltaTime);
-			if (TrespassElapsedSeconds <= 0.01f && CurrentStage > ECWTerritoryEscalationStage::CautionWatch)
+			if (TrespassElapsedSeconds <= 0.01f && CurrentStage != ECWTerritoryEscalationStage::None)
 			{
 				TransitionStage(ECWTerritoryEscalationStage::None, PlayerChar);
 			}

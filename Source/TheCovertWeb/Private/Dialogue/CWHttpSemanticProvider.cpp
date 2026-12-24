@@ -62,7 +62,7 @@ FString UCWHttpSemanticProvider::BuildCognitiveSystemPrompt()
 
 	return FString::Printf(
 		TEXT("%s\n"
-			"Reason strictly from LocalBeliefs, MemoryEntryIDs, RecentEvents, Relations, and VisibleQuestStakes.\n"
+			"Reason strictly from LocalBeliefs, MemoryEntryIDs, RecentEvents, Relations, RelationNotes, and VisibleQuestStakes.\n"
 			"Output ONLY valid JSON matching:\n"
 			"{\"goal\":\"<AllowedGoal>\",\"target_id\":\"<AllowedTarget|None>\",\"evidence_tag\":\"<LocalBeliefKey|None>\","
 			"\"belief_updates\":[{\"key\":\"Belief.<Key>\",\"value\":\"<Val>\",\"anchor_memory_id\":\"<GroundedKeyOrEvent>\",\"confidence\":0.8}],"
@@ -134,12 +134,37 @@ FString UCWHttpSemanticProvider::BuildCognitiveUserPrompt(const FCWCognitiveSnap
 	}
 	Root->SetArrayField(TEXT("RecentEvents"), EvArr);
 
+	const UCWContentRegistrySubsystem* NameReg = UCWContentRegistrySubsystem::Get();
+	Root->SetStringField(TEXT("NPCID"), Snapshot.NPCID.ToString());
+	TSharedRef<FJsonObject> NamesObj = MakeShared<FJsonObject>();
+	NamesObj->SetStringField(Snapshot.NPCID.ToString(), Snapshot.DisplayName);
+
 	TSharedRef<FJsonObject> RelObj = MakeShared<FJsonObject>();
 	for (const auto& Pair : Snapshot.Relations)
 	{
 		RelObj->SetNumberField(Pair.Key.ToString(), Pair.Value);
+		if (!Pair.Key.IsNone())
+		{
+			NamesObj->SetStringField(Pair.Key.ToString(), NameReg ? NameReg->ResolveEntityDisplayName(Pair.Key) : Pair.Key.ToString());
+		}
 	}
 	Root->SetObjectField(TEXT("Relations"), RelObj);
+
+	if (Snapshot.RelationNotes.Num() > 0)
+	{
+		TSharedRef<FJsonObject> NoteObj = MakeShared<FJsonObject>();
+		for (const auto& Pair : Snapshot.RelationNotes)
+		{
+			const FString PeerName = NameReg ? NameReg->ResolveEntityDisplayName(Pair.Key) : Pair.Key.ToString();
+			NoteObj->SetStringField(PeerName, Pair.Value);
+			if (!Pair.Key.IsNone())
+			{
+				NamesObj->SetStringField(Pair.Key.ToString(), PeerName);
+			}
+		}
+		Root->SetObjectField(TEXT("RelationNotes"), NoteObj);
+	}
+	Root->SetObjectField(TEXT("NPCDisplayNames"), NamesObj);
 
 	TArray<TSharedPtr<FJsonValue>> GoalArr;
 	if (Snapshot.AllowedActionIDs.Num() > 0)

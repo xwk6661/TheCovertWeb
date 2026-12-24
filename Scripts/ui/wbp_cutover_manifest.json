@@ -194,7 +194,7 @@
         },
         {
           "name": "SlotGrid",
-          "type": "UUniformGridPanel"
+          "type": "UVerticalBox"
         },
         {
           "name": "InspectorIcon",

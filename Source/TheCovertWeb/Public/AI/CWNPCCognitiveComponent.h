@@ -38,15 +38,40 @@ public:
 		const FString& InBarkLine,
 		const FString& InGreetingBrief,
 		uint32 ForEpoch,
-		const FString& InSituationComment = FString());
+		const FString& InSituationComment = FString(),
+		uint32 InQuestSignature = 0);
+
+	/** @brief 缓存由世界事件异步预烘焙的对话开场白与推荐选项（不污染 LocalBeliefs） */
+	void CacheDynamicDialogue(
+		const FString& InGreeting,
+		const TArray<FString>& InOptions,
+		uint32 ForEpoch,
+		FName ForVisibleItemID = NAME_None,
+		const FString& InSituationComment = FString(),
+		uint32 InQuestSignature = 0);
+
+	/** @brief 0ms 获取未过期的预烘焙动态选项 */
+	TArray<FString> GetValidDynamicOptions() const;
+
+	/** @brief 0ms 获取与当前任务状态签名匹配的预烘焙动态选项（0 表示跳过签名校验） */
+	TArray<FString> GetValidDynamicOptionsForState(uint32 CurrentQuestSignature) const;
+
+	/** @brief 0ms 获取玩家随身携带任务关键物品时的预烘焙开场白与引导选项 */
+	bool GetValidVisibleItemDialogue(FName ItemID, FString& OutGreeting, TArray<FString>& OutOptions) const;
 
 	/** @brief 0ms 获取未过期的预烘焙开场白（若 Epoch 已变更则返回空，触发规则库兜底） */
 	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
 	FString GetValidGreetingBrief() const;
 
+	/** @brief 0ms 获取与当前任务状态签名匹配的预烘焙开场白（0 表示跳过签名校验） */
+	FString GetValidGreetingBriefForState(uint32 CurrentQuestSignature) const;
+
 	/** @brief 0ms 获取未过期的预烘焙局势评论（若 Epoch 已变更或未生成则返回空） */
 	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
 	FString GetValidSituationComment() const;
+
+	/** @brief 0ms 获取与当前任务状态签名匹配的预烘焙局势评论（0 表示跳过签名校验） */
+	FString GetValidSituationCommentForState(uint32 CurrentQuestSignature) const;
 
 	void InvalidateCachedBrief();
 
@@ -130,8 +155,24 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	int32 CachedBriefEpoch = 0;
 
+	uint32 CachedQuestStateSignature = 0;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	bool bHasValidGreetingBrief = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	TArray<FString> CachedDynamicOptions;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	FName CachedVisibleItemID = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	FString CachedVisibleItemGreeting;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	TArray<FString> CachedVisibleItemOptions;
+
+	uint32 CachedVisibleItemEpoch = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Strategy")
 	ECWRumorStrategy ActiveRumorStrategy = ECWRumorStrategy::None;

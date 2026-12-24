@@ -303,10 +303,16 @@ void UCWDialogueWidget::ApplyViewModel(const FCWDialogueViewModel& ViewModel)
 	{
 		if (UCWDialogueChoiceWidget* ChoiceWidget = ChoiceWidgetPool[SlotIndex])
 		{
-			ChoiceWidget->ApplyViewModel(
-				ViewModel.Choices.IsValidIndex(SlotIndex)
-					? ViewModel.Choices[SlotIndex]
-					: HiddenChoice);
+			const FCWDialogueChoiceViewModel& ChoiceVM = ViewModel.Choices.IsValidIndex(SlotIndex)
+				? ViewModel.Choices[SlotIndex]
+				: HiddenChoice;
+			ChoiceWidget->ApplyViewModel(ChoiceVM);
+			// 若选项在淡入动画结束后才动态插入（如异步更新），确保不被先前隐藏时的 0 透明度卡死
+			if (!bChoicesAnimActive && ChoiceVM.bVisible)
+			{
+				ChoiceWidget->SetRenderOpacity(1.0f);
+				ChoiceWidget->SetRenderTranslation(FVector2D::ZeroVector);
+			}
 		}
 	}
 

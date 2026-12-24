@@ -52,5 +52,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> BoundWorld = nullptr;
 
+	TWeakObjectPtr<UCWSpecialStatsComponent> BoundStats;
+
 	bool bIsEventsBound = false;
 };

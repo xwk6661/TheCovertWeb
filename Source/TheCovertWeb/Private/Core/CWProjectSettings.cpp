@@ -516,7 +516,13 @@ TSubclassOf<ACWNPCCharacter> UCWProjectSettings::ResolveDefaultNPCClass(TSubclas
 	}
 	if (UClass* Loaded = DefaultNPCClass.LoadSynchronous())
 	{
-		return Loaded;
+		if (Loaded->IsChildOf(ACWNPCCharacter::StaticClass()))
+		{
+			return Loaded;
+		}
+		UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] DefaultNPCClass=%s 不是 ACWNPCCharacter 子类，回退默认类。"),
+			*DefaultNPCClass.ToString());
+		return Fallback;
 	}
 	UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] DefaultNPCClass=%s 加载失败，回退原生 ACWNPCCharacter。"),
 		*DefaultNPCClass.ToString());
@@ -538,7 +544,16 @@ TSubclassOf<UCameraShakeBase> UCWProjectSettings::ResolveHitCameraShake() const
 	{
 		return nullptr;
 	}
-	return HitCameraShakeClass.LoadSynchronous();
+	if (UClass* Loaded = HitCameraShakeClass.LoadSynchronous())
+	{
+		if (Loaded->IsChildOf(UCameraShakeBase::StaticClass()))
+		{
+			return Loaded;
+		}
+		UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] HitCameraShakeClass=%s 不是 UCameraShakeBase 子类，忽略。"),
+			*HitCameraShakeClass.ToString());
+	}
+	return nullptr;
 }
 
 UCWSceneDefinitionDataAsset* UCWProjectSettings::ResolveMinimalSandboxDefinition() const

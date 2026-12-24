@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -1515,3 +1516,102 @@ def test_v7_bug_fixes_are_locked() -> None:
     assert "if (Amount <= 0.0f)" in combat_cpp
     assert "PoiseDamage <= 0.0f" in combat_cpp
     assert "CurrentCombatState == ECWCombatActionState::PoiseBroken" in combat_cpp
+
+
+def test_global_dialogue_handoff_status_and_inventory_tab_alignment_locked() -> None:
+    helper_h = code_without_comments("Source/TheCovertWeb/Public/Dialogue/CWDialogueHandoffHelper.h")
+    for token in (
+        "enum class ECWItemHandoffRole",
+        "SelfIsRecipient",
+        "OtherIsRecipient",
+        "QuestKeyItemNoHook",
+        "ResolveActiveItemHandoff(",
+        "ResolveAllActiveItemHandoffs(",
+        "ResolveQuestStakeHint(",
+        "BuildQuestStateSignature(",
+        "HasAnyRelatedQuestMutatedFromInitial(",
+        "IsCurrencyItem(",
+        '"Currency"',
+    ):
+        assert token in helper_h, f"Missing {token} in CWDialogueHandoffHelper.h"
+
+    for rel_path in (
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp",
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp",
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp",
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp",
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp",
+    ):
+        text = code_without_comments(rel_path)
+        assert "若是要交付的人在这边" not in text, f"Stale ambiguous fallback remains in {rel_path}"
+        assert "ClearStaleShortageBeliefs" not in text, f"Hardcoded Sera belief cleanup remains in {rel_path}"
+        assert "NeedsHerbs" not in text and "SupplyCritical" not in text, (
+            f"Hardcoded herb belief key remains in {rel_path}"
+        )
+
+    session_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    assert "ResolveActiveItemHandoff(" in session_cpp
+    assert "ResolveAllActiveItemHandoffs(" in session_cpp
+    assert "self_recipient" in session_cpp and "other_recipient" in session_cpp
+
+    strategy_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
+    assert "ResolveActiveItemHandoff(" in strategy_cpp
+    assert "CapturedEpoch" in strategy_cpp and "situation_comment" in strategy_cpp
+    assert "%s:%s:%u" in strategy_cpp
+    assert "EventSuppressDepth > 0" in strategy_cpp
+
+    setup_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/Scene/CWSceneSetupSubsystem.cpp")
+    assert "PushEventSuppression()" in setup_cpp and "PopEventSuppression()" in setup_cpp
+
+    cog_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCCognitiveComponent.cpp")
+    assert "GetValidGreetingBriefForState(" in cog_cpp
+    assert "GetValidDynamicOptionsForState(" in cog_cpp
+    assert "CachedQuestStateSignature != CurrentQuestSignature" in cog_cpp
+
+    choices_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
+    assert "bAncestorsValid" in choices_cpp
+
+    snapshot_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceSnapshot.cpp")
+    assert "ResolveQuestStakeHint(" in snapshot_cpp
+    assert "Out.SituationComment" in snapshot_cpp
+
+    assembler_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp")
+    assert "RequiredTruthKey" in assembler_cpp
+    assert "SpeakerRoleTag" in assembler_cpp
+    assert "ConditionGroups" in assembler_cpp
+    assert "EvaluatePredicateGroups(" in assembler_cpp
+
+    expected_tabs = (
+        ("全部", "UI_Cat_All"),
+        ("消耗品", "UI_Cat_Consumable"),
+        ("文书", "UI_Cat_Document"),
+        ("证物", "UI_Cat_Evidence"),
+        ("财货", "UI_Cat_Misc"),
+    )
+    inv_gen = source("Scripts/ui/generate_inventory_screen_wbp.py")
+    inv_ctrl = code_without_comments("Source/TheCovertWeb/Private/UI/CWInventoryController.cpp")
+    for label, icon_id in expected_tabs:
+        assert f'("{label}", "{icon_id}")' in inv_gen, f"Tab mismatch in generate_inventory_screen_wbp.py: {label}/{icon_id}"
+        assert label in inv_ctrl and icon_id in inv_ctrl, f"Tab mismatch in CWInventoryController.cpp: {label}/{icon_id}"
+    assert "UniformGridPanel" not in inv_gen
+    assert "ScrollBox" in inv_gen and "SlotScroll" in inv_gen and "VerticalBox" in inv_gen
+
+    inv_h = code_without_comments("Source/TheCovertWeb/Public/UI/CWInventoryScreenWidget.h")
+    assert "TObjectPtr<UVerticalBox> SlotGrid" in inv_h
+    assert "TObjectPtr<UScrollBox> SlotScroll" in inv_h
+    assert "UUniformGridPanel" not in inv_h
+
+    manifest = json.loads(source("Scripts/ui/wbp_cutover_manifest.json"))
+    inv_controls = [
+        entry
+        for widget in manifest.get("widgets", [])
+        if widget.get("widget_name") == "WBP_CWInventoryScreen"
+        for entry in widget.get("controls", [])
+    ]
+    if not inv_controls:
+        raw_manifest = source("Scripts/ui/wbp_cutover_manifest.json")
+        assert '"UUniformGridPanel"' not in raw_manifest
+        assert '"SlotGrid"' in raw_manifest and '"UVerticalBox"' in raw_manifest
+    else:
+        slot_grid = next(c for c in inv_controls if c.get("name") == "SlotGrid")
+        assert slot_grid.get("type") == "UVerticalBox"

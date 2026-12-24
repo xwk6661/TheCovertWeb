@@ -283,6 +283,10 @@ struct THECOVERTWEB_API FCWCognitiveSnapshot
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive")
 	TMap<FName, int32> Relations;
 
+	/** 该 NPC 对相关人员的简明关系说明（师徒、雇主、对头等） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive")
+	TMap<FName, FString> RelationNotes;
+
 	/** 当前合法动作原语白名单 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cognitive")
 	TArray<ECWCognitiveGoal> AllowedGoals;

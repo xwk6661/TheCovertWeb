@@ -441,3 +441,87 @@ def test_shallow_dialogue_tree_anchors_and_validator_guards() -> None:
     rep_cycle = contracts.validate_content_pack(broken_cycle)
     assert not rep_cycle.ok
     assert any("self-referential ParentAnchorID" in e for e in rep_cycle.errors)
+
+
+def test_blackriver_post_resolution_dialogue_stakes_beliefs_and_item_rules() -> None:
+    pack = load_pack("BlackRiverTrade.json")
+    assert contracts.validate_content_pack(pack).warnings == []
+
+    # 1. All quests define ResolvedNPCStakeHints covering every NPCStakeHints key
+    for quest in pack["QuestFrames"]:
+        stake_keys = set((quest.get("NPCStakeHints") or {}).keys())
+        resolved_hints = quest.get("ResolvedNPCStakeHints") or {}
+        assert stake_keys.issubset(resolved_hints.keys()), (
+            f"{quest['QuestID']} missing ResolvedNPCStakeHints for {sorted(stake_keys - resolved_hints.keys())}"
+        )
+        assert all(isinstance(v, str) and v.strip() for v in resolved_hints.values())
+
+    # 2. Stale shortage beliefs are cleared declaratively on Q2 resolution
+    q2 = next(q for q in pack["QuestFrames"] if q["QuestID"] == "Q2_HerbShortage")
+    q2_updates = {(u["NPCID"], u["BeliefKey"], u.get("Value", "false")) for u in q2.get("BeliefUpdatesOnResolve", [])}
+    assert ("NPC_HerbalistSera", "Belief.Sera.NeedsHerbs", "false") in q2_updates
+    assert ("NPC_HerbalistSera", "Belief.Sera.SupplyCritical", "false") in q2_updates
+    assert ("NPC_ApprenticeLina", "Belief.Lina.MarketPricesRising", "false") in q2_updates
+
+    # 3. Every BlackRiver NPC has at least one conditional AskStatus rule (Priority > 0)
+    npc_ids = {n["NPCID"] for n in pack["NPCs"]}
+    conditional_ask_speakers = {
+        r.get("SpeakerID")
+        for r in pack.get("DialogueRules", [])
+        if r.get("RuleKey") == "AskStatus"
+        and r.get("SpeakerID")
+        and r.get("ConditionGroups")
+        and r.get("Priority", 0) > 0
+    }
+    assert npc_ids.issubset(conditional_ask_speakers), (
+        f"NPCs missing conditional AskStatus rule: {sorted(npc_ids - conditional_ask_speakers)}"
+    )
+
+    # 4. Every non-coin item-triggered hook has a matching RemoveItem InteractionRule
+    rules_by_trigger: dict[str, list[dict]] = {}
+    for rule in pack.get("InteractionRules", []):
+        rules_by_trigger.setdefault(rule.get("TriggerAction", ""), []).append(rule)
+    hook_owners: dict[str, set[str]] = {}
+    for quest in pack["QuestFrames"]:
+        for obj in quest.get("Objectives", []):
+            for hook in obj.get("InteractionHooks", []):
+                req = hook.get("RequiredItemOrFactID", "")
+                if req.startswith("Item_") and req != "Item_PlayerCoins":
+                    hook_owners.setdefault(req, set()).add(quest["QuestID"])
+                    matched_rules = rules_by_trigger.get(hook["HookID"], [])
+                    assert any(
+                        eff.get("EffectType") == "RemoveItem"
+                        and (eff.get("KeyOrItemID") or eff.get("TargetID")) == req
+                        for mr in matched_rules
+                        for eff in mr.get("Effects", [])
+                    ), f"Hook {hook['HookID']} missing RemoveItem rule for {req}"
+
+    # 5. No cross-quest KeyItemTags collisions for items owned by another quest's delivery hook
+    for quest in pack["QuestFrames"]:
+        qid = quest["QuestID"]
+        for item_id in quest.get("KeyItemTags", []):
+            if item_id in hook_owners:
+                assert qid in hook_owners[item_id], (
+                    f"{qid}.KeyItemTags contains {item_id} which is only hooked in {sorted(hook_owners[item_id])}"
+                )
+
+    # 6. Validator catches bad ConditionGroups, ResolvedNPCStakeHints, BeliefUpdatesOnResolve, and missing RemoveItem
+    bad_cond = copy.deepcopy(pack)
+    bad_cond["DialogueRules"][0]["ConditionGroups"] = [{"Predicates": [{"Op": "BogusOp"}]}]
+    assert not contracts.validate_content_pack(bad_cond).ok
+
+    bad_resolved_hint = copy.deepcopy(pack)
+    bad_resolved_hint["QuestFrames"][0]["ResolvedNPCStakeHints"]["NPC_Ghost"] = "ok"
+    assert not contracts.validate_content_pack(bad_resolved_hint).ok
+
+    bad_belief = copy.deepcopy(pack)
+    bad_belief["QuestFrames"][0]["BeliefUpdatesOnResolve"].append({"NPCID": "NPC_Ghost", "BeliefKey": ""})
+    assert not contracts.validate_content_pack(bad_belief).ok
+
+    missing_remove = copy.deepcopy(pack)
+    missing_remove["InteractionRules"] = [
+        r for r in missing_remove["InteractionRules"] if r["TriggerAction"] != "Hook_Sera_DeliverHerbs"
+    ]
+    warn_report = contracts.validate_content_pack(missing_remove)
+    assert warn_report.ok
+    assert any("Hook_Sera_DeliverHerbs" in w for w in warn_report.warnings)

@@ -22,6 +22,7 @@
 #include "Character/CWNPCPerceptionComponent.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWLog.h"
+#include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWSemanticProvider.h"
 #include "Interaction/CWActionValidator.h"
 #include "Interaction/CWInteractableActor.h"
@@ -138,9 +139,18 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 			}
 		}
 
-		// 仅提取当前激活且显式涉及该 NPC 的非涉密活跃目标描述作为可见任务诉求
+		// 仅提取当前激活/已解决且显式涉及该 NPC 的角色视角任务诉求（按生命周期选用 ResolvedNPCStakeHints / NPCStakeHints）
 		if (WS)
 		{
+			FName MyFaction = NAME_None;
+			if (NPC->SpecialStats && NPC->SpecialStats->FactionTag.IsValid())
+			{
+				MyFaction = NPC->SpecialStats->FactionTag.GetTagName();
+			}
+			else if (const FCWSceneNPCSpec* SelfSpec = Registry->FindNPCSpec(NPC->NPCID))
+			{
+				MyFaction = SelfSpec->FactionTag;
+			}
 			for (const FCWContentQuestFrameSpec& QSpec : Registry->GetQuestFrames())
 			{
 				if (!QSpec.InvolvedNPCs.Contains(NPC->NPCID))
@@ -157,21 +167,10 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 				const TCHAR* LifecycleTag = (QState->Lifecycle == ECWQuestLifecycle::Resolved)
 					? TEXT("[Resolved] ")
 					: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("[Failed] ") : TEXT(""));
-				// Phase 2 防透题：优先使用角色视角 NPCStakeHints，绝不把面向玩家的通关攻略 Obj.LogSummary 注入 NPC 脑内
-				if (const FString* DirectHint = QSpec.NPCStakeHints.Find(NPC->NPCID))
+				const FString Hint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+				if (!Hint.IsEmpty())
 				{
-					Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s%s: %s"), LifecycleTag, *QSpec.QuestID.ToString(), **DirectHint));
-				}
-				else
-				{
-					for (const FName& FacID : QSpec.InvolvedFactions)
-					{
-						if (const FString* FacHint = QSpec.NPCStakeHints.Find(FacID))
-						{
-							Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s%s: %s"), LifecycleTag, *QSpec.QuestID.ToString(), **FacHint));
-							break;
-						}
-					}
+					Snapshot.VisibleQuestStakes.Add(FString::Printf(TEXT("%s%s: %s"), LifecycleTag, *QSpec.QuestID.ToString(), *Hint));
 				}
 				if (Snapshot.VisibleQuestStakes.Num() >= 4)
 				{
@@ -234,6 +233,13 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 		if (const FCWSceneNPCSpec* GrantsNPCSpec = GrantsReg->FindNPCSpec(NPC->NPCID))
 		{
 			Snapshot.NegotiableGrants = GrantsNPCSpec->NegotiableGrants;
+			for (const TPair<FName, FString>& NotePair : GrantsNPCSpec->RelationNotes)
+			{
+				if (!NotePair.Key.IsNone() && !NotePair.Value.IsEmpty())
+				{
+					Snapshot.RelationNotes.Add(NotePair.Key, NotePair.Value);
+				}
+			}
 		}
 	}
 
@@ -353,6 +359,58 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 	Out.EvidenceTag = Snapshot.LocalBeliefs.Num() > 0 ? Snapshot.LocalBeliefs[0].Key : FName(TEXT("None"));
 	Out.RumorStrategy = ECWRumorStrategy::None;
 
+	auto BuildDeterministicSituationComment = [&Snapshot]() -> FString
+	{
+		FString Chosen;
+		for (const FString& Stake : Snapshot.VisibleQuestStakes)
+		{
+			if (Stake.StartsWith(TEXT("[Resolved] ")))
+			{
+				Chosen = Stake.RightChop(11);
+				break;
+			}
+		}
+		if (Chosen.IsEmpty())
+		{
+			for (const FString& Stake : Snapshot.VisibleQuestStakes)
+			{
+				if (Stake.StartsWith(TEXT("[Failed] ")))
+				{
+					continue;
+				}
+				Chosen = Stake;
+				break;
+			}
+		}
+		if (Chosen.IsEmpty())
+		{
+			return FString();
+		}
+		const int32 ColonIdx = Chosen.Find(TEXT(": "));
+		if (ColonIdx != INDEX_NONE)
+		{
+			const FString Prefix = Chosen.Left(ColonIdx);
+			const bool bIsIdPrefix = !Prefix.IsEmpty() && Prefix.IsNumeric() == false && Prefix.Find(TEXT("_")) != INDEX_NONE;
+			if (bIsIdPrefix)
+			{
+				Chosen = Chosen.Mid(ColonIdx + 2);
+			}
+		}
+		Chosen = Chosen.TrimStartAndEnd();
+		if (Chosen.Len() > 96)
+		{
+			Chosen = Chosen.Left(96).TrimEnd();
+		}
+		if (Chosen.Contains(TEXT("`")) || Chosen.Contains(TEXT("NPC_")) || Chosen.Contains(TEXT("Item_")) ||
+			Chosen.Contains(TEXT("Fact_")) || Chosen.Contains(TEXT("Belief_")) || Chosen.Contains(TEXT("Truth_")) ||
+			Chosen.Contains(TEXT("Hook_")) || Chosen.Contains(TEXT("Quest_")) || Chosen.Contains(TEXT("Q1_")) ||
+			Chosen.Contains(TEXT("Q2_")) || Chosen.Contains(TEXT("Q3_")) || Chosen.Contains(TEXT("Q4_")))
+		{
+			return FString();
+		}
+		return Chosen;
+	};
+
 	const bool bIsAuthority = Snapshot.Capabilities.Contains(TEXT("Authority")) || Snapshot.Capabilities.Contains(TEXT("EnforceLaw"));
 
 	for (const auto& RelPair : Snapshot.Relations)
@@ -395,6 +453,7 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 				Out.EvidenceTag = B.Key;
 				Out.BarkLine = TEXT("且慢！让我亲自搜查嫌疑人的随身物品！");
 				Out.GreetingBrief = TEXT("我正准备彻查此事，若有实证尽管呈上。");
+				Out.SituationComment = BuildDeterministicSituationComment();
 				return Out;
 			}
 		}
@@ -417,6 +476,7 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 				Out.EvidenceTag = B.Key;
 				Out.BarkLine = TEXT("不好！这事得立刻禀报执法官大人！");
 				Out.GreetingBrief = TEXT("我亲眼撞见了异动，正要去向执法官禀报。");
+				Out.SituationComment = BuildDeterministicSituationComment();
 				return Out;
 			}
 		}
@@ -424,6 +484,7 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 
 	Out.BarkLine = ResolveFallbackReactionLine(Snapshot.NPCID, Out.Goal, Out.TargetID);
 	Out.GreetingBrief = TEXT("封锁期间各司其职，无事莫要阻拦查案。");
+	Out.SituationComment = BuildDeterministicSituationComment();
 	return Out;
 }
 FString UCWNPCStrategyService::ResolveFallbackReactionLine(FName NPCID, ECWCognitiveGoal Goal, FName TargetID)

@@ -22,6 +22,7 @@
 #include "Character/CWNPCCharacter.h"
 #include "Character/CWCharacter.h"
 #include "AI/CWAIController.h"
+#include "AI/CWNPCStrategyService.h"
 #include "AI/CWTerritoryEscalationComponent.h"
 #include "AI/CWNPCPlannerComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -240,6 +241,23 @@ bool UCWSceneSetupSubsystem::SetupFromDefinition(ACWGameModeBase* GM, const UCWS
 	{
 		Registry->RegisterContentPack(Definition);
 	}
+
+	// 场景装配播种期暂停 StrategyService 事件响应：避免 QuestWeb 尚未初始化时
+	// 因初始关系/信念写入而提前触发大批 RelatedQuests=[] 的 LLM 预烘焙与策略重规划。
+	struct FScopedStrategySuppress
+	{
+		TWeakObjectPtr<UCWNPCStrategyService> Service;
+		explicit FScopedStrategySuppress(UWorld* InWorld)
+			: Service(InWorld ? InWorld->GetSubsystem<UCWNPCStrategyService>() : nullptr)
+		{
+			if (Service.IsValid()) { Service->PushEventSuppression(); }
+		}
+		~FScopedStrategySuppress()
+		{
+			if (Service.IsValid()) { Service->PopEventSuppression(); }
+		}
+	};
+	FScopedStrategySuppress ScopedStrategySuppress(World);
 
 	// ---------------- 1. 世界状态复位与初始播种（全部经由单写者） ----------------
 	if (GM->WorldSimulation)
@@ -592,10 +610,9 @@ bool UCWSceneSetupSubsystem::SetupFromDefinition(ACWGameModeBase* GM, const UCWS
 				}
 			}
 			HUD->ShowNotification(
-				FString::Printf(TEXT("【%s】由内容包数据驱动装配完成（NPC %d / 交互物 %d）"),
-					*Definition->SceneName, Definition->NPCs.Num(), Definition->Props.Num()),
-				FLinearColor(0.4f, 0.95f, 0.75f),
-				4.5f);
+				FString::Printf(TEXT("抵达 · %s"), *Definition->SceneName),
+				FLinearColor(0.95f, 0.84f, 0.45f),
+				3.5f);
 		}
 	}
 

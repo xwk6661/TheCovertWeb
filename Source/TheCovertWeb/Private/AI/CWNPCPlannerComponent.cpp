@@ -28,8 +28,8 @@ namespace CWPlannerParallelDetail
 
 	static TAutoConsoleVariable<int32> CVarParallelMotiveThreshold(
 		TEXT("cw.AI.ParallelMotiveThreshold"),
-		8,
-		TEXT("触发 ParallelFor 的最小 NPC 批量阈值"),
+		512,
+		TEXT("触发 ParallelFor 的最小 NPC 批量阈值（单项计算仅约 20 次标量运算，小批量下 TaskGraph 调度开销高于收益）"),
 		ECVF_Default);
 }
 
@@ -401,9 +401,11 @@ bool UCWNPCPlannerComponent::CheckFramePreconditions(
 			bool bAllGroupTrue = Grp.Predicates.Num() > 0;
 			for (const FCWStructuredPredicate& P : Grp.Predicates)
 			{
+				// EvaluatePredicate 已内部处理 P.bNegate，此处不可重复取反
 				const bool bWorldTrue = UCWQuestWebSubsystem::EvaluatePredicate(P, WS, NPC->NPCID, Registry);
-				const bool bMemTrue = MemComp->HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold);
-				if (!(P.bNegate ? (!bWorldTrue && !bMemTrue) : (bWorldTrue || bMemTrue)))
+				const bool bRawMemTrue = MemComp->HasMatchingPredicateMemory(P.Op, P.SubjectID, P.TagOrKey, P.ExpectedValue, P.Threshold);
+				const bool bMemTrue = P.bNegate ? !bRawMemTrue : bRawMemTrue;
+				if (!(bWorldTrue || bMemTrue))
 				{
 					bAllGroupTrue = false;
 					break;
@@ -545,22 +547,28 @@ bool UCWNPCPlannerComponent::EvaluateAndPlan(bool bForceReplan)
 	}
 
 	const FCWContentHTNMethodSpec& Chosen = RegisteredMethods[BestIdx];
-	if (!bForceReplan && PlanStack.Num() > 0 && !PlanStack.Last().bSuspended &&
-		PlanStack.Last().MethodID == Chosen.MethodID && BestScore <= PlanStack.Last().UtilityScore)
+	if (PlanStack.Num() > 0 && !PlanStack.Last().bSuspended && PlanStack.Last().MethodID == Chosen.MethodID)
 	{
-		return true;
+		if (BestScore > PlanStack.Last().UtilityScore)
+		{
+			PlanStack.Last().UtilityScore = BestScore;
+		}
+		if (!bForceReplan)
+		{
+			return true;
+		}
 	}
 
 	if (PlanStack.Num() > 0)
 	{
-		if (PlanStack.Num() >= MaxPlanStackDepth)
-		{
-			PlanStack.RemoveAt(0);
-		}
-		else if (!PlanStack.Last().bSuspended)
+		if (!PlanStack.Last().bSuspended)
 		{
 			PlanStack.Last().bSuspended = true;
 			PlanStack.Last().SuspendReason = TEXT("PreemptedByHigherHTNPlan");
+		}
+		if (PlanStack.Num() >= MaxPlanStackDepth)
+		{
+			PlanStack.RemoveAt(0);
 		}
 	}
 
@@ -721,7 +729,8 @@ void UCWNPCPlannerComponent::HandlePackageFinished(FName PackageName, FName Link
 		return;
 	}
 	FCWHTNPlanFrame& Top = PlanStack.Last();
-	if (!LinkedPlanID.IsNone() && Top.PlanID != LinkedPlanID)
+	// 严格要求 PlanID 匹配（空 PlanID 不得作为通配符劫持当前 HTN 计划）
+	if (LinkedPlanID.IsNone() || Top.PlanID != LinkedPlanID)
 	{
 		return;
 	}
@@ -753,9 +762,10 @@ void UCWNPCPlannerComponent::HandlePackageFinished(FName PackageName, FName Link
 	const FCWHTNPlanFrame CompletedFrame = Top;
 	PlanStack.Pop();
 	++CompletedPlanCount;
+	const bool bHasSuspendedBelow = (PlanStack.Num() > 0 && PlanStack.Last().bSuspended);
 	EmitCompoundTaskOutcome(CompletedFrame);
 
-	if (PlanStack.Num() > 0 && PlanStack.Last().bSuspended)
+	if (bHasSuspendedBelow && PlanStack.Num() > 0 && PlanStack.Last().bSuspended)
 	{
 		TryResumeOrReplanAfterInterrupt();
 	}

@@ -163,11 +163,14 @@ void UCWHUDInventoryOverlay::DropInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 		DroppedActor->DropFrom(SpawnLoc, LaunchVel);
 	}
 
-	// 3. Recalculate carry weight & update movement constraints
+	// 3. Recalculate carry weight & update movement constraints (重新查询容器，防止 MoveItem 扩容 TMap 后旧指针悬空)
 	UCWSpecialStatsComponent* Stats = Pawn->FindComponentByClass<UCWSpecialStatsComponent>();
-	if (Stats && Inv)
+	if (Stats)
 	{
-		Stats->RecalculateCarryWeight(Inv->Stacks);
+		if (const FCWItemStackContainer* UpdatedInv = GM->WorldState->FindContainer(PlayerInvID))
+		{
+			Stats->RecalculateCarryWeight(UpdatedInv->Stacks);
+		}
 	}
 
 	ACWCharacter* AIChar = Cast<ACWCharacter>(Pawn);
@@ -226,11 +229,14 @@ void UCWHUDInventoryOverlay::CloseInventory(ACWHUD* HUD)
 		}
 	}
 
-	if (APlayerController* PC = HUD->GetOwningPlayerController())
+	if (!HUD->IsAnyModalOpen())
 	{
-		PC->bShowMouseCursor = false;
-		FInputModeGameOnly InputMode;
-		PC->SetInputMode(InputMode);
+		if (APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			PC->bShowMouseCursor = false;
+			FInputModeGameOnly InputMode;
+			PC->SetInputMode(InputMode);
+		}
 	}
 }
 

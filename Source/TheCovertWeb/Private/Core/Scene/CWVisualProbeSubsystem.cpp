@@ -67,7 +67,7 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 		return;
 	}
 
-	// 1. 传送到假人正前方 220cm 并正对假人，确保飞踢姿态完整入画
+	// 1. 传送到对手正前方近身距离（150cm）并面向对手，便于实拍受击闪烁、前摇预警、敌方血条与连招飞踢
 	ACWNPCCharacter* Dummy = nullptr;
 	for (TActorIterator<ACWNPCCharacter> It(World); It; ++It)
 	{
@@ -82,25 +82,91 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 		{
 			Dir = FVector::ForwardVector;
 		}
-		const FVector Target = DummyLoc - Dir * 220.0f;
+		const FVector Target = DummyLoc - Dir * 150.0f;
 		PlayerChar->SetActorLocation(
 			FVector(Target.X, Target.Y, PlayerChar->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 		PlayerChar->SetActorRotation(FRotator(0.0f, Dir.Rotation().Yaw, 0.0f));
+		Dummy->SetActorRotation(FRotator(0.0f, (-Dir).Rotation().Yaw, 0.0f));
 	}
 
 	UE_LOG(LogCW, Warning, TEXT("[CombatProbe] 探针起点位置=%s 速度=%s"),
 		*PlayerChar->GetActorLocation().ToCompactString(), *PlayerChar->GetVelocity().ToCompactString());
 
-	// 侧视机位：把控制旋转偏转 90°，让镜头从侧面观察第三段飞踢，便于核验"腿是否真的踢出"
+	// 动作电影 3/4 侧面越肩机位：避开玩家背部遮挡，同时完整展示双方轮廓、前摇/受击闪色、敌方血条与飘字反馈
 	if (PC)
 	{
-		PC->SetControlRotation(FRotator(-10.0f, PlayerChar->GetActorRotation().Yaw + 90.0f, 0.0f));
+		PC->SetControlRotation(FRotator(-10.0f, PlayerChar->GetActorRotation().Yaw + 46.0f, 0.0f));
 	}
 
 	TWeakObjectPtr<ACWCharacter> WeakChar(PlayerChar);
+	TWeakObjectPtr<ACWNPCCharacter> WeakDummy(Dummy);
+	TWeakObjectPtr<APlayerController> WeakPC(PC);
 	TWeakObjectPtr<ACWGameModeBase> WeakThis(GM);
+	const bool bAutoExit = FParse::Param(FCommandLine::Get(), TEXT("cwcombatprobeexit"));
+	const bool bKickProbe = FParse::Param(FCommandLine::Get(), TEXT("cwkickprobe"));
 
-	auto Snapshot = [WeakChar, WeakThis](const FString& Label)
+	if (bKickProbe)
+	{
+		if (Dummy)
+		{
+			Dummy->SetActorLocation(PlayerChar->GetActorLocation() + PlayerChar->GetActorRightVector() * 800.0f, false, nullptr, ETeleportType::TeleportPhysics);
+			if (ACWAIController* AI = Dummy->GetCWAIController())
+			{
+				AI->StopMovement();
+				AI->SetActorTickEnabled(false);
+			}
+		}
+		if (PC)
+		{
+			PC->SetControlRotation(FRotator(-6.0f, PlayerChar->GetActorRotation().Yaw + 90.0f, 0.0f));
+		}
+		TSharedPtr<FVector> KickStartPos = MakeShared<FVector>(FVector::ZeroVector);
+		auto KickSnap = [WeakChar, KickStartPos](const FString& Label)
+		{
+			if (!WeakChar.IsValid()) { return; }
+			ACWCharacter* C = WeakChar.Get();
+			UCWCombatComponent* Combat = C->GetCombatComponent();
+			USkeletalMeshComponent* Mesh = C->GetMesh();
+			const FVector Loc = C->GetActorLocation();
+			const float FootRZ = (Mesh && Mesh->DoesSocketExist(TEXT("foot_r"))) ? (Mesh->GetSocketLocation(TEXT("foot_r")).Z - Loc.Z + 96.0f) : -1.0f;
+			const float DeltaFwd = FVector::DotProduct(Loc - *KickStartPos, C->GetActorForwardVector());
+			UE_LOG(LogCW, Warning, TEXT("[KickProbe] %s | FwdDelta=%.1fcm | FootRZ=%.1fcm | State=%d | Prog=%.2f | Z=%.2f"),
+				*Label, DeltaFwd, FootRZ, Combat ? (int32)Combat->CurrentCombatState : -1,
+				Combat ? Combat->GetActiveAttackProgress() : -1.0f, Loc.Z);
+			FScreenshotRequest::RequestScreenshot(Label, false, false);
+		};
+		auto ScheduleKick = [World](float Delay, TFunction<void()> Fn)
+		{
+			FTimerHandle Handle;
+			World->GetTimerManager().SetTimer(Handle, MoveTemp(Fn), Delay, false);
+		};
+		// 推进至第 3 段踢腿（CurrentComboIndex = 2）并记录起手前后的纯侧视帧
+		ScheduleKick(0.40f, [WeakChar, KickStartPos]()
+		{
+			if (!WeakChar.IsValid()) { return; }
+			if (UCWCombatComponent* C = WeakChar->GetCombatComponent())
+			{
+				C->CurrentComboIndex = 2;
+				*KickStartPos = WeakChar->GetActorLocation();
+				const bool bOk = C->RequestLightAttack();
+				UE_LOG(LogCW, Warning, TEXT("[KickProbe] 触发第3段踢腿 Result=%d Start=%s"), bOk ? 1 : 0, *KickStartPos->ToCompactString());
+			}
+		});
+		ScheduleKick(0.42f, [KickSnap]() { KickSnap(TEXT("Kick_00_Start")); });
+		ScheduleKick(0.60f, [KickSnap]() { KickSnap(TEXT("Kick_01_Raise")); });
+		ScheduleKick(0.78f, [KickSnap]() { KickSnap(TEXT("Kick_02_Peak")); });
+		ScheduleKick(0.90f, [KickSnap]() { KickSnap(TEXT("Kick_03_Hold")); });
+		ScheduleKick(1.04f, [KickSnap]() { KickSnap(TEXT("Kick_04_Drop")); });
+		ScheduleKick(1.22f, [KickSnap]() { KickSnap(TEXT("Kick_05_Land")); });
+		ScheduleKick(1.50f, [KickSnap, bAutoExit]()
+		{
+			KickSnap(TEXT("Kick_06_Idle"));
+			if (bAutoExit) { FPlatformMisc::RequestExit(false); }
+		});
+		return;
+	}
+
+	auto Snapshot = [WeakChar, WeakDummy, WeakThis](const FString& Label)
 	{
 		if (!WeakChar.IsValid() || !WeakThis.IsValid())
 		{
@@ -108,20 +174,29 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 		}
 		ACWCharacter* Char = WeakChar.Get();
 		UCWCombatComponent* Combat = Char->GetCombatComponent();
-		UE_LOG(LogCW, Warning, TEXT("[CombatProbe] %s | 位置=%s | 速度=%s | 状态=%d | 蒙太奇进度=%.2f"),
+		const float DummyHP = (WeakDummy.IsValid() && WeakDummy->SpecialStats) ? WeakDummy->SpecialStats->CurrentHealth : -1.0f;
+		UE_LOG(LogCW, Warning, TEXT("[CombatProbe] %s | 位置=%s | 状态=%d | 蒙太奇进度=%.2f | 敌方HP=%.0f"),
 			*Label,
 			*Char->GetActorLocation().ToCompactString(),
-			*Char->GetVelocity().ToCompactString(),
 			Combat ? (int32)Combat->CurrentCombatState : -1,
-			Combat ? Combat->GetActiveAttackProgress() : -1.0f);
-		FScreenshotRequest::RequestScreenshot(Label, false, false);
+			Combat ? Combat->GetActiveAttackProgress() : -1.0f,
+			DummyHP);
+		FScreenshotRequest::RequestScreenshot(Label, true, false);
 	};
 
-	auto DoAttack = [WeakChar](const TCHAR* Tag)
+	auto DoAttack = [WeakChar, WeakDummy](const TCHAR* Tag)
 	{
 		if (!WeakChar.IsValid())
 		{
 			return;
+		}
+		if (WeakDummy.IsValid())
+		{
+			const FVector ToDummy = (WeakDummy->GetActorLocation() - WeakChar->GetActorLocation()).GetSafeNormal2D();
+			if (!ToDummy.IsNearlyZero())
+			{
+				WeakChar->SetActorRotation(FRotator(0.0f, ToDummy.Rotation().Yaw, 0.0f));
+			}
 		}
 		UCWCombatComponent* Combat = WeakChar->GetCombatComponent();
 		const bool bOk = Combat ? Combat->RequestLightAttack() : false;
@@ -134,20 +209,86 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 		World->GetTimerManager().SetTimer(Handle, MoveTemp(Fn), Delay, false);
 	};
 
-	// 2. 自动三段连招时间轴（每段点击间隔 0.55s，模拟正常玩家节奏）
-	ScheduleAt(0.30f, [Snapshot]() { Snapshot(TEXT("Probe_00_Idle")); });
-	ScheduleAt(0.50f, [DoAttack]() { DoAttack(TEXT("[1段]")); });
-	ScheduleAt(0.80f, [Snapshot]() { Snapshot(TEXT("Probe_01_Light1_Mid")); });
-	ScheduleAt(1.05f, [DoAttack]() { DoAttack(TEXT("[2段]")); });
-	ScheduleAt(1.35f, [Snapshot]() { Snapshot(TEXT("Probe_02_Light2_Mid")); });
-	ScheduleAt(1.60f, [DoAttack]() { DoAttack(TEXT("[3段]")); });
-	ScheduleAt(1.85f, [Snapshot]() { Snapshot(TEXT("Probe_03_Kick_A")); });
-	ScheduleAt(2.15f, [Snapshot]() { Snapshot(TEXT("Probe_04_Kick_B")); });
-	ScheduleAt(2.45f, [Snapshot]() { Snapshot(TEXT("Probe_05_Kick_C")); });
-	ScheduleAt(2.90f, [Snapshot]() { Snapshot(TEXT("Probe_06_After")); });
+	// 2. 自动展示时间轴：待命 -> 敌方前摇预警 -> 1段命中红闪与飘字 -> 2段连击 -> 侧视飞踢终结技 -> 破防金光脉冲 -> 收尾
+	ScheduleAt(0.35f, [Snapshot, WeakChar, WeakDummy, WeakPC]()
+	{
+		if (WeakChar.IsValid() && WeakDummy.IsValid())
+		{
+			if (WeakChar->TargetingComponent && !WeakChar->TargetingComponent->IsLockedOn())
+			{
+				WeakChar->TargetingComponent->ToggleLockOn();
+			}
+			if (WeakPC.IsValid())
+			{
+				if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+				{
+					HUD->RecordCombatTarget(WeakDummy.Get());
+				}
+			}
+		}
+		Snapshot(TEXT("Probe_00_Idle"));
+	});
+
+	ScheduleAt(0.65f, [WeakDummy]()
+	{
+		if (WeakDummy.IsValid())
+		{
+			WeakDummy->SetBodyTelegraphTint(FLinearColor(1.0f, 0.56f, 0.05f), true);
+		}
+	});
+	ScheduleAt(0.75f, [Snapshot]() { Snapshot(TEXT("Probe_01_EnemyWindup")); });
+	ScheduleAt(0.85f, [WeakDummy, DoAttack]()
+	{
+		if (WeakDummy.IsValid())
+		{
+			WeakDummy->SetBodyTelegraphTint(FLinearColor::White, false);
+		}
+		DoAttack(TEXT("[1段]"));
+	});
+	ScheduleAt(1.12f, [WeakChar, WeakDummy, WeakPC]()
+	{
+		if (WeakDummy.IsValid() && WeakChar.IsValid() && WeakPC.IsValid())
+		{
+			if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+			{
+				HUD->ShowHitMarker();
+				HUD->RecordCombatTarget(WeakDummy.Get());
+			}
+			WeakDummy->TriggerBodyVisualFlash(FLinearColor(1.0f, 0.12f, 0.10f), 0.22f);
+		}
+	});
+	ScheduleAt(1.16f, [Snapshot]() { Snapshot(TEXT("Probe_02_HitFlash_Combo1")); });
+	ScheduleAt(1.42f, [DoAttack]() { DoAttack(TEXT("[2段]")); });
+	ScheduleAt(1.72f, [Snapshot]() { Snapshot(TEXT("Probe_03_Combo2_Mid")); });
+	ScheduleAt(1.98f, [DoAttack, WeakPC, WeakChar]()
+	{
+		if (WeakPC.IsValid() && WeakChar.IsValid())
+		{
+			WeakPC->SetControlRotation(FRotator(-10.0f, WeakChar->GetActorRotation().Yaw + 75.0f, 0.0f));
+		}
+		DoAttack(TEXT("[3段]"));
+	});
+	ScheduleAt(2.35f, [Snapshot]() { Snapshot(TEXT("Probe_04_Kick_Finisher")); });
+	ScheduleAt(2.78f, [WeakDummy, WeakChar, WeakPC]()
+	{
+		if (WeakDummy.IsValid() && WeakChar.IsValid())
+		{
+			WeakDummy->OnPoiseBreak(WeakChar.Get());
+			if (WeakPC.IsValid())
+			{
+				if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+				{
+					HUD->ShowHitMarker();
+					HUD->AddCombatCallout(TEXT("破防!"), FLinearColor(1.0f, 0.85f, 0.16f), WeakDummy->GetActorLocation() + FVector(0.f, 0.f, 65.f), true);
+				}
+			}
+		}
+	});
+	ScheduleAt(2.85f, [Snapshot]() { Snapshot(TEXT("Probe_05_ParryBreak_Flash")); });
+	ScheduleAt(3.25f, [Snapshot]() { Snapshot(TEXT("Probe_06_After")); });
 
 	// 3. 输入链路去重验证：注入一次真实鼠标左键事件，日志中应当只出现一行 "[Input] OnLeftClick 派发"
-	ScheduleAt(3.40f, [WeakThis]()
+	ScheduleAt(3.60f, [WeakThis, bAutoExit]()
 	{
 		if (!WeakThis.IsValid())
 		{
@@ -160,6 +301,15 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 			UE_LOG(LogCW, Warning, TEXT("[CombatProbe] >>> 注入单次鼠标左键按下事件，请核对下方 OnLeftClick 派发次数（应为 1）"));
 			ProbePC->InputKey(FInputKeyParams(EKeys::LeftMouseButton, IE_Pressed, 1.0, false));
 			ProbePC->InputKey(FInputKeyParams(EKeys::LeftMouseButton, IE_Released, 0.0, false));
+		}
+		if (bAutoExit && W)
+		{
+			FTimerHandle ExitHandle;
+			W->GetTimerManager().SetTimer(ExitHandle, [W]()
+			{
+				UE_LOG(LogCW, Warning, TEXT("[CombatProbe] -cwcombatprobeexit 生效，探针截图完成，正在退出。"));
+				FPlatformMisc::RequestExit(false);
+			}, 0.8f, false);
 		}
 	});
 #endif // !UE_BUILD_SHIPPING
@@ -193,7 +343,7 @@ void UCWVisualProbeSubsystem::RunSandboxVisualProbe(ACWGameModeBase* GM)
 	auto Snapshot = [](const FString& Label)
 	{
 		UE_LOG(LogCW, Warning, TEXT("[SandboxProbe] >>> 抓取视口渲染截图: %s"), *Label);
-		FScreenshotRequest::RequestScreenshot(Label, false, false);
+		FScreenshotRequest::RequestScreenshot(Label, true, false);
 	};
 
 	auto ScheduleAt = [World](float Delay, TFunction<void()> Fn)
@@ -474,7 +624,7 @@ void UCWVisualProbeSubsystem::RunScenarioVisualProbe(ACWGameModeBase* GM, const 
 	{
 		const FString Label = FString::Printf(TEXT("%s_%s"), *SafeTag, *Suffix);
 		UE_LOG(LogCW, Warning, TEXT("[ScenarioProbe] >>> Capture: %s"), *Label);
-		FScreenshotRequest::RequestScreenshot(Label, false, false);
+		FScreenshotRequest::RequestScreenshot(Label, true, false);
 	};
 
 	auto ScheduleAt = [World](float Delay, TFunction<void()> Fn)
@@ -612,7 +762,7 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 		WeakPC->SetViewTarget(WeakChar.Get());
 		WeakPC->SetControlRotation(FRotator(-6.0f, 80.0f, 0.0f));
 	});
-	ScheduleAt(1.35f, [Snapshot]() { Snapshot(TEXT("01_PlayerStart")); });
+	ScheduleAt(1.35f, [Snapshot]() { Snapshot(TEXT("01_PlayerStart"), true); });
 
 	ScheduleAt(1.6f, [WeakCam, AimCamera]()
 	{
@@ -668,6 +818,12 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			{
 				if (It->NPCID == FName(TEXT("NPC_InnkeeperToma")))
 				{
+					const FVector TomaLoc = It->GetActorLocation();
+					FVector FrontDir = It->GetActorForwardVector().GetSafeNormal2D();
+					if (FrontDir.IsNearlyZero()) { FrontDir = FVector::ForwardVector; }
+					const FVector TalkSpot = TomaLoc + FrontDir * 175.0f;
+					WeakChar->SetActorLocation(FVector(TalkSpot.X, TalkSpot.Y, TomaLoc.Z), false, nullptr, ETeleportType::TeleportPhysics);
+					WeakChar->SetActorRotation((-FrontDir).Rotation());
 					HUD->OpenDialogue(*It);
 					break;
 				}
@@ -742,7 +898,77 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 	});
 	ScheduleAt(10.65f, [Snapshot]() { Snapshot(TEXT("13_PauseMenu_UI"), true); });
 
-	ScheduleAt(11.3f, [WeakCam, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
+	// 14: 黑河商路实时贴地战斗校验（关闭菜单 -> 切至守卫近身 -> 三段连招 + 采样 Z 与 MovementMode，验证无离地浮空）
+	TSharedPtr<TWeakObjectPtr<ACWNPCCharacter>> ProbeGuard = MakeShared<TWeakObjectPtr<ACWNPCCharacter>>();
+	ScheduleAt(10.90f, [WeakChar, WeakPC, WeakThis, ProbeGuard]()
+	{
+		if (!WeakChar.IsValid() || !WeakPC.IsValid() || !WeakThis.IsValid()) { return; }
+		if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+		{
+			HUD->ClosePauseMenu();
+		}
+		WeakPC->SetViewTarget(WeakChar.Get());
+		for (TActorIterator<ACWNPCCharacter> It(WeakThis->GetWorld()); It; ++It)
+		{
+			if (It->NPCID == FName(TEXT("NPC_GuardBram")) || It->NPCID == FName(TEXT("NPC_CaptainVance")))
+			{
+				*ProbeGuard = *It;
+				const FVector GuardLoc = It->GetActorLocation();
+				FVector FrontDir = It->GetActorForwardVector().GetSafeNormal2D();
+				if (FrontDir.IsNearlyZero()) { FrontDir = FVector::ForwardVector; }
+				const FVector FightPos = GuardLoc + FrontDir * 135.0f;
+				WeakChar->SetActorLocation(FVector(FightPos.X, FightPos.Y, GuardLoc.Z), false, nullptr, ETeleportType::TeleportPhysics);
+				WeakChar->SetActorRotation((-FrontDir).Rotation());
+				WeakPC->SetControlRotation(FRotator(-10.0f, (-FrontDir).Rotation().Yaw + 38.0f, 0.0f));
+				if (ACWHUD* HUD = Cast<ACWHUD>(WeakPC->GetHUD()))
+				{
+					HUD->RecordCombatTarget(*It);
+				}
+				break;
+			}
+		}
+	});
+	ScheduleAt(11.15f, [WeakChar, ProbeGuard]()
+	{
+		if (!WeakChar.IsValid()) { return; }
+		if (UCWCombatComponent* C = WeakChar->GetCombatComponent())
+		{
+			C->RequestLightAttack();
+		}
+		const float PZ = WeakChar->GetActorLocation().Z;
+		const int32 PM = WeakChar->GetCharacterMovement() ? (int32)WeakChar->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		const float NZ = ProbeGuard->IsValid() ? ProbeGuard->Get()->GetActorLocation().Z : -1.0f;
+		const int32 NM = (ProbeGuard->IsValid() && ProbeGuard->Get()->GetCharacterMovement()) ? (int32)ProbeGuard->Get()->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] GroundedCheck_L1Start PlayerZ=%.2f Mode=%d | GuardZ=%.2f Mode=%d"), PZ, PM, NZ, NM);
+	});
+	ScheduleAt(11.42f, [WeakChar, ProbeGuard, Snapshot]()
+	{
+		if (!WeakChar.IsValid()) { return; }
+		const float PZ = WeakChar->GetActorLocation().Z;
+		const int32 PM = WeakChar->GetCharacterMovement() ? (int32)WeakChar->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		const float NZ = ProbeGuard->IsValid() ? ProbeGuard->Get()->GetActorLocation().Z : -1.0f;
+		const int32 NM = (ProbeGuard->IsValid() && ProbeGuard->Get()->GetCharacterMovement()) ? (int32)ProbeGuard->Get()->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] GroundedCheck_L1Hit PlayerZ=%.2f Mode=%d | GuardZ=%.2f Mode=%d"), PZ, PM, NZ, NM);
+		Snapshot(TEXT("14_Combat_Grounded"), true);
+	});
+	ScheduleAt(11.65f, [WeakChar]()
+	{
+		if (WeakChar.IsValid())
+		{
+			if (UCWCombatComponent* C = WeakChar->GetCombatComponent()) { C->RequestLightAttack(); }
+		}
+	});
+	ScheduleAt(12.25f, [WeakChar, ProbeGuard]()
+	{
+		if (!WeakChar.IsValid()) { return; }
+		const float PZ = WeakChar->GetActorLocation().Z;
+		const int32 PM = WeakChar->GetCharacterMovement() ? (int32)WeakChar->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		const float NZ = ProbeGuard->IsValid() ? ProbeGuard->Get()->GetActorLocation().Z : -1.0f;
+		const int32 NM = (ProbeGuard->IsValid() && ProbeGuard->Get()->GetCharacterMovement()) ? (int32)ProbeGuard->Get()->GetCharacterMovement()->MovementMode.GetValue() : -1;
+		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] GroundedCheck_PostCombo PlayerZ=%.2f Mode=%d | GuardZ=%.2f Mode=%d"), PZ, PM, NZ, NM);
+	});
+
+	ScheduleAt(12.6f, [WeakCam, WeakWorld = TWeakObjectPtr<UWorld>(World)]()
 	{
 		if (WeakCam.IsValid()) { WeakCam->Destroy(); }
 		if (UWorld* LiveWorld = WeakWorld.Get())
@@ -815,7 +1041,7 @@ void UCWVisualProbeSubsystem::RunMinimalVisualProbe(ACWGameModeBase* GM)
 	auto Snapshot = [](const FString& Label)
 	{
 		UE_LOG(LogCW, Warning, TEXT("[MinimalProbe] >>> Capture: %s"), *Label);
-		FScreenshotRequest::RequestScreenshot(Label, false, false);
+		FScreenshotRequest::RequestScreenshot(Label, true, false);
 	};
 
 	auto ScheduleAt = [World](float Delay, TFunction<void()> Fn)

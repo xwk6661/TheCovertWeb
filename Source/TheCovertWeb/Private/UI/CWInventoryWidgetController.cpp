@@ -80,12 +80,15 @@ void UCWInventoryWidgetController::BindToEvents()
 	{
 		return;
 	}
+	bool bBoundAny = false;
 	if (UCWSpecialStatsComponent* Stats = ResolveStats())
 	{
 		Stats->OnSpecialStatsChanged.AddDynamic(
 			this, &UCWInventoryWidgetController::HandleSpecialStatsChanged);
 		Stats->OnCarryWeightChanged.AddDynamic(
 			this, &UCWInventoryWidgetController::HandleCarryWeightChanged);
+		BoundStats = Stats;
+		bBoundAny = true;
 	}
 	BoundWorld = View ? View->GetWorld() : nullptr;
 	if (BoundWorld)
@@ -96,10 +99,11 @@ void UCWInventoryWidgetController::BindToEvents()
 			{
 				Sim->OnWorldEventEmitted.AddDynamic(
 					this, &UCWInventoryWidgetController::HandleWorldEventEmitted);
+				bBoundAny = true;
 			}
 		}
 	}
-	bIsEventsBound = true;
+	bIsEventsBound = bBoundAny;
 }
 
 void UCWInventoryWidgetController::UnbindFromEvents()
@@ -108,13 +112,14 @@ void UCWInventoryWidgetController::UnbindFromEvents()
 	{
 		return;
 	}
-	if (UCWSpecialStatsComponent* Stats = ResolveStats())
+	if (UCWSpecialStatsComponent* Stats = BoundStats.Get())
 	{
 		Stats->OnSpecialStatsChanged.RemoveDynamic(
 			this, &UCWInventoryWidgetController::HandleSpecialStatsChanged);
 		Stats->OnCarryWeightChanged.RemoveDynamic(
 			this, &UCWInventoryWidgetController::HandleCarryWeightChanged);
 	}
+	BoundStats.Reset();
 	if (BoundWorld)
 	{
 		if (ACWGameModeBase* GM = BoundWorld->GetAuthGameMode<ACWGameModeBase>())
@@ -144,8 +149,15 @@ void UCWInventoryWidgetController::HandleCarryWeightChanged(float CurrentWeight,
 
 void UCWInventoryWidgetController::HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent)
 {
-	(void)EmittedEvent;
-	Refresh();
+	// 仅在背包/物品/存档/治疗等与面板数据直接相关的事件触发时刷新，避免无关世界事件引发无谓重建
+	const FString TagName = EmittedEvent.EventTag.ToString();
+	if (TagName.StartsWith(TEXT("Act.Item.")) ||
+		TagName.StartsWith(TEXT("Act.Save.")) ||
+		TagName.StartsWith(TEXT("Act.Combat.Heal")) ||
+		TagName.StartsWith(TEXT("Act.Crime.")))
+	{
+		Refresh();
+	}
 }
 
 void UCWInventoryWidgetController::Refresh()

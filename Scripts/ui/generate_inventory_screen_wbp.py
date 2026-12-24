@@ -110,10 +110,10 @@ def generate_screen_wbp(slot_bp):
 
     cats = [
         ("全部", "UI_Cat_All"),
-        ("装备", "UI_Cat_Gear"),
         ("消耗品", "UI_Cat_Consumable"),
         ("文书", "UI_Cat_Document"),
         ("证物", "UI_Cat_Evidence"),
+        ("财货", "UI_Cat_Misc"),
     ]
     for idx, (label_txt, icon_id) in enumerate(cats):
         fbtn = sub.create_and_add_widget(bp, unreal.Button, f"FilterButton{idx}", cat_row.widget)
@@ -157,16 +157,28 @@ def generate_screen_wbp(slot_bp):
     st.set_canvas_slot(watermark, (0.5, 0.62), (0.5, 0.62), (0.5, 0.5), (0.0, 0.0), (340.0, 340.0))
     watermark.widget.set_brush(st.make_catalog_brush("UI_Compass_Rose", tint=(0.85, 0.69, 0.34, 0.05)))
 
-    grid = sub.create_and_add_widget(bp, unreal.UniformGridPanel, "SlotGrid", left_canvas.widget)
-    st.set_stretch(grid, (0.0, 0.0), (1.0, 1.0), (0.0, 114.0, 0.0, 0.0))
-    grid.widget.set_slot_padding(unreal.Margin(left=0.0, top=2.0, right=0.0, bottom=2.0))
+    scroll = sub.create_and_add_widget(bp, unreal.ScrollBox, "SlotScroll", left_canvas.widget)
+    st.set_stretch(scroll, (0.0, 0.0), (1.0, 1.0), (0.0, 114.0, 0.0, 0.0))
+    scroll.widget.set_editor_property("scroll_bar_visibility", unreal.SlateVisibility.VISIBLE)
+
+    grid = sub.create_and_add_widget(bp, unreal.VerticalBox, "SlotGrid", scroll.widget)
+    st.set_box_slot(
+        grid.slot,
+        padding=(0.0, 0.0, 0.0, 0.0),
+        halign=unreal.HorizontalAlignment.H_ALIGN_FILL,
+        valign=unreal.VerticalAlignment.V_ALIGN_TOP,
+    )
 
     slot_cls = slot_bp.generated_class()
     for idx in range(20):
         slot_w = sub.create_and_add_widget(bp, slot_cls, f"InventorySlot{idx}", grid.widget)
-        slot_w.slot.set_row(idx)
-        slot_w.slot.set_column(0)
-        slot_w.slot.set_horizontal_alignment(unreal.HorizontalAlignment.H_ALIGN_FILL)
+        st.set_box_slot(
+            slot_w.slot,
+            padding=(0.0, 2.0, 0.0, 2.0),
+            fill=False,
+            halign=unreal.HorizontalAlignment.H_ALIGN_FILL,
+            valign=unreal.VerticalAlignment.V_ALIGN_TOP,
+        )
 
     # Vertical divider between left ledger and right showcase (matches CharacterSheet column rhythm)
     col_div = sub.create_and_add_widget(bp, unreal.Image, "ColDividerShowcase", main_canvas.widget)

@@ -43,7 +43,8 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 
 	if (!AI->ThreatActor.IsValid())
 	{
-		// 目标已失效或阵亡，退出战斗恢复常态
+		// 目标已失效或阵亡，清除前摇提示并退出战斗恢复常态
+		NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 		AI->SetAlertLevel(ECWAlertLevel::Normal);
 		NPC->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Sentry_Idle);
 		NPC->CombatTarget = nullptr;
@@ -54,8 +55,11 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 	// 检查目标生命状态（若为已阵亡玩家或NPC，停手脱战）
 	if (ACWCharacter* TargetChar = Cast<ACWCharacter>(AI->ThreatActor.Get()))
 	{
-		if (TargetChar->SpecialStats && TargetChar->SpecialStats->IsDead())
+		if (TargetChar->IsDead())
 		{
+			NPC->SetBodyTelegraphTint(FLinearColor::White, false);
+			AI->AttackWindupTimer = 0.0f;
+			AI->PlannedAttackType = ECWAttackType::None;
 			AI->ThreatActor = nullptr;
 			AI->SetAlertLevel(ECWAlertLevel::Normal);
 			NPC->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Sentry_Idle);
@@ -80,6 +84,7 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 	// 濒死/胆怯判定：生命值低于临界阈值触发求饶投降 (Yield)
 	if (AI->ShouldYieldFromThreat(AI->ThreatActor.Get()))
 	{
+		NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 		AI->TriggerYield(AI->ThreatActor.Get());
 		return;
 	}
@@ -135,6 +140,7 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 		{
 			AI->AttackWindupTimer = 0.0f;
 			AI->PlannedAttackType = ECWAttackType::None;
+			NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 			if (AI->BlockHoldTimer > 0.0f)
 			{
 				AI->BlockHoldTimer = 0.0f;
@@ -145,7 +151,7 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 		}
 
 		// 2. 出招蓄势起手阶段 (Telegraphed Windup / Attack Tell)
-		// 怪物出招前停步蓄势 0.35~0.5s，给予玩家充分的视觉预判与反应窗口（翻滚/举盾/招架/抢先打断）
+		// 怪物出招前停步蓄势 0.38~0.60s，并同步驱动全身警示闪光，给予玩家直观的视觉预判窗口
 		if (AI->AttackWindupTimer > 0.0f)
 		{
 			AI->AttackWindupTimer -= DeltaTime;
@@ -156,12 +162,24 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 			{
 				AI->AttackWindupTimer = 0.0f;
 				AI->PlannedAttackType = ECWAttackType::None;
+				NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 				return;
 			}
 
-			// 倒计时结束，正手释放攻击！
+			// 警示高亮：重击/战技为琥珀炽金脉冲，轻击为锐利橙红脉冲（越临近挥出越饱和）
+			const bool bHeavyTell = (AI->PlannedAttackType == ECWAttackType::Heavy1 || AI->PlannedAttackType == ECWAttackType::WeaponArt);
+			const float MaxTell = bHeavyTell ? 0.55f : 0.42f;
+			const float Ramp = 1.0f - FMath::Clamp(AI->AttackWindupTimer / MaxTell, 0.0f, 1.0f);
+			const float Pulse = 0.78f + 0.22f * FMath::Sin(Ramp * PI * 4.0f);
+			const FLinearColor TellColor = bHeavyTell
+				? FLinearColor(1.0f, 0.56f * Pulse, 0.05f)
+				: FLinearColor(1.0f, 0.18f * Pulse, 0.06f);
+			NPC->SetBodyTelegraphTint(TellColor, true);
+
+			// 倒计时结束，清除前摇光晕并正手释放攻击！
 			if (AI->AttackWindupTimer <= 0.0f)
 			{
+				NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 				if (AI->PlannedAttackType == ECWAttackType::Heavy1)
 				{
 					NPC->RequestCombatHeavyAttack();
@@ -177,6 +195,10 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 				AI->PlannedAttackType = ECWAttackType::None;
 			}
 			return;
+		}
+		else
+		{
+			NPC->SetBodyTelegraphTint(FLinearColor::White, false);
 		}
 
 		// 3. 战术翻滚无敌帧中：保持翻滚动作推进
@@ -283,10 +305,43 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 			}
 		}
 
-		// 8. 空间与距离管理：对峙戒备步态 (Tactical Standoff & Circling)
+		// 8. 空间与距离管理：对峙戒备步态 (Tactical Standoff & Circling) + 多敌错峰与分散站位
+		int32 ActiveCoAttackers = 0;
+		FVector AllySeparation = FVector::ZeroVector;
+		if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(NPC->GetWorld()))
+		{
+			TArray<ACWNPCCharacter*> NearbyNPCs;
+			Spatial->QueryNPCsInRadius(TargetLoc, 500.0f, NearbyNPCs, true);
+			for (ACWNPCCharacter* Other : NearbyNPCs)
+			{
+				if (!Other || Other == NPC || Other->IsDead())
+				{
+					continue;
+				}
+				ACWAIController* OtherAI = Other->GetCWAIController();
+				if (!OtherAI || OtherAI->GetAlertLevel() != ECWAlertLevel::Hostile || OtherAI->GetThreatActor() != AI->ThreatActor.Get())
+				{
+					continue;
+				}
+				const UCWCombatComponent* OtherCombat = Other->GetCombatComponent();
+				if (OtherAI->AttackWindupTimer > 0.0f ||
+					(OtherCombat && (OtherCombat->CurrentCombatState == ECWCombatActionState::Windup ||
+					OtherCombat->CurrentCombatState == ECWCombatActionState::ActiveDamage)))
+				{
+					++ActiveCoAttackers;
+				}
+				const FVector FromOther = PawnLoc - Other->GetActorLocation();
+				const float OtherDist2D = FromOther.Size2D();
+				if (OtherDist2D < 145.0f && OtherDist2D > 1.0f)
+				{
+					AllySeparation += FromOther.GetSafeNormal2D() * ((145.0f - OtherDist2D) / 145.0f);
+				}
+			}
+		}
+
 		FVector TangentDir = FVector::CrossProduct(ToTarget, FVector::UpVector) * (float)AI->StrafeDirection;
-		const float OptimalMeleeDist = 155.0f; // 缩短对峙距离至 155cm，确保处于真实近战肉搏射程
-		const float BaseDuelSpeed = 60.0f; // 沉稳的类魂决斗移速降低 50% (原 120.0f -> 60.0f)
+		const float OptimalMeleeDist = (ActiveCoAttackers >= 1) ? 235.0f : 155.0f; // 已有同伴出招时在外围游走，避免叠罗汉围殴
+		const float BaseDuelSpeed = 115.0f; // 紧凑有张力的决斗绕步速度（原 60cm/s 过慢易显得拖沓）
 		const float DuelMoveSpeed = (NPC && NPC->SpecialStats) ? NPC->SpecialStats->CalculateDerivedMovementSpeed(BaseDuelSpeed, false) : BaseDuelSpeed;
 
 		// 巡游中周期性主动架盾警戒
@@ -307,32 +362,45 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 		}
 		else if (Dist2D > 130.0f)
 		{
-			// 中近距离 (130~320cm)：对峙环绕步态 (Circling) —— 围绕玩家侧移巡游，绝不主动后退拉开身位
+			// 中近距离 (130~320cm)：对峙环绕步态 (Circling) —— 保持切向绕步并轻微避让同伴
 			AI->SetActionState(ECWAIActionState::Moving);
 
 			FVector StrafeDir = TangentDir;
-			if (Dist2D > 200.0f)
+			if (Dist2D > OptimalMeleeDist + 45.0f)
 			{
-				StrafeDir = (TangentDir * 0.70f + ToTarget * 0.45f).GetSafeNormal2D();
+				StrafeDir = (TangentDir * 0.70f + ToTarget * 0.45f + AllySeparation * 0.65f).GetSafeNormal2D();
+			}
+			else if (ActiveCoAttackers >= 1 && Dist2D < 190.0f)
+			{
+				StrafeDir = (TangentDir * 0.72f - ToTarget * 0.35f + AllySeparation * 0.75f).GetSafeNormal2D();
 			}
 			else
 			{
-				// 保持切向绕步，不向后退缩
-				StrafeDir = TangentDir;
+				StrafeDir = (TangentDir + AllySeparation * 0.65f).GetSafeNormal2D();
 			}
 
 			AI->DriveMovementAlongDirection(StrafeDir, 0.75f);
 		}
 		else
 		{
-			// 极近距离 (<130cm)：纯侧向微调身位，坚决不向后滑步逃跑，方便玩家出拳命中
+			// 极近距离 (<130cm)：纯侧向微调身位并避让同伴，坚决不堆叠重叠
 			AI->SetActionState(ECWAIActionState::Moving);
-			AI->DriveMovementAlongDirection(TangentDir, 0.4f);
+			FVector CloseDir = (TangentDir + AllySeparation * 0.85f).GetSafeNormal2D();
+			if (CloseDir.IsNearlyZero())
+			{
+				CloseDir = TangentDir;
+			}
+			AI->DriveMovementAlongDirection(CloseDir, 0.45f);
 		}
 
-		// 9. 战术进攻决策：开启前摇蓄势 (Telegraphed Attack Windup)
+		// 9. 战术进攻决策：开启前摇蓄势 (Telegraphed Attack Windup)，多敌同时围攻时错峰出手
 		if (AI->CombatActionCooldown <= 0.0f && Dist2D <= 250.0f && CombatState == ECWCombatActionState::Idle && AI->AttackWindupTimer <= 0.0f && !AI->bIsCombatRetreating)
 		{
+			if (ActiveCoAttackers >= 1)
+			{
+				AI->CombatActionCooldown = FMath::RandRange(0.65f, 1.15f);
+				return;
+			}
 			// 放下防御姿态，开始抬手蓄势
 			if (AI->BlockHoldTimer > 0.0f)
 			{
@@ -345,12 +413,12 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 
 			if (AttackRoll < 65)
 			{
-				// 65% 单发试探或两段连击（70% 单发试探，30% 两连招）
+				// 65% 单发试探或两段连击（65% 单发试探，35% 两连招）
 				AI->PlannedAttackType = ECWAttackType::Light1;
-				AI->PlannedComboHits = (FMath::RandRange(0, 100) < 70) ? 1 : 2;
+				AI->PlannedComboHits = (FMath::RandRange(0, 100) < 65) ? 1 : 2;
 				AI->CurrentComboStep = 1;
-				AI->AttackWindupTimer = FMath::RandRange(0.35f, 0.45f); // 0.4s 抬手预警
-				AI->CombatActionCooldown = FMath::RandRange(2.2f, 3.2f);
+				AI->AttackWindupTimer = FMath::RandRange(0.38f, 0.46f); // 清晰抬手预警
+				AI->CombatActionCooldown = FMath::RandRange(1.5f, 2.2f);
 			}
 			else if (AttackRoll < 90)
 			{
@@ -358,8 +426,8 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 				AI->PlannedAttackType = ECWAttackType::Heavy1;
 				AI->PlannedComboHits = 1;
 				AI->CurrentComboStep = 1;
-				AI->AttackWindupTimer = FMath::RandRange(0.50f, 0.65f); // 0.55s 沉重大抬手
-				AI->CombatActionCooldown = FMath::RandRange(3.0f, 4.2f);
+				AI->AttackWindupTimer = FMath::RandRange(0.48f, 0.60f); // 炽金大抬手预警
+				AI->CombatActionCooldown = FMath::RandRange(2.1f, 2.9f);
 			}
 			else
 			{
@@ -367,8 +435,8 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 				AI->PlannedAttackType = ECWAttackType::WeaponArt;
 				AI->PlannedComboHits = 1;
 				AI->CurrentComboStep = 1;
-				AI->AttackWindupTimer = 0.40f;
-				AI->CombatActionCooldown = FMath::RandRange(3.5f, 4.8f);
+				AI->AttackWindupTimer = 0.42f;
+				AI->CombatActionCooldown = FMath::RandRange(2.6f, 3.4f);
 			}
 
 			// 进攻前摇台词挑衅
@@ -384,11 +452,28 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 
 	// =========================================================================
 	// 分支 B: 白盒 / 无武器 / 基础 NPC 回退逻辑 (保持原有逻辑与向后兼容)
-	// =========================================================================
 	if (NPC->IsAttacking())
 	{
 		AI->SetActionState(ECWAIActionState::Attacking);
 		return;
+	}
+
+	int32 FallbackCoAttackers = 0;
+	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(NPC->GetWorld()))
+	{
+		TArray<ACWNPCCharacter*> NearbyNPCs;
+		Spatial->QueryNPCsInRadius(TargetLoc, 450.0f, NearbyNPCs, true);
+		for (ACWNPCCharacter* Other : NearbyNPCs)
+		{
+			if (!Other || Other == NPC || Other->IsDead())
+			{
+				continue;
+			}
+			if (Other->CombatTarget.Get() == AI->ThreatActor.Get() && Other->IsAttacking())
+			{
+				++FallbackCoAttackers;
+			}
+		}
 	}
 
 	const ECWCombatMode Mode = AI->CurrentPackage.CombatMode;
@@ -433,6 +518,11 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 
 		if (NPC->MeleeAttackCooldown <= 0.0f)
 		{
+			if (FallbackCoAttackers >= 1)
+			{
+				NPC->MeleeAttackCooldown = FMath::RandRange(0.55f, 1.0f);
+				return;
+			}
 			NPC->TriggerMeleeAttack(AI->ThreatActor.Get());
 			const float Cooldown = AI->CurrentPackage.AttackCooldownDuration > 0.0f ?
 				AI->CurrentPackage.AttackCooldownDuration : (Mode == ECWCombatMode::Defensive ? 2.2f : 1.35f);
@@ -473,10 +563,36 @@ void UCWAICombatTactics::TriggerSuspiciousInvestigation(ACWAIController* AI, con
 
 void UCWAICombatTactics::TriggerHostileCombat(ACWAIController* AI, AActor* InAttacker)
 {
-	if (!AI) { return; }
+	if (!AI || !InAttacker) { return; }
+
+	// 目标已阵亡时忽略敌对触发
+	if (const ACWCharacter* AttackerChar = Cast<ACWCharacter>(InAttacker))
+	{
+		if (AttackerChar->IsDead())
+		{
+			return;
+		}
+	}
+	else if (const ACWNPCCharacter* AttackerNPC = Cast<ACWNPCCharacter>(InAttacker))
+	{
+		if (AttackerNPC->IsDead())
+		{
+			return;
+		}
+	}
+
 	if (AI->ShouldFleeFromThreat(InAttacker))
 	{
 		AI->TriggerFlee(InAttacker);
+		return;
+	}
+
+	ACWNPCCharacter* NPC = AI->GetControlledNPC();
+	// 已经对同一目标处于近战敌对状态时直接返回，防止每次受击都重复自增认知纪元、刷台词与反复抢占行为包
+	if (AI->AlertLevel == ECWAlertLevel::Hostile &&
+		AI->ThreatActor.Get() == InAttacker &&
+		(!NPC || (NPC->CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee && NPC->CombatTarget.Get() == InAttacker)))
+	{
 		return;
 	}
 
@@ -484,7 +600,6 @@ void UCWAICombatTactics::TriggerHostileCombat(ACWAIController* AI, AActor* InAtt
 	AI->SetAlertLevel(ECWAlertLevel::Hostile);
 	AI->OnCombatTargetChanged.Broadcast(InAttacker);
 
-	ACWNPCCharacter* NPC = AI->GetControlledNPC();
 	if (NPC)
 	{
 		if (UCWNPCCognitiveComponent* CogComp = NPC->GetCognitiveComponent())
@@ -518,6 +633,14 @@ void UCWAICombatTactics::TriggerFlee(ACWAIController* AI, AActor* InThreatActor)
 	ACWNPCCharacter* NPC = AI->GetControlledNPC();
 	if (NPC)
 	{
+		if (UCWNPCCognitiveComponent* CogComp = NPC->GetCognitiveComponent())
+		{
+			CogComp->IncrementEpoch(TEXT("EnterFlee"));
+		}
+		if (UCWNPCPlannerComponent* Planner = NPC->GetPlannerComponent())
+		{
+			Planner->SuspendForInterrupt(TEXT("Flee"));
+		}
 		// 逃跑时放下武器，切入非战斗姿态
 		NPC->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Sentry_Idle);
 		NPC->CombatTarget = nullptr;
@@ -726,21 +849,26 @@ void UCWAICombatTactics::ForceCompleteTwoBeatArrival(ACWAIController* AI)
 		}
 	}
 
+	const ECWTwoBeatActionType SettledVerb = AI->TwoBeatVerb;
+	const FName SettledTargetID = AI->TwoBeatTargetID;
+
 	if (UWorld* World = AI->GetWorld())
 	{
 		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
 		{
 			if (GM->InteractionDispatcher)
 			{
-				GM->InteractionDispatcher->SettleTwoBeatAction(NPC, AI->TwoBeatVerb, AI->TwoBeatTargetID);
+				GM->InteractionDispatcher->SettleTwoBeatAction(NPC, SettledVerb, SettledTargetID);
 			}
 		}
 	}
 
 	// InspectTarget 与 EngageHostile 在抵达触发 Beat 2 后即完成两拍生命周期；
-	// DispatchMove 进入现场驻留计时，待计时归零后返回原位。
-	if (AI->TwoBeatVerb != ECWTwoBeatActionType::DispatchMove &&
-		AI->TwoBeatVerb != ECWTwoBeatActionType::EngageSocial)
+	// 仅在结算回调未同步启动新的两拍动作时才清理当前状态，防止重入覆盖新动作。
+	const bool bStillSameAction = (AI->bTwoBeatActive && AI->TwoBeatVerb == SettledVerb && AI->TwoBeatTargetID == SettledTargetID);
+	if (bStillSameAction &&
+		SettledVerb != ECWTwoBeatActionType::DispatchMove &&
+		SettledVerb != ECWTwoBeatActionType::EngageSocial)
 	{
 		AI->bTwoBeatActive = false;
 		AI->TwoBeatVerb = ECWTwoBeatActionType::None;

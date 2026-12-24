@@ -54,6 +54,22 @@ struct FCWFloatingDamage
 	/** @brief 剩余生命周期存活时间（秒） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float RemainingLife = 0.9f;
+
+	/** @brief 自定义战斗反馈文字（如 弹反! / 破防! / 格挡 -4 / 处决 -110!） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	FString CustomLabel;
+
+	/** @brief 自定义文字颜色 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	FLinearColor CustomColor = FLinearColor::White;
+
+	/** @brief 是否使用自定义文案与配色 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	bool bHasCustomStyle = false;
+
+	/** @brief 屏幕水平错开偏移（避免连招飘字重叠） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float HorizontalOffset = 0.0f;
 };
 
 /**
@@ -650,9 +666,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|Combat")
 	void ShowHitMarker() { HitMarkerTimer = 0.25f; }
 
+	/** @brief 获取当前命中准心反馈剩余时间（秒） */
+	UFUNCTION(BlueprintPure, Category = "CW|Combat")
+	float GetHitMarkerTimer() const { return HitMarkerTimer; }
+
+	/** @brief 记录最近交战的敌对 NPC，令敌方血条/架势条在战斗中持续可见 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Combat")
+	void RecordCombatTarget(AActor* TargetActor, float Duration = 6.0f);
+
+	/** @brief 获取最近交战且仍有效的敌对 NPC */
+	UFUNCTION(BlueprintPure, Category = "CW|Combat")
+	ACWNPCCharacter* GetLastCombatTarget() const { return LastCombatTarget.Get(); }
+
+	/** @brief 递减最近交战目标保活计时 */
+	void TickCombatTarget(float DeltaSeconds);
+
 	/** @brief 抛洒浮动跳字 */
 	UFUNCTION(BlueprintCallable, Category = "CW|Combat")
 	void AddFloatingDamage(float InDamage, bool bInCrit, const FVector& InWorldLoc);
+
+	/** @brief 抛洒语义战斗反馈飘字（弹反/破防/格挡/处决/弹刀等） */
+	UFUNCTION(BlueprintCallable, Category = "CW|Combat")
+	void AddCombatCallout(const FString& Label, FLinearColor Color, const FVector& InWorldLoc, bool bEmphasize = false);
 
 	/** @brief 弹出屏幕通知横幅 */
 	UFUNCTION(BlueprintCallable, Category = "CW|HUD")
@@ -696,6 +731,8 @@ public:
 private:
 
 	float HitMarkerTimer = 0.0f;
+	TWeakObjectPtr<ACWNPCCharacter> LastCombatTarget;
+	float LastCombatTargetTimer = 0.0f;
 	TArray<FCWFloatingDamage> ActiveFloatingDamages;
 
 	// 顺手牵羊交互命中包围盒 (含双向潜行塞入 Plant 标签页)

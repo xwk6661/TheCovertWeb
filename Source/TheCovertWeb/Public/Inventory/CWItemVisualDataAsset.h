@@ -43,8 +43,11 @@ public:
 
 private:
 	const UDataTable* GetTable() const;
-	TArray<FCWItemVisualRow*> LoadRowsOrdered() const;
+	void EnsureOrderedRowsCached() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDataTable> CachedTable = nullptr;
+
+	mutable TArray<const FCWItemVisualRow*> CachedOrderedRows;
+	mutable bool bOrderedRowsCached = false;
 };

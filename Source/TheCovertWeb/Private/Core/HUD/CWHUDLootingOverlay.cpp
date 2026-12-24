@@ -198,7 +198,7 @@ void UCWHUDLootingOverlay::LootItem(ACWHUD* HUD, int32 ItemIndex)
 				if (PlayerChar->SpecialStats)
 				{
 					if (bIsInteractable && (TargetStack.bIsStolen ||
-						(TargetStack.OriginalOwnerID != FName(TEXT("Player")) && TargetStack.OriginalOwnerID != FName(TEXT("Corpse_Messenger")))))
+						(!TargetStack.OriginalOwnerID.IsNone() && TargetStack.OriginalOwnerID != FName(TEXT("Player")) && TargetStack.OriginalOwnerID != FName(TEXT("Corpse_Messenger")))))
 					{
 						UCWPreemptiveFactTracker::CaptureTheftFact(GM->WorldSimulation, TargetStack.ItemID, TargetStack.OriginalOwnerID);
 					}
@@ -212,10 +212,14 @@ void UCWHUDLootingOverlay::LootItem(ACWHUD* HUD, int32 ItemIndex)
 			}
 		}
 
+		// MoveItem 可能触发 WorldState->Containers TMap 重哈希，必须重新查找避免 UAF
 		int32 RemainingCount = 0;
-		for (const FCWItemStack& Stk : CorpseCont->Stacks)
+		if (const FCWItemStackContainer* UpdatedCont = GM->WorldState->FindContainer(ContainerID))
 		{
-			if (Stk.Count > 0) RemainingCount++;
+			for (const FCWItemStack& Stk : UpdatedCont->Stacks)
+			{
+				if (Stk.Count > 0) RemainingCount++;
+			}
 		}
 		if (RemainingCount == 0)
 		{

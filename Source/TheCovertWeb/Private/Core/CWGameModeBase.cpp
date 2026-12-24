@@ -184,10 +184,16 @@ void ACWGameModeBase::StartPlay()
 			if (World)
 			{
 				FTimerHandle StartupProbeHandle;
-				World->GetTimerManager().SetTimer(StartupProbeHandle, [this]()
+				TWeakObjectPtr<ACWGameModeBase> WeakGM(this);
+				World->GetTimerManager().SetTimer(StartupProbeHandle, [WeakGM]()
 				{
-					UWorld* ProbeWorld = GetWorld();
-					APlayerController* PC = ProbeWorld ? ProbeWorld->GetFirstPlayerController() : nullptr;
+					ACWGameModeBase* SelfGM = WeakGM.Get();
+					UWorld* ProbeWorld = SelfGM ? SelfGM->GetWorld() : nullptr;
+					if (!SelfGM || !ProbeWorld)
+					{
+						return;
+					}
+					APlayerController* PC = ProbeWorld->GetFirstPlayerController();
 					APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
 
 					UE_LOG(LogCW, Log, TEXT("[StartupProbe] 玩家控制器=%s 受控 Pawn=%s 类=%s"),
@@ -212,7 +218,7 @@ void ACWGameModeBase::StartPlay()
 #if !UE_BUILD_SHIPPING
 						if (FParse::Param(FCommandLine::Get(), TEXT("cwcombatprobe")) && Combat)
 						{
-							RunCombatVisualProbe();
+							SelfGM->RunCombatVisualProbe();
 						}
 #endif
 

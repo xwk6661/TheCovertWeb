@@ -154,24 +154,22 @@ FVector ACWNPCCharacter::GetLockOnTargetLocation() const
 void ACWNPCCharacter::OnPoiseBreak(AActor* Attacker)
 {
 	UE_LOG(LogCW, Log, TEXT("[NPC %s] Poise broken by %s!"), *NPCID.ToString(), Attacker ? *Attacker->GetName() : TEXT("None"));
-	if (AvatarMesh)
-	{
-		UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0));
-		if (DynMat)
-		{
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.45f, 0.1f));
-		}
-	}
+	SetBodyTelegraphTint(FLinearColor::White, false);
+	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.76f, 0.08f), 0.30f);
 }
 
 void ACWNPCCharacter::OnParrySuccess(AActor* Attacker)
 {
 	UE_LOG(LogCW, Log, TEXT("[NPC %s] Parried attack from %s!"), *NPCID.ToString(), Attacker ? *Attacker->GetName() : TEXT("None"));
+	SetBodyTelegraphTint(FLinearColor::White, false);
+	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.85f, 0.20f), 0.24f);
 }
 
 void ACWNPCCharacter::OnDeflected(const FVector& HitPoint, const FVector& HitNormal)
 {
 	UE_LOG(LogCW, Log, TEXT("[NPC %s] Attack deflected at %s!"), *NPCID.ToString(), *HitPoint.ToString());
+	SetBodyTelegraphTint(FLinearColor::White, false);
+	TriggerBodyVisualFlash(FLinearColor(0.20f, 0.65f, 1.0f), 0.22f);
 }
 
 bool ACWNPCCharacter::IsInvulnerable() const

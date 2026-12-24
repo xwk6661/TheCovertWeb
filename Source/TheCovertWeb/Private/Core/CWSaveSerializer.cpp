@@ -17,6 +17,7 @@
 #include "AI/CWAIController.h"
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCMemoryComponent.h"
+#include "AI/CWNPCPlannerComponent.h"
 #include "AI/CWNPCStrategyService.h"
 #include "AI/CWQuestArbiterService.h"
 #include "Dialogue/CWSemanticProvider.h"
@@ -389,8 +390,8 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	// 确保存档根目录存在
 	IFileManager::Get().MakeDirectory(*Manager->GetSaveDirectory(), true);
 
-	// 步骤一：先写入临时文件，杜绝写入中断导致源文件损坏
-	if (!FFileHelper::SaveStringToFile(FullJsonString, *TempFilePath))
+	// 步骤一：先写入临时文件（强制 UTF-8 无 BOM，避免含中文时退化为 UTF-16 LE 破坏跨平台解析）
+	if (!FFileHelper::SaveStringToFile(FullJsonString, *TempFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		UE_LOG(LogCW, Error, TEXT("[SaveManager] 写入临时存档文件失败: %s"), *TempFilePath);
 		return false;
@@ -407,13 +408,18 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	// 步骤三：若已有旧存档，先行生成 .bak 备份副本
 	if (FPaths::FileExists(TargetFilePath))
 	{
-		IFileManager::Get().Copy(*BakFilePath, *TargetFilePath);
+		const uint32 CopyResult = IFileManager::Get().Copy(*BakFilePath, *TargetFilePath);
+		if (CopyResult != COPY_OK)
+		{
+			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 生成备份副本失败 (Err=%u): %s"), CopyResult, *BakFilePath);
+		}
 	}
 
 	// 步骤四：原子移动覆盖正式存档文件
 	if (!IFileManager::Get().Move(*TargetFilePath, *TempFilePath, true, true))
 	{
 		UE_LOG(LogCW, Error, TEXT("[SaveManager] 原子移动临时存档至正式目标失败: %s"), *TargetFilePath);
+		IFileManager::Get().Delete(*TempFilePath);
 		return false;
 	}
 
@@ -520,7 +526,11 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		if (FPaths::FileExists(BakFilePath))
 		{
 			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 主存档已损坏或被篡改，启动自动容灾恢复: %s"), *BakFilePath);
-			FFileHelper::LoadFileToString(JsonContent, *BakFilePath);
+			if (!FFileHelper::LoadFileToString(JsonContent, *BakFilePath))
+			{
+				UE_LOG(LogCW, Error, TEXT("[SaveManager] 无法读取备份镜像文件: %s"), *BakFilePath);
+				return false;
+			}
 			Reader = TJsonReaderFactory<>::Create(JsonContent);
 			if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
 			{
@@ -695,6 +705,10 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			{
 				CogComp->ResetRuntimeStateForLoad();
 			}
+			if (UCWNPCPlannerComponent* PlannerComp = LoadedNPC->GetPlannerComponent())
+			{
+				PlannerComp->ResetPlannerState();
+			}
 		}
 	}
 
@@ -782,11 +796,10 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 							PlayerChar->SpecialStats->SkillModifiers.Add(FName(*Pair.Key), static_cast<int32>(Pair.Value->AsNumber()));
 						}
 					}
-
-					if ((*PlayerJson)->HasField(TEXT("bIsStealthMode")))
-					{
-						PlayerChar->SetStealthMode((*PlayerJson)->GetBoolField(TEXT("bIsStealthMode")));
-					}
+				}
+				if ((*PlayerJson)->HasField(TEXT("bIsStealthMode")))
+				{
+					PlayerChar->SetStealthMode((*PlayerJson)->GetBoolField(TEXT("bIsStealthMode")));
 				}
 			}
 		}
@@ -805,6 +818,12 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			{
 				PlayerChar->SpecialStats->CurrentHealth = FMath::Max(PlayerChar->SpecialStats->CurrentHealth, 50.0f);
 			}
+		}
+
+		// 若读档后玩家生命值大于 0，执行完整复活复位（清除阵亡态、恢复动画蓝图、碰撞与战斗组件）
+		if (!PlayerChar->SpecialStats || !PlayerChar->SpecialStats->IsDead())
+		{
+			PlayerChar->ReviveFromLoad();
 		}
 
 		// 复位角色网格姿态与着色 (若处于潜行模式则保持半蹲偏移)

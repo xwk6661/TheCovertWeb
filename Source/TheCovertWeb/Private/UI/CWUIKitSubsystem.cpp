@@ -82,6 +82,10 @@ void UCWUIKitSubsystem::BuildIndex() const
 
 bool UCWUIKitSubsystem::Knows(FName AssetId) const
 {
+	if (!bIndexBuilt)
+	{
+		const_cast<UCWUIKitSubsystem*>(this)->BuildIndex();
+	}
 	return RowIndex.Contains(AssetId);
 }
 
@@ -116,7 +120,6 @@ UTexture2D* UCWUIKitSubsystem::Resolve(FName AssetId)
 			WarnedMissing.Add(AssetId);
 			UE_LOG(LogCW, Verbose, TEXT("[CWUIKit] 未登记素材 ID: %s"), *AssetId.ToString());
 		}
-		TextureCache.Add(AssetId, nullptr);
 		return nullptr;
 	}
 

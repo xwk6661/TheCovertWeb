@@ -249,14 +249,15 @@ void ACWCharacter::MoveForward(float Value)
 {
 	if (IsInputBlockedForUI()) return;
 
-	// 攻击招式执行中锁定移动输入，杜绝攻击动画与收招硬直期间滑步、人物漂移
+	// 攻击前摇与判定期间锁定移动；进入后摇末段（>=72%）允许平滑移动取消，提升走位跟手度
 	if (CombatComponent)
 	{
 		const ECWCombatActionState State = CombatComponent->CurrentCombatState;
+		const bool bRecoveryCancelable = (State == ECWCombatActionState::Recovery && CombatComponent->GetActiveAttackProgress() >= 0.72f);
 		if (State == ECWCombatActionState::Windup ||
 			State == ECWCombatActionState::ActiveDamage ||
 			State == ECWCombatActionState::Executing ||
-			State == ECWCombatActionState::Recovery ||
+			(State == ECWCombatActionState::Recovery && !bRecoveryCancelable) ||
 			State == ECWCombatActionState::Parrying ||
 			State == ECWCombatActionState::Staggered ||
 			State == ECWCombatActionState::PoiseBroken)
@@ -278,14 +279,15 @@ void ACWCharacter::MoveRight(float Value)
 {
 	if (IsInputBlockedForUI()) return;
 
-	// 攻击招式执行中锁定移动输入，杜绝攻击动画与收招硬直期间滑步、人物漂移
+	// 攻击前摇与判定期间锁定移动；进入后摇末段（>=72%）允许平滑移动取消，提升走位跟手度
 	if (CombatComponent)
 	{
 		const ECWCombatActionState State = CombatComponent->CurrentCombatState;
+		const bool bRecoveryCancelable = (State == ECWCombatActionState::Recovery && CombatComponent->GetActiveAttackProgress() >= 0.72f);
 		if (State == ECWCombatActionState::Windup ||
 			State == ECWCombatActionState::ActiveDamage ||
 			State == ECWCombatActionState::Executing ||
-			State == ECWCombatActionState::Recovery ||
+			(State == ECWCombatActionState::Recovery && !bRecoveryCancelable) ||
 			State == ECWCombatActionState::Parrying ||
 			State == ECWCombatActionState::Staggered ||
 			State == ECWCombatActionState::PoiseBroken)
@@ -317,6 +319,10 @@ void ACWCharacter::LookUp(float Value)
 
 bool ACWCharacter::IsInputBlockedForUI() const
 {
+	if (IsDead())
+	{
+		return true;
+	}
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (ACWHUD* AIHUD = Cast<ACWHUD>(PC->GetHUD()))
@@ -337,6 +343,10 @@ void ACWCharacter::NotifyUIClosed()
 
 void ACWCharacter::OnInteract()
 {
+	if (IsDead())
+	{
+		return;
+	}
 	// 250ms 防误触防抖动
 	if (FPlatformTime::Seconds() - LastUIClosedTimestamp < 0.25)
 	{
@@ -409,6 +419,7 @@ void ACWCharacter::OnInteract()
 
 void ACWCharacter::OnKeyOne()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -420,6 +431,7 @@ void ACWCharacter::OnKeyOne()
 
 void ACWCharacter::OnKeyTwo()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -431,6 +443,7 @@ void ACWCharacter::OnKeyTwo()
 
 void ACWCharacter::OnKeyThree()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -442,6 +455,7 @@ void ACWCharacter::OnKeyThree()
 
 void ACWCharacter::OnKeyFour()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -525,6 +539,7 @@ void ACWCharacter::OnKeyEscape()
 
 void ACWCharacter::OnMouseScrollUp()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -535,6 +550,7 @@ void ACWCharacter::OnMouseScrollUp()
 
 void ACWCharacter::OnMouseScrollDown()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD && AIHUD->IsDialogueOpen())
@@ -545,6 +561,7 @@ void ACWCharacter::OnMouseScrollDown()
 
 void ACWCharacter::OnToggleInventory()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD)
@@ -555,6 +572,7 @@ void ACWCharacter::OnToggleInventory()
 
 void ACWCharacter::OnToggleCharacterSheet()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD)
@@ -565,6 +583,7 @@ void ACWCharacter::OnToggleCharacterSheet()
 
 void ACWCharacter::OnToggleJournal()
 {
+	if (IsDead()) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 	if (AIHUD)

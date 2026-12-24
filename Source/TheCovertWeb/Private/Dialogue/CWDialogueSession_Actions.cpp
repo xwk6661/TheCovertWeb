@@ -11,6 +11,8 @@
 #include "Interaction/CWWorldActionService.h"
 #include "Simulation/CWCausalOntologyLibrary.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
+#include "Simulation/CWSpecialStatsComponent.h"
+#include "Simulation/CWSpatialRegistrySubsystem.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
@@ -24,24 +26,37 @@ bool UCWDialogueSession::ExecuteAskStatus(
 	FString& OutLine,
 	ECWEmotion& OutMood) const
 {
-	// 优先消费管线 B 异步预烘焙的因果局势评论（0ms，反映近期任务/阵营/关系变化）
+	const UCWWorldState* WS = (GM && GM->WorldState) ? GM->WorldState : nullptr;
+	const FCWSceneNPCSpec* StatusSpec = (Reg && NPC) ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
+	const FName MyFaction = StatusSpec ? StatusSpec->FactionTag : FName();
+	const uint32 QuestSig = (NPC && WS && Reg)
+		? CWDialogueHelper::BuildQuestStateSignature(WS, Reg, NPC->NPCID, MyFaction)
+		: 0;
+
+	// 1. 优先消费管线 B 异步预烘焙的因果局势评论（0ms，按任务状态签名校验时效）
 	if (NPC)
 	{
 		if (UCWNPCCognitiveComponent* StatusCog = NPC->GetCognitiveComponent())
 		{
-			const FString CachedComment = StatusCog->GetValidSituationComment();
+			const FString CachedComment = (QuestSig != 0)
+				? StatusCog->GetValidSituationCommentForState(QuestSig)
+				: StatusCog->GetValidSituationComment();
 			if (!CachedComment.IsEmpty() && CachedComment != ActiveTopicResponseText)
 			{
 				OutLine = CachedComment;
 			}
 		}
 	}
+	// 2-3. 条件 AskStatus 规则优先；仅在关联任务未偏离初始态时才采用基线 AskStatus 规则
 	if (OutLine.IsEmpty() && GM && GM->TextAssembler && NPC)
 	{
-		// 仅当内容包为该 NPC 显式配置了 AskStatus 规则时才采用，绝不让 R40 Fallback_Default 短路下方动态局势拼装
+		bool bMatchedConditional = false;
 		const FString RuleStatus = GM->TextAssembler->QueryContextualRuleLine(
-			NPC->NPCID, TEXT("AskStatus"), RelScore, NPC->DialogueState, false);
-		if (!RuleStatus.IsEmpty() && RuleStatus != ActiveTopicResponseText)
+			NPC->NPCID, TEXT("AskStatus"), RelScore, NPC->DialogueState, false, &bMatchedConditional, WS);
+		const bool bQuestMutated = (WS && Reg)
+			? CWDialogueHelper::HasAnyRelatedQuestMutatedFromInitial(WS, Reg, NPC->NPCID, MyFaction)
+			: false;
+		if (!RuleStatus.IsEmpty() && RuleStatus != ActiveTopicResponseText && (bMatchedConditional || !bQuestMutated))
 		{
 			OutLine = RuleStatus;
 		}
@@ -116,34 +131,60 @@ bool UCWDialogueSession::ExecuteAskStatus(
 			OutMood = ECWEmotion::Suspicious;
 		}
 
-		if (QuestWeb && GM && GM->WorldState)
+		if (WS && Reg)
 		{
-			const TArray<FCWQuestRuntimeState> ActiveQuests = QuestWeb->GetActiveQuestsSnapshot(GM->WorldState);
-			const TSet<FName> RelatedQuestIDs = QuestWeb->GetQuestsImpactedByEntity(NPC->NPCID);
-			FName PickedQuestID = NAME_None;
-			for (const FCWQuestRuntimeState& Q : ActiveQuests)
+			bool bAddedQuestSegment = false;
+			FString ActiveRelatedSeg;
+			for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
 			{
-				if (RelatedQuestIDs.Contains(Q.QuestID))
+				if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
+				const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+				if (!QState) { continue; }
+				if (QState->Lifecycle == ECWQuestLifecycle::Resolved)
 				{
-					PickedQuestID = Q.QuestID;
-					break;
+					const FString Hint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+					Segments.Add(!Hint.IsEmpty() ? Hint : FString::Printf(TEXT("「%s」的事已经办妥了。"), *QSpec.Title));
+					bAddedQuestSegment = true;
+				}
+				else if (QState->Lifecycle == ECWQuestLifecycle::Active && ActiveRelatedSeg.IsEmpty())
+				{
+					const FString Hint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+					const FString QSummary = QuestWeb ? QuestWeb->GetQuestSummary(QSpec.QuestID) : FString();
+					if (!Hint.IsEmpty())
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("眼下牵挂的还是「%s」——%s"), *QSpec.Title, *Hint);
+					}
+					else if (!QSummary.IsEmpty())
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("眼下大伙儿最关心的还是「%s」——%s"), *QSpec.Title, *QSummary);
+					}
+					else
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("最近商路上都在议论「%s」，你若想插手，可得先摸清实据。"), *QSpec.Title);
+					}
 				}
 			}
-			if (PickedQuestID.IsNone() && ActiveQuests.Num() > 0)
+			if (!ActiveRelatedSeg.IsEmpty())
 			{
-				PickedQuestID = ActiveQuests[0].QuestID;
+				Segments.Add(ActiveRelatedSeg);
+				bAddedQuestSegment = true;
 			}
-			if (!PickedQuestID.IsNone())
+			if (!bAddedQuestSegment && QuestWeb)
 			{
-				const FString QTitle = QuestWeb->GetQuestTitle(PickedQuestID);
-				const FString QSummary = QuestWeb->GetQuestSummary(PickedQuestID);
-				if (!QTitle.IsEmpty() && !QSummary.IsEmpty())
+				const TArray<FCWQuestRuntimeState> ActiveQuests = QuestWeb->GetActiveQuestsSnapshot(WS);
+				if (ActiveQuests.Num() > 0)
 				{
-					Segments.Add(FString::Printf(TEXT("眼下大伙儿最关心的还是「%s」——%s"), *QTitle, *QSummary));
-				}
-				else if (!QTitle.IsEmpty())
-				{
-					Segments.Add(FString::Printf(TEXT("最近商路上都在议论「%s」，你若想插手，可得先摸清实据。"), *QTitle));
+					const FName PickedQuestID = ActiveQuests[0].QuestID;
+					const FString QTitle = QuestWeb->GetQuestTitle(PickedQuestID);
+					const FString QSummary = QuestWeb->GetQuestSummary(PickedQuestID);
+					if (!QTitle.IsEmpty() && !QSummary.IsEmpty())
+					{
+						Segments.Add(FString::Printf(TEXT("眼下大伙儿最关心的还是「%s」——%s"), *QTitle, *QSummary));
+					}
+					else if (!QTitle.IsEmpty())
+					{
+						Segments.Add(FString::Printf(TEXT("最近商路上都在议论「%s」，你若想插手，可得先摸清实据。"), *QTitle));
+					}
 				}
 			}
 		}
@@ -244,6 +285,49 @@ bool UCWDialogueSession::ExecuteHookChoice(
 				UE_LOG(LogCW, Display, TEXT("[DialogueSession] Hook %s 规则交割: %s"),
 					*HookID.ToString(), *RuleNotification);
 			}
+			// 任务交互钩子办结后（旧信念清理由 QuestFrames[].BeliefUpdatesOnResolve 数据驱动完成），
+			// 向当事人及同阵营近邻写入 HookCompleted 局部认知，推进认知纪元并后台预烘焙下次对话
+			if (NPC)
+			{
+				const FName HookBeliefKey(*FString::Printf(TEXT("Belief.HookCompleted.%s"), *HookID.ToString()));
+				const FString BeliefVal = TEXT("completed");
+				UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+				GM->WorldSimulation->SetIsolatedNPCBelief(NPC->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, FName(TEXT("Player")));
+				if (UCWNPCCognitiveComponent* NPCCog = NPC->GetCognitiveComponent())
+				{
+					NPCCog->IncrementEpoch(TEXT("HookCompleted"));
+				}
+				if (StrategySvc)
+				{
+					StrategySvc->PrebakeDialogueForNPC(NPC, NAME_None, TEXT("HookCompleted"));
+				}
+				const FGameplayTag MyFaction = NPC->SpecialStats ? NPC->SpecialStats->FactionTag : FGameplayTag();
+				if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
+				{
+					TArray<ACWNPCCharacter*> Nearby;
+					Spatial->QueryNPCsInRadius(NPC->GetActorLocation(), 950.0f, Nearby, true);
+					for (ACWNPCCharacter* Ally : Nearby)
+					{
+						if (!Ally || Ally == NPC || Ally->IsDead())
+						{
+							continue;
+						}
+						const bool bSameFaction = MyFaction.IsValid() && Ally->SpecialStats && Ally->SpecialStats->FactionTag == MyFaction;
+						if (bSameFaction)
+						{
+							GM->WorldSimulation->SetIsolatedNPCBelief(Ally->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, NPC->NPCID);
+							if (UCWNPCCognitiveComponent* AllyCog = Ally->GetCognitiveComponent())
+							{
+								AllyCog->IncrementEpoch(TEXT("AllyHookCompleted"));
+							}
+							if (StrategySvc)
+							{
+								StrategySvc->PrebakeDialogueForNPC(Ally, NAME_None, TEXT("AllyHookCompleted"));
+							}
+						}
+					}
+				}
+			}
 		}
 		return true;
 	}
@@ -282,8 +366,12 @@ bool UCWDialogueSession::ExecutePresentItem(
 
 	if (NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsFake && GM && GM->WorldState && GM->WorldSimulation)
 	{
+		if (!GM->WorldSimulation->RemoveItemStack(PlayerInv, ItemID, 1))
+		{
+			OutLine = TEXT("你身上并没有这件物证。");
+			return false;
+		}
 		const bool bSuspectsPoison = !InspectPoisonKey.IsNone() && GM->WorldState->IsNPCBeliefTrue(NPC->NPCID, InspectPoisonKey);
-		GM->WorldSimulation->RemoveItemStack(PlayerInv, ItemID, 1);
 		if (bSuspectsPoison)
 		{
 			GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 15);
@@ -303,7 +391,11 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsOfficialSeal && bIsHighValue && GM && GM->WorldSimulation)
 	{
-		GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1);
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
+		{
+			OutLine = TEXT("你身上并没有这件物证。");
+			return false;
+		}
 		GM->WorldSimulation->AddItemStack(PlayerInv, FCWItemStack(PassItemID, 1, false, NPC->NPCID, 0.1f, 150));
 		OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
 			FString::Printf(TEXT("Present_%s"), *ItemID.ToString()), RelScore, NPC->DialogueState,
@@ -312,9 +404,10 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (NPCCaps.Contains(ECWNPCCapability::BlackmailTarget) && (bIsSmugglingRecord || (bIsOfficialSeal && bIsHighValue)) && GM && GM->WorldSimulation)
 	{
-		if (bIsOfficialSeal && bIsHighValue)
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
 		{
-			GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1);
+			OutLine = TEXT("你拿不出足以要挟我的东西。");
+			return false;
 		}
 		GM->WorldSimulation->AddItemStack(PlayerInv, FCWItemStack(BlackmailRewardID, 1, false, NPC->NPCID, 0.2f, 80));
 		OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
@@ -324,7 +417,11 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (NPCCaps.Contains(ECWNPCCapability::HostileRival) && ((bIsOfficialSeal && bIsHighValue) || bIsDecoy) && GM && GM->WorldSimulation)
 	{
-		GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1);
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
+		{
+			OutLine = TEXT("货呢？拿出来再谈买卖。");
+			return false;
+		}
 		GM->WorldSimulation->AddItemStack(PlayerInv, FCWItemStack(RivalRewardID, 1, false, NPC->NPCID, 0.2f, 90));
 		if (bIsDecoy && Reg)
 		{
@@ -341,9 +438,32 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else
 	{
-		OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
-			FString::Printf(TEXT("Present_%s"), *ItemID.ToString()), RelScore, NPC->DialogueState,
-			TEXT("把东西拿来我仔细瞧瞧。"));
+		const FCWSceneNPCSpec* MySpec = Reg ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
+		const FName MyFaction = MySpec ? MySpec->FactionTag : FName();
+		const CWDialogueHelper::FCWItemHandoffInfo Handoff = (GM && GM->WorldState && Reg)
+			? CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, MyFaction, ItemID)
+			: CWDialogueHelper::FCWItemHandoffInfo();
+		if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
+		{
+			OutLine = FString::Printf(
+				TEXT("这正是我急着要的「%s」！若你决定好了，就在上面的选项里正式交给我吧。"),
+				*Handoff.ItemDisplayName);
+			OutMood = ECWEmotion::Cooperative;
+		}
+		else if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient &&
+			(Handoff.bRecipientSameFaction || Handoff.bSpeakerInSameQuest))
+		{
+			OutLine = FString::Printf(
+				TEXT("这正是%s急着要的东西！我做不了主收下，你赶紧拿去交给%s吧。"),
+				*Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
+			OutMood = ECWEmotion::Cooperative;
+		}
+		else
+		{
+			OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
+				FString::Printf(TEXT("Present_%s"), *ItemID.ToString()), RelScore, NPC->DialogueState,
+				TEXT("把东西拿来我仔细瞧瞧。"));
+		}
 	}
 
 	if (UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr)

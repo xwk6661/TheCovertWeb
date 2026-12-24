@@ -541,6 +541,9 @@ struct THECOVERTWEB_API FCWContentDialogueRule
 	FName RequiredTruthKey = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
+	TArray<FCWPredicateGroup> ConditionGroups;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
 	FName EmotionTag = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Dialogue")
@@ -604,6 +607,28 @@ struct THECOVERTWEB_API FCWContentQuestObjectiveSpec
 };
 
 /**
+ * @struct FCWContentBeliefUpdate
+ * @brief 任务终局解决时同步写入指定 NPC（或同派系成员）的局部信念条目
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWContentBeliefUpdate
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	FName NPCID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	FName BeliefKey = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	FString Value = TEXT("false");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	bool bPropagateToFaction = false;
+};
+
+/**
  * @struct FCWContentQuestFrameSpec
  * @brief 内容包任务框架定义
  */
@@ -642,6 +667,14 @@ struct THECOVERTWEB_API FCWContentQuestFrameSpec
 	/** Phase 2 防透题：按 NPCID 或 FactionID 索引的角色视角个人利害简述（替代面向玩家的 Obj.LogSummary） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TMap<FName, FString> NPCStakeHints;
+
+	/** 任务 Resolved 后按 NPCID 或 FactionID 索引的角色视角收尾简述（避免继续引用危机期文案） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TMap<FName, FString> ResolvedNPCStakeHints;
+
+	/** 任务终局 Resolved 时自动同步给指定 NPC / 派系的局部信念更新 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TArray<FCWContentBeliefUpdate> BeliefUpdatesOnResolve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FString> HardInvariants;

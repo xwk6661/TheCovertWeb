@@ -37,6 +37,14 @@ void UCWTargetingComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 	if (!bIsLockedOn || !LockedTargetActor.IsValid())
 	{
+		if (bIsLockedOn)
+		{
+			BreakLock();
+		}
+		else
+		{
+			SetComponentTickEnabled(false);
+		}
 		return;
 	}
 

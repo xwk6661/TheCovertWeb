@@ -152,7 +152,7 @@ void UCWCombatComponent::BeginPlay()
 	}
 }
 
-void UCWCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UCWCombatComponent::CancelAllActionsAndTimers()
 {
 	if (UWorld* World = GetWorld())
 	{
@@ -171,7 +171,17 @@ void UCWCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TM.ClearTimer(FinisherHopTimerHandle);
 		TM.ClearTimer(DeflectRecoveryTimerHandle);
 	}
+	bIsIFrameActive = false;
+	bIsParryWindowOpen = false;
+	bIsComboWindowOpen = false;
+	ActiveAttackMontage = nullptr;
 	UCWCombatTraceSolver::RestoreTimeDilation(this);
+	SetCombatState(ECWCombatActionState::Idle);
+}
+
+void UCWCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CancelAllActionsAndTimers();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -182,77 +192,63 @@ void UCWCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0f) { return; }
 
-	// 1. 精力回复管理
-	if (StaminaDelayTimer > 0.0f)
-	{
-		StaminaDelayTimer -= DeltaTime;
-	}
+	bool bNeedsTick = false;
+	if (StaminaDelayTimer > 0.0f) { StaminaDelayTimer -= DeltaTime; bNeedsTick = true; }
 	else if (CurrentStamina < MaxStamina && CurrentCombatState != ECWCombatActionState::Blocking)
 	{
 		CurrentStamina = FMath::Clamp(CurrentStamina + StaminaRegenRate * DeltaTime, 0.0f, MaxStamina);
-		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
+		bNeedsTick = (CurrentStamina < MaxStamina);
+		if (CurrentStamina >= MaxStamina || FMath::Abs(CurrentStamina - LastBroadcastStamina) >= 0.5f)
+		{
+			LastBroadcastStamina = CurrentStamina;
+			OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
+		}
 	}
+	else if (CurrentStamina < MaxStamina) { bNeedsTick = true; }
 
-	// 2. 韧性回复与破防计时管理
 	if (CurrentCombatState == ECWCombatActionState::PoiseBroken)
 	{
+		bNeedsTick = true;
 		PoiseBrokenTimer -= DeltaTime;
-		if (PoiseBrokenTimer <= 0.0f)
-		{
-			ResetPoise();
-			SetCombatState(ECWCombatActionState::Idle);
-		}
+		if (PoiseBrokenTimer <= 0.0f) { ResetPoise(); SetCombatState(ECWCombatActionState::Idle); }
 	}
-	else
+	else if (PoiseDelayTimer > 0.0f) { PoiseDelayTimer -= DeltaTime; bNeedsTick = true; }
+	else if (CurrentPoise < MaxPoise)
 	{
-		if (PoiseDelayTimer > 0.0f)
+		CurrentPoise = FMath::Clamp(CurrentPoise + PoiseRegenRate * DeltaTime, 0.0f, MaxPoise);
+		bNeedsTick = (CurrentPoise < MaxPoise);
+		if (CurrentPoise >= MaxPoise || FMath::Abs(CurrentPoise - LastBroadcastPoise) >= 0.5f)
 		{
-			PoiseDelayTimer -= DeltaTime;
-		}
-		else if (CurrentPoise < MaxPoise)
-		{
-			CurrentPoise = FMath::Clamp(CurrentPoise + PoiseRegenRate * DeltaTime, 0.0f, MaxPoise);
+			LastBroadcastPoise = CurrentPoise;
 			OnPoiseChanged.Broadcast(CurrentPoise, MaxPoise);
 		}
 	}
 
-	// 3. 输入预输入缓冲池衰减
 	if (BufferTimer > 0.0f)
 	{
+		bNeedsTick = true;
 		BufferTimer -= DeltaTime;
-		if (BufferTimer <= 0.0f)
-		{
-			BufferedAttack = ECWAttackType::None;
-		}
+		if (BufferTimer <= 0.0f) { BufferedAttack = ECWAttackType::None; }
 	}
-
-	// 4. 连招段数超时回落
 	if (CurrentComboIndex > 0 && CurrentCombatState == ECWCombatActionState::Idle)
 	{
+		bNeedsTick = true;
 		ComboResetTimer += DeltaTime;
-		if (ComboResetTimer >= MaxComboResetDelay)
-		{
-			CurrentComboIndex = 0;
-			ComboResetTimer = 0.0f;
-		}
+		if (ComboResetTimer >= MaxComboResetDelay) { CurrentComboIndex = 0; ComboResetTimer = 0.0f; }
 	}
-
-	// 5. 战斗碰撞与判定可视化绘制
-	DrawCombatDebugVisuals();
-
-	// 5.5 战斗戒备倒计时衰减 (脱离战斗后自动平滑回归和平休闲姿态)
+	if (IsCombatDebugVisualsEnabled()) { bNeedsTick = true; DrawCombatDebugVisuals(); }
 	if (bIsInCombatStance && CombatStanceTimer > 0.0f)
 	{
+		bNeedsTick = true;
 		CombatStanceTimer -= DeltaTime;
-		if (CombatStanceTimer <= 0.0f)
-		{
-			bIsInCombatStance = false;
-			CombatStanceTimer = 0.0f;
-		}
+		if (CombatStanceTimer <= 0.0f) { bIsInCombatStance = false; CombatStanceTimer = 0.0f; }
 	}
-
-	// 6. 武器专属持握待战姿态更新 (站立静止时自动播放，跑动出招时平滑收起)
-	UpdateWeaponIdleAnimation(DeltaTime);
+	if (bIsInCombatStance || ActiveIdleMontage || (CurrentWeapon && CurrentWeapon->IdleAnimSequence != nullptr))
+	{
+		UpdateWeaponIdleAnimation(DeltaTime);
+		if (bIsInCombatStance || ActiveIdleMontage) { bNeedsTick = true; }
+	}
+	if (!bNeedsTick && CurrentCombatState == ECWCombatActionState::Idle) { SetComponentTickEnabled(false); }
 }
 
 void UCWCombatComponent::DrawCombatDebugVisuals()
@@ -412,6 +408,11 @@ void UCWCombatComponent::SetCombatState(ECWCombatActionState NewState)
 
 	bIsParryWindowOpen = (NewState == ECWCombatActionState::Parrying);
 	bIsIFrameActive = (NewState == ECWCombatActionState::Dodge);
+	if (NewState == ECWCombatActionState::Idle)
+	{
+		bIsHyperArmorActive = false;
+	}
+	EnsureCombatTickEnabled();
 
 	// 格挡状态进入与退出：自适应切换为战术缓行步态 (180 cm/s)，避免防御滑步与原速狂奔
 	if (NewState == ECWCombatActionState::Blocking)
@@ -599,6 +600,8 @@ bool UCWCombatComponent::ConsumeStamina(float Amount)
 
 	CurrentStamina = FMath::Clamp(CurrentStamina - Amount, 0.0f, MaxStamina);
 	StaminaDelayTimer = StaminaRegenDelay;
+	LastBroadcastStamina = CurrentStamina;
+	EnsureCombatTickEnabled();
 	OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
 	return true;
 }
@@ -627,19 +630,32 @@ void UCWCombatComponent::ApplyPoiseDamage(float PoiseDamage, AActor* Attacker)
 
 	CurrentPoise = FMath::Clamp(CurrentPoise - EffectivePoiseDamage, 0.0f, MaxPoise);
 	PoiseDelayTimer = PoiseRegenDelay;
+	LastBroadcastPoise = CurrentPoise;
+	EnsureCombatTickEnabled();
 	OnPoiseChanged.Broadcast(CurrentPoise, MaxPoise);
+
+	auto ClearInterruptedTimers = [this]()
+	{
+		if (UWorld* World = GetWorld())
+		{
+			FTimerManager& TM = World->GetTimerManager();
+			TM.ClearTimer(StaggerRecoveryTimerHandle);
+			TM.ClearTimer(CombatActionEndTimerHandle);
+			TM.ClearTimer(ComboWindowTimerHandle);
+			TM.ClearTimer(FallbackHitTimerHandle);
+			TM.ClearTimer(FallbackRecoveryTimerHandle);
+			TM.ClearTimer(FinisherHopTimerHandle);
+			TM.ClearTimer(DodgeTimerHandle);
+			TM.ClearTimer(IFrameTimerHandle);
+			TM.ClearTimer(ParryWindowTimerHandle);
+			TM.ClearTimer(ParryRecoveryTimerHandle);
+		}
+	};
 
 	if (CurrentPoise <= 0.0f)
 	{
 		// 韧性打崩：架势破防！立即打断一切出招与判定，瘫痪倒地
-		if (UWorld* World = GetWorld())
-		{
-			World->GetTimerManager().ClearTimer(StaggerRecoveryTimerHandle);
-			World->GetTimerManager().ClearTimer(CombatActionEndTimerHandle);
-			World->GetTimerManager().ClearTimer(ComboWindowTimerHandle);
-			World->GetTimerManager().ClearTimer(FallbackHitTimerHandle);
-			World->GetTimerManager().ClearTimer(FallbackRecoveryTimerHandle);
-		}
+		ClearInterruptedTimers();
 
 		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
 		{
@@ -669,14 +685,7 @@ void UCWCombatComponent::ApplyPoiseDamage(float PoiseDamage, AActor* Attacker)
 	else if (!bIsHyperArmorActive && CurrentCombatState != ECWCombatActionState::Blocking && CurrentCombatState != ECWCombatActionState::Deflected)
 	{
 		// 普通削韧受创硬直：立即打断非霸体出招并播放受击硬直，确立攻防先后手！
-		if (UWorld* World = GetWorld())
-		{
-			World->GetTimerManager().ClearTimer(StaggerRecoveryTimerHandle);
-			World->GetTimerManager().ClearTimer(CombatActionEndTimerHandle);
-			World->GetTimerManager().ClearTimer(ComboWindowTimerHandle);
-			World->GetTimerManager().ClearTimer(FallbackHitTimerHandle);
-			World->GetTimerManager().ClearTimer(FallbackRecoveryTimerHandle);
-		}
+		ClearInterruptedTimers();
 
 		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
 		{
@@ -707,5 +716,6 @@ void UCWCombatComponent::ResetPoise()
 	CurrentPoise = MaxPoise;
 	PoiseDelayTimer = 0.0f;
 	PoiseBrokenTimer = 0.0f;
+	LastBroadcastPoise = CurrentPoise;
 	OnPoiseChanged.Broadcast(CurrentPoise, MaxPoise);
 }

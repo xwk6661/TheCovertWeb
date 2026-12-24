@@ -141,6 +141,16 @@ public:
 	/** @brief 读档时清空管线 B 在途请求表与抑制标志，防止旧档异步回调污染新世界状态 */
 	void CancelAllInFlightForLoad();
 
+	/** @brief 场景装配/初始化播种期暂停事件驱动 LLM 预烘焙与策略重规划（引用计数，支持嵌套） */
+	void PushEventSuppression() { ++EventSuppressDepth; }
+	void PopEventSuppression() { EventSuppressDepth = FMath::Max(0, EventSuppressDepth - 1); }
+
+	/** @brief 由事件驱动在后台预烘焙 NPC 对话开场白与引导选项（不改写 LocalBeliefs、不抢占行动） */
+	void PrebakeDialogueForNPC(ACWNPCCharacter* NPC, FName VisibleItemID, const FString& TriggerReason);
+
+	/** @brief 校验玩家动态选项文案是否安全（长度、无内部英文 ID、无 Markdown 符号） */
+	static bool IsSafeDynamicDialogueOption(const FString& InOption);
+
 protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);
@@ -169,6 +179,9 @@ private:
 	/** 当前在途并发请求表 (MaxInFlightConcurrent = 4) */
 	TMap<FGuid, FInFlightStrategyRequestMeta> InFlightRequestMeta;
 
+	/** 当前在途的对话预烘焙去重键 (NPCID:ItemID:Epoch) */
+	TSet<FString> InFlightDialoguePrebakes;
+
 	/** 录制回放缓存：NPCID:TriggerKey -> RawJSON (上限 64 条 FIFO 环) */
 	TMap<FString, FString> RecordedReplayCache;
 	TArray<FString> RecordedReplayOrder;
@@ -181,6 +194,9 @@ private:
 
 	/** 防止策略原子提交发射事件造成重入死循环 */
 	bool bSuppressEventReentrancy = false;
+
+	/** 场景初始化播种期事件抑制计数（防止 RelatedQuests 尚未装配时发出无效 LLM 预烘焙请求） */
+	int32 EventSuppressDepth = 0;
 
 	/** 异步发起管线 B 请求（含可选纠偏提示词） */
 	bool LaunchAsyncStrategyRequest(

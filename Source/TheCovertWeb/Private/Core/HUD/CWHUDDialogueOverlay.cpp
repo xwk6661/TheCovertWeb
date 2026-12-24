@@ -408,27 +408,13 @@ void UCWHUDDialogueOverlay::OpenDialogue(ACWHUD* HUD, ACWNPCCharacter* InNPC)
 
 	// Seamless UI modal - world ticks smoothly without hard pause stutter
 
-	// 过肩特写运镜：收拢弹簧臂至 165cm，微调越肩偏移，强制视口聚焦 NPC 头部/胸膛
+	// 过肩特写运镜：激活 NPC 专用 DialogueCameraComponent 并平滑切镜，避免玩家背部挡住说话人
 	if (HUD->CurrentDialogueNPC && PlayerPawn)
 	{
 		HUD->CurrentDialogueNPC->SetupDialogueCameraForPlayer(PlayerPawn);
-
-		if (ACWCharacter* PlayerChar = Cast<ACWCharacter>(PlayerPawn))
+		if (PC)
 		{
-			if (PlayerChar->CameraBoom)
-			{
-				PlayerChar->CameraBoom->TargetArmLength = 165.0f;
-				PlayerChar->CameraBoom->SocketOffset = FVector(0.f, 48.f, 32.f);
-			}
-
-			const FVector NPCFace = HUD->CurrentDialogueNPC->GetActorLocation() + FVector(0.f, 0.f, 145.f);
-			const FVector CamStart = PlayerChar->GetActorLocation() + FVector(0.f, 0.f, 155.f);
-			FRotator AimRot = (NPCFace - CamStart).Rotation();
-			AimRot.Yaw += 12.0f;
-			if (PC)
-			{
-				PC->SetControlRotation(AimRot);
-			}
+			PC->SetViewTargetWithBlend(HUD->CurrentDialogueNPC, 0.28f, EViewTargetBlendFunction::VTBlend_Cubic);
 		}
 	}
 

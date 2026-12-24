@@ -71,13 +71,13 @@ bool UCWCombatComponent::RequestLightAttack()
 		return false;
 	}
 
-	// 连招取消窗口：锁定在招式完成 65%~70% 之后（挥砍命中并进入收刀后摇阶段），避免动作未完即被斩断乱抽
+	// 连招取消窗口：普通段落在 65%~70% 后允许衔接；踢腿终结技禁止提前打断，确保腿完全踢出再收招
 	const float CancelGate = FMath::Max(ComboCancelRatio, 0.65f);
 	const bool bInAttackState =
 		(CurrentCombatState == ECWCombatActionState::Windup ||
 		 CurrentCombatState == ECWCombatActionState::ActiveDamage ||
 		 CurrentCombatState == ECWCombatActionState::Recovery);
-	const bool bCanChainEarly = bInAttackState && IsAttackMontagePlaying() && GetActiveAttackProgress() >= CancelGate;
+	const bool bCanChainEarly = bInAttackState && !IsAttackKickType(PendingAttackData) && IsAttackMontagePlaying() && GetActiveAttackProgress() >= CancelGate;
 
 	if (CanPerformAttack() || bCanChainEarly)
 	{
@@ -108,6 +108,7 @@ bool UCWCombatComponent::RequestLightAttack()
 	{
 		BufferedAttack = ECWAttackType::Light1;
 		BufferTimer = MaxBufferTime;
+		EnsureCombatTickEnabled();
 	}
 	else
 	{
@@ -138,6 +139,7 @@ bool UCWCombatComponent::RequestHeavyAttack()
 	{
 		BufferedAttack = ECWAttackType::Heavy1;
 		BufferTimer = MaxBufferTime;
+		EnsureCombatTickEnabled();
 	}
 	else
 	{
@@ -173,6 +175,7 @@ bool UCWCombatComponent::RequestWeaponArt()
 	{
 		BufferedAttack = ECWAttackType::WeaponArt;
 		BufferTimer = MaxBufferTime;
+		EnsureCombatTickEnabled();
 	}
 	return false;
 }
@@ -184,8 +187,12 @@ bool UCWCombatComponent::EquipWeapon(UCWWeaponDataAsset* NewWeapon)
 		return false;
 	}
 
+	SaveBaselineMovesetIfNeeded();
+	RestoreBaselineMoveset();
+
 	CurrentWeapon = NewWeapon;
 	CurrentComboIndex = 0;
+	EnsureCombatTickEnabled();
 	if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(GetOwner()))
 	{
 		Streaming->PreloadWeaponPresentationAsync(NewWeapon);
@@ -237,6 +244,15 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 {
 	if (!CanPerformDodge())
 	{
+		if (CurrentCombatState == ECWCombatActionState::Windup || CurrentCombatState == ECWCombatActionState::ActiveDamage || CurrentCombatState == ECWCombatActionState::Recovery)
+		{
+			bBufferedDodge = true;
+			bBufferedParry = false;
+			BufferedAttack = ECWAttackType::None;
+			BufferedDodgeDirection = Direction;
+			BufferTimer = MaxBufferTime;
+			EnsureCombatTickEnabled();
+		}
 		return false;
 	}
 
@@ -276,26 +292,41 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 		FVector DodgeDir = Direction.GetSafeNormal2D();
 		if (DodgeDir.IsNearlyZero())
 		{
-			DodgeDir = Char->GetActorForwardVector();
+			DodgeDir = Char->GetActorForwardVector().GetSafeNormal2D();
 		}
-		Char->LaunchCharacter(DodgeDir * 750.0f + FVector(0.f, 0.f, 50.f), true, false);
+		if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
+		{
+			MoveComp->Velocity.X = DodgeDir.X * 720.0f;
+			MoveComp->Velocity.Y = DodgeDir.Y * 720.0f;
+			if (MoveComp->IsMovingOnGround() && MoveComp->Velocity.Z > 0.0f)
+			{
+				MoveComp->Velocity.Z = 0.0f;
+			}
+		}
 	}
 
 	bIsIFrameActive = true;
 	if (UWorld* World = GetWorld())
 	{
+		TWeakObjectPtr<UCWCombatComponent> WeakSelf(this);
 		World->GetTimerManager().ClearTimer(IFrameTimerHandle);
-		World->GetTimerManager().SetTimer(IFrameTimerHandle, [this]()
+		World->GetTimerManager().SetTimer(IFrameTimerHandle, [WeakSelf]()
 		{
-			bIsIFrameActive = false;
+			if (UCWCombatComponent* Self = WeakSelf.Get())
+			{
+				Self->bIsIFrameActive = false;
+			}
 		}, FMath::Min(0.35f, DodgeDuration * 0.7f), false);
 
 		World->GetTimerManager().ClearTimer(DodgeTimerHandle);
-		World->GetTimerManager().SetTimer(DodgeTimerHandle, [this]()
+		World->GetTimerManager().SetTimer(DodgeTimerHandle, [WeakSelf]()
 		{
-			if (CurrentCombatState == ECWCombatActionState::Dodge)
+			if (UCWCombatComponent* Self = WeakSelf.Get())
 			{
-				SetCombatState(ECWCombatActionState::Idle);
+				if (Self->CurrentCombatState == ECWCombatActionState::Dodge)
+				{
+					Self->SetCombatState(ECWCombatActionState::Idle);
+				}
 			}
 		}, DodgeDuration, false);
 	}
@@ -346,6 +377,14 @@ bool UCWCombatComponent::RequestParry()
 {
 	if (!CanParry())
 	{
+		if (CurrentCombatState == ECWCombatActionState::ActiveDamage || CurrentCombatState == ECWCombatActionState::Recovery)
+		{
+			bBufferedParry = true;
+			bBufferedDodge = false;
+			BufferedAttack = ECWAttackType::None;
+			BufferTimer = MaxBufferTime;
+			EnsureCombatTickEnabled();
+		}
 		return false;
 	}
 
@@ -389,10 +428,14 @@ bool UCWCombatComponent::RequestParry()
 	// 弹反有效窗口与架势收招均为限时，避免 Parrying 状态永久锁死
 	if (UWorld* World = GetWorld())
 	{
+		TWeakObjectPtr<UCWCombatComponent> WeakSelf(this);
 		World->GetTimerManager().ClearTimer(ParryWindowTimerHandle);
-		World->GetTimerManager().SetTimer(ParryWindowTimerHandle, [this]()
+		World->GetTimerManager().SetTimer(ParryWindowTimerHandle, [WeakSelf]()
 		{
-			bIsParryWindowOpen = false;
+			if (UCWCombatComponent* Self = WeakSelf.Get())
+			{
+				Self->bIsParryWindowOpen = false;
+			}
 		}, FMath::Max(0.05f, ParryWindowDuration), false);
 
 		World->GetTimerManager().ClearTimer(ParryRecoveryTimerHandle);
@@ -421,14 +464,19 @@ bool UCWCombatComponent::RequestRiposte(AActor* Target)
 		return false;
 	}
 
-	ConsumeStamina(RiposteAttack.StaminaCost);
+	if (!ConsumeStamina(RiposteAttack.StaminaCost))
+	{
+		return false;
+	}
 	SetCombatState(ECWCombatActionState::Executing);
 	TargetCombat->SetCombatState(ECWCombatActionState::Executing);
 	RiposteTarget = Target;
 
 	// 处决直接结算：假命中没有 Actor 句柄，不能复用扫掠判定
 	CommitDamage(Target, OwnerActor, RiposteAttack.BaseDamage, RiposteAttack.PoiseDamage);
-	TriggerHitStop(0.12f, 0.05f);
+	LastHitVictimActor = Target;
+	TriggerHitStop(0.14f, 0.04f);
+	UCWCombatTraceSolver::TriggerRiposteImpactFeedback(this, Target, RiposteAttack.BaseDamage);
 
 	if (UWorld* World = GetWorld())
 	{
@@ -442,26 +490,7 @@ bool UCWCombatComponent::RequestRiposte(AActor* Target)
 void UCWCombatComponent::OpenComboWindow()
 {
 	bIsComboWindowOpen = true;
-
-	// 若缓冲池已有待发指令，立即消费执行
-	if (BufferedAttack == ECWAttackType::Light1)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestLightAttack();
-	}
-	else if (BufferedAttack == ECWAttackType::Heavy1)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestHeavyAttack();
-	}
-	else if (BufferedAttack == ECWAttackType::WeaponArt)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestWeaponArt();
-	}
+	UCWCombatTraceSolver::ConsumeBufferedCombatAction(this);
 }
 
 void UCWCombatComponent::CloseComboWindow()
@@ -471,6 +500,8 @@ void UCWCombatComponent::CloseComboWindow()
 
 void UCWCombatComponent::EndCurrentCombatAction()
 {
+	bIsHyperArmorActive = false;
+	UCWCombatTraceSolver::FinishActiveAttackMontage(this);
 	SetCombatState(ECWCombatActionState::Idle);
 	CloseComboWindow();
 
@@ -479,24 +510,7 @@ void UCWCombatComponent::EndCurrentCombatAction()
 	ActiveSectionStartTime = 0.0f;
 	ActiveSectionLength = 0.0f;
 
-	if (BufferedAttack == ECWAttackType::Light1)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestLightAttack();
-	}
-	else if (BufferedAttack == ECWAttackType::Heavy1)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestHeavyAttack();
-	}
-	else if (BufferedAttack == ECWAttackType::WeaponArt)
-	{
-		BufferedAttack = ECWAttackType::None;
-		BufferTimer = 0.0f;
-		RequestWeaponArt();
-	}
+	UCWCombatTraceSolver::ConsumeBufferedCombatAction(this);
 }
 
 
@@ -595,6 +609,7 @@ void UCWCombatComponent::CommitDamage(AActor* Victim, AActor* Attacker, float Da
 void UCWCombatComponent::RefreshCombatStance(float Duration)
 {
 	UCWCombatAnimationLibrary::RefreshCombatStance(this, Duration);
+	EnsureCombatTickEnabled();
 }
 
 void UCWCombatComponent::ExitCombatStance()
@@ -671,4 +686,32 @@ void UCWCombatComponent::ApplyAnimSetDefaults(const UCWCharacterAnimSetDataAsset
 		BlockAnimSequence ? *BlockAnimSequence->GetName() : TEXT("NONE"),
 		ComboMontage ? *ComboMontage->GetName() : TEXT("NONE"),
 		ChargedMontage ? *ChargedMontage->GetName() : TEXT("NONE"));
+}
+
+void UCWCombatComponent::EnsureCombatTickEnabled()
+{
+	if (!IsComponentTickEnabled()) { SetComponentTickEnabled(true); }
+}
+
+void UCWCombatComponent::SaveBaselineMovesetIfNeeded()
+{
+	if (bHasSavedBaselineMoveset) { return; }
+	bHasSavedBaselineMoveset = true;
+	BaselineLightAttackCombo = LightAttackCombo;
+	BaselineHeavyAttack = HeavyAttack;
+	BaselineDodgeAttack = DodgeAttack;
+	BaselineRiposteAttack = RiposteAttack;
+	BaselineBlockAnimSequence = BlockAnimSequence;
+	BaselineParryAnimSequence = ParryAnimSequence;
+}
+
+void UCWCombatComponent::RestoreBaselineMoveset()
+{
+	if (!bHasSavedBaselineMoveset) { return; }
+	LightAttackCombo = BaselineLightAttackCombo;
+	HeavyAttack = BaselineHeavyAttack;
+	DodgeAttack = BaselineDodgeAttack;
+	RiposteAttack = BaselineRiposteAttack;
+	BlockAnimSequence = BaselineBlockAnimSequence;
+	ParryAnimSequence = BaselineParryAnimSequence;
 }

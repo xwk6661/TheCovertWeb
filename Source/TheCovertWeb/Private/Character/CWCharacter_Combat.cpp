@@ -53,6 +53,10 @@ void ACWCharacter::OnLeftClick()
 		AIHUD->HandleMouseClick();
 		return;
 	}
+	if (IsDead())
+	{
+		return;
+	}
 
 	// 防抖动：防止点击关闭 UI 按钮的操作透传到主场景误触发近战挥砍
 	if (LastUIClosedTimestamp > 0.0 && (FPlatformTime::Seconds() - LastUIClosedTimestamp < 0.25))
@@ -132,14 +136,7 @@ void ACWCharacter::OnParry()
 
 	if (CombatComponent)
 	{
-		if (CombatComponent->RequestParry())
-		{
-			APlayerController* PC = Cast<APlayerController>(GetController());
-			if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
-			{
-				HUD->ShowNotification(TEXT("【招架】启动精准弹反姿态 (Parrying)"), FLinearColor(1.0f, 0.85f, 0.2f), 1.2f);
-			}
-		}
+		CombatComponent->RequestParry();
 	}
 }
 
@@ -162,12 +159,8 @@ void ACWCharacter::OnDodgeRoll()
 
 		if (CombatComponent->RequestDodge(DodgeDir))
 		{
-			LaunchCharacter(DodgeDir.GetSafeNormal() * 850.0f, true, false);
-			APlayerController* PC = Cast<APlayerController>(GetController());
-			if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
-			{
-				HUD->ShowNotification(TEXT("【翻滚】触发无敌帧闪避 (Dodge Roll)"), FLinearColor(0.3f, 0.95f, 0.6f), 1.0f);
-			}
+			TriggerBodyVisualFlash(FLinearColor(0.14f, 0.80f, 1.0f), 0.18f);
+			TriggerCameraImpact(3.0f, 10.0f);
 		}
 	}
 }
@@ -228,7 +221,7 @@ void ACWCharacter::OnDropItem()
 
 void ACWCharacter::StartMeleeAttack()
 {
-	if (bIsAttacking || (SpecialStats && SpecialStats->IsDead()))
+	if (bIsAttacking || IsDead())
 	{
 		return;
 	}
@@ -286,9 +279,10 @@ void ACWCharacter::OnAttackHitLanded(const FCWPrecisionHitResult& HitInfo)
 	if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
 	{
 		HUD->ShowHitMarker();
-		if (HitInfo.DamageDealt > 0.0f)
+		HUD->RecordCombatTarget(HitInfo.VictimActor.Get());
+		if (!HitInfo.bParried && !HitInfo.bBlocked && !HitInfo.bPoiseBroken && HitInfo.DamageDealt > 0.0f)
 		{
-			HUD->AddFloatingDamage(HitInfo.DamageDealt, false, HitInfo.HitLocation);
+			HUD->AddFloatingDamage(HitInfo.DamageDealt, HitInfo.DamageDealt >= 35.0f, HitInfo.HitLocation);
 		}
 	}
 }
@@ -296,30 +290,37 @@ void ACWCharacter::OnAttackHitLanded(const FCWPrecisionHitResult& HitInfo)
 void ACWCharacter::OnParrySuccess(AActor* Attacker)
 {
 	UE_LOG(LogCW, Log, TEXT("[Player] Parry SUCCESS against attacker %s!"), Attacker ? *Attacker->GetName() : TEXT("None"));
+	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.82f, 0.14f), 0.24f);
+	TriggerCameraImpact(-4.2f, 10.0f);
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
 	{
-		HUD->ShowNotification(TEXT("★★★【精准弹反成功 (PARRY)】目标架势崩溃！可按 [X] 强力处决！★★★"), FLinearColor(1.0f, 0.85f, 0.1f), 2.0f);
+		HUD->RecordCombatTarget(Attacker);
+		HUD->ShowNotification(TEXT("弹反成功！按 [X] 处决"), FLinearColor(1.0f, 0.86f, 0.16f), 1.8f);
 	}
 }
 
 void ACWCharacter::OnPoiseBreak(AActor* Attacker)
 {
 	UE_LOG(LogCW, Warning, TEXT("[Player] Poise broken by %s!"), Attacker ? *Attacker->GetName() : TEXT("None"));
+	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.45f, 0.08f), 0.30f);
+	TriggerCameraImpact(3.8f, 7.0f);
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
 	{
-		HUD->ShowNotification(TEXT("【架势崩溃】韧性被打崩，陷入重度失衡硬直！"), FLinearColor(1.0f, 0.2f, 0.2f), 2.0f);
+		HUD->ShowNotification(TEXT("架势崩溃，陷入硬直"), FLinearColor(1.0f, 0.24f, 0.20f), 1.6f);
 	}
 }
 
 void ACWCharacter::OnDeflected(const FVector& HitPoint, const FVector& HitNormal)
 {
 	UE_LOG(LogCW, Log, TEXT("[Player] Melee attack deflected!"));
+	TriggerBodyVisualFlash(FLinearColor(0.20f, 0.65f, 1.0f), 0.22f);
+	TriggerCameraImpact(2.0f, 8.5f);
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr)
 	{
-		HUD->ShowNotification(TEXT("【弹刀】武器砍中坚固防御，陷入反冲僵直！"), FLinearColor(1.0f, 0.5f, 0.2f), 1.5f);
+		HUD->AddCombatCallout(TEXT("弹刀!"), FLinearColor(1.0f, 0.62f, 0.20f), HitPoint + FVector(0.f, 0.f, 16.f), true);
 	}
 }
 

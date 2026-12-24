@@ -110,6 +110,10 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 				*ItemSpec->DisplayName, ItemSpec->APAmount, Stats->CurrentActionPoints, MaxAP);
 			OutResult.NotificationColor = FLinearColor(0.25f, 1.0f, 0.45f);
 			OutResult.NotificationDuration = 4.5f;
+			GM->WorldSimulation->RemoveItemStack(PlayerInvID, ItemID, 1);
+			RefreshPlayerInventoryStats(GM->WorldState, Pawn);
+			Stats->OnSpecialStatsChanged.Broadcast();
+			UE_LOG(LogCW, Log, TEXT("[Inventory] Player consumed 1x %s. %s"), *ItemID.ToString(), *OutResult.NotificationMsg);
 			return OutResult;
 		}
 		if (ItemSpec->HealAmount > 0.0f)
@@ -137,6 +141,10 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 					*ItemSpec->DisplayName, ItemSpec->HealAmount, NewHP, MaxHP);
 				OutResult.NotificationColor = FLinearColor(0.25f, 1.0f, 0.45f);
 				OutResult.NotificationDuration = 4.5f;
+				GM->WorldSimulation->RemoveItemStack(PlayerInvID, ItemID, 1);
+				RefreshPlayerInventoryStats(GM->WorldState, Pawn);
+				Stats->OnSpecialStatsChanged.Broadcast();
+				UE_LOG(LogCW, Log, TEXT("[Inventory] Player consumed 1x %s. %s"), *ItemID.ToString(), *OutResult.NotificationMsg);
 			}
 			return OutResult;
 		}
@@ -922,10 +930,38 @@ bool UCWWorldActionService::ExecuteDealProposal(
 		}
 	}
 
+	// 执行前快照玩家背包与 NPC 口袋，任一阶段失败时完整回滚，避免扣款未交付或道具凭空蒸发
+	const FName DealPlayerInvID(TEXT("Player_Inventory"));
+	const TArray<FCWItemStack> PocketBackup = GM->WorldState->FindContainer(PocketID)
+		? GM->WorldState->FindContainer(PocketID)->Stacks
+		: TArray<FCWItemStack>();
+	const TArray<FCWItemStack> PlayerInvBackup = GM->WorldState->FindContainer(DealPlayerInvID)
+		? GM->WorldState->FindContainer(DealPlayerInvID)->Stacks
+		: TArray<FCWItemStack>();
+	const bool bHadPocket = GM->WorldState->HasContainer(PocketID);
+	const bool bHadPlayerInv = GM->WorldState->HasContainer(DealPlayerInvID);
+
+	auto RollbackDeal = [&]()
+	{
+		if (bHadPocket)
+		{
+			GM->WorldSimulation->SetContainerStacks(PocketID, PocketBackup);
+		}
+		else
+		{
+			GM->WorldSimulation->ClearContainer(PocketID);
+		}
+		if (bHadPlayerInv)
+		{
+			GM->WorldSimulation->SetContainerStacks(DealPlayerInvID, PlayerInvBackup);
+		}
+	};
+
 	for (const TPair<FName, int32>& Required : RequiredPocketItems)
 	{
 		if (!GM->WorldSimulation->RemoveItemStack(PocketID, Required.Key, Required.Value))
 		{
+			RollbackDeal();
 			OutFailReason = FString::Printf(TEXT("交易失败：无法从 %s 的口袋扣除 %s。"),
 				*SourceNPC->NPCID.ToString(), *Required.Key.ToString());
 			return false;
@@ -937,6 +973,7 @@ bool UCWWorldActionService::ExecuteDealProposal(
 		World, Proposal.PlayerGives, SourceNPC, FName(TEXT("Player")), NAME_None, NAME_None, 0, EffectFailReason);
 	if (!bPlayerPaid)
 	{
+		RollbackDeal();
 		OutFailReason = EffectFailReason.IsEmpty() ? TEXT("交易失败：玩家付款未完成。") : EffectFailReason;
 		return false;
 	}
@@ -944,8 +981,13 @@ bool UCWWorldActionService::ExecuteDealProposal(
 		World, Proposal.NPCOffers, SourceNPC, FName(TEXT("Player")), NAME_None, NAME_None, 0, EffectFailReason);
 	if (!bOffersDelivered)
 	{
+		RollbackDeal();
 		OutFailReason = EffectFailReason.IsEmpty() ? TEXT("交易失败：对方交付未完成。") : EffectFailReason;
 		return false;
+	}
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		RefreshPlayerInventoryStats(GM->WorldState, PC->GetPawn());
 	}
 	return true;
 }

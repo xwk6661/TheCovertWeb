@@ -122,6 +122,10 @@ struct THECOVERTWEB_API FCWSceneNPCSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v2")
 	TMap<FName, int32> InitialRelations;
 
+	/** 面向 AI 的简明人物关系说明（如师徒、同伙、上下级、对头） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v2")
+	TMap<FName, FString> RelationNotes;
+
 	/** 7 维 SPECIAL 属性覆盖 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v2")
 	TMap<FName, int32> SpecialStats;

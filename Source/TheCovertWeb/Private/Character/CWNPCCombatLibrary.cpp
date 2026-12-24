@@ -57,10 +57,6 @@ void UCWNPCCombatLibrary::ReceiveDamage(ACWNPCCharacter* NPC, float DamageAmount
 	bool bKilledInSim = false;
 	if (UWorld* World = NPC->GetWorld())
 	{
-		if (UCWNPCCognitiveComponent* CogComp = NPC->GetCognitiveComponent())
-		{
-			CogComp->IncrementEpoch(TEXT("NPC Died"));
-		}
 		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
 		{
 			if (GM->WorldSimulation && GM->WorldState)
@@ -102,16 +98,11 @@ void UCWNPCCombatLibrary::ReceiveDamage(ACWNPCCharacter* NPC, float DamageAmount
 		NPC->SpecialStats->OnSpecialStatsChanged.Broadcast();
 	}
 
-	// 材质受创红闪
-	NPC->DamageFlashTimer = 0.20f;
-	if (NPC->AvatarMesh)
-	{
-		UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(NPC->AvatarMesh->GetMaterial(0));
-		if (DynMat)
-		{
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.12f, 0.12f));
-		}
-	}
+	// 骨骼与白盒网格受创高亮闪（重击炽橙，轻击绯红）
+	const bool bHeavyHit = DamageAmount >= 35.0f;
+	NPC->TriggerBodyVisualFlash(
+		bHeavyHit ? FLinearColor(1.0f, 0.42f, 0.05f) : FLinearColor(1.0f, 0.12f, 0.10f),
+		bHeavyHit ? 0.22f : 0.16f);
 
 	// 骨骼动画受击反馈：非攻击中播放短促受击硬直
 	if (NPC->bUseSkeletalAnimation && !NPC->bIsNPCAttacking && NPC->GetMesh() && NPC->GetMesh()->GetAnimInstance() && NPC->HitReactAnimSequence)
@@ -123,13 +114,13 @@ void UCWNPCCombatLibrary::ReceiveDamage(ACWNPCCharacter* NPC, float DamageAmount
 		);
 	}
 
-	// 被击中受挫微后仰
-	if (Attacker)
+	// 仅在外部直接调用 ReceiveDamage（未走 ProcessPrecisionHit）时施加轻微水平后仰，避免双重推力
+	if (PoiseDamageOverride < 0.0f && Attacker)
 	{
 		FVector BlowDir = (NPC->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
 		if (!BlowDir.IsNearlyZero())
 		{
-			NPC->AddActorWorldOffset(BlowDir * 20.f, true);
+			NPC->AddActorWorldOffset(BlowDir * 14.f, true);
 		}
 	}
 
@@ -252,6 +243,21 @@ void UCWNPCCombatLibrary::Die(ACWNPCCharacter* NPC)
 	NPC->NPCAttackTimer = 0.0f;
 	NPC->CurrentBehaviorPackage = ECWNPCBehaviorPackage::Dead_Ragdoll;
 	NPC->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+	// 阵亡时清理战斗定时器、前摇警示着色、停止攻击蒙太奇并恢复局部时间缩放，防止死后继续结算判定或起跳
+	NPC->SetBodyTelegraphTint(FLinearColor::White, false);
+	if (NPC->CombatComponent)
+	{
+		NPC->CombatComponent->EndPlay(EEndPlayReason::Destroyed);
+		NPC->CombatComponent->SetCombatState(ECWCombatActionState::Idle);
+	}
+	if (USkeletalMeshComponent* SkelMesh = NPC->GetMesh())
+	{
+		if (UAnimInstance* AnimInst = SkelMesh->GetAnimInstance())
+		{
+			AnimInst->Montage_Stop(0.08f);
+		}
+	}
 
 	// 骨骼动画模式：播放阵亡倒地动画并停止移动
 	if (NPC->bUseSkeletalAnimation)
@@ -506,7 +512,7 @@ void UCWNPCCombatLibrary::Revive(ACWNPCCharacter* NPC)
 	{
 		if (UCWNPCCognitiveComponent* CogComp = NPC->GetCognitiveComponent())
 		{
-			CogComp->IncrementEpoch(TEXT("NPC Died"));
+			CogComp->IncrementEpoch(TEXT("NPC Revived"));
 		}
 		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
 		{

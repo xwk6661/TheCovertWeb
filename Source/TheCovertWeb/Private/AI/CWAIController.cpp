@@ -754,9 +754,26 @@ void ACWAIController::Tick(float DeltaTime)
 	}
 
 	// 2. Two-Beat 物理行动途中暂停 Sentry/WorkStation 抢占与归位拉扯，防止每帧打断 MoveToLocation
+	//    已处于稳定 Hostile 战斗包时节流重新评估（每 0.25s 一次），避免多敌混战每帧重复扫描 RegisteredPackages
 	if (!bTwoBeatMoving)
 	{
-		EvaluateActivePackage();
+		const bool bSteadyHostileCombat = (AlertLevel == ECWAlertLevel::Hostile && bHasActivePackage &&
+			(CurrentPackage.PackageType == ECWAIPackageType::Combat || CurrentPackage.PackageType == ECWAIPackageType::Flee) &&
+			ThreatActor.IsValid());
+		if (bSteadyHostileCombat)
+		{
+			CombatPackageEvalCooldown -= DeltaTime;
+			if (CombatPackageEvalCooldown <= 0.0f)
+			{
+				CombatPackageEvalCooldown = 0.25f;
+				EvaluateActivePackage();
+			}
+		}
+		else
+		{
+			CombatPackageEvalCooldown = 0.0f;
+			EvaluateActivePackage();
+		}
 	}
 
 	// 3. 仅在非 BehaviorTree 接管模式下由 Tick 步进行为包位移，避免与 BTTask_CWExecutePackage 或 Two-Beat 冲突
@@ -831,9 +848,25 @@ void ACWAIController::ExecuteGuardZonePackage(float DeltaTime)
 
 void ACWAIController::NotifyPackageFinished(FName PackageName, ECWPackageCompletionStatus Status)
 {
-	const FName FinishedPlanID = (CurrentPackage.PackageName == PackageName) ? CurrentPackage.LinkedHTNPlanID : NAME_None;
+	bool bFoundPkg = false;
+	FName FinishedPlanID = NAME_None;
+	if (CurrentPackage.PackageName == PackageName)
+	{
+		bFoundPkg = true;
+		FinishedPlanID = CurrentPackage.LinkedHTNPlanID;
+	}
+	else if (const FCWAIPackage* Registered = RegisteredPackages.FindByPredicate([PackageName](const FCWAIPackage& Pkg)
+	{
+		return Pkg.PackageName == PackageName;
+	}))
+	{
+		bFoundPkg = true;
+		FinishedPlanID = Registered->LinkedHTNPlanID;
+	}
+
 	RemoveRegisteredPackageByName(PackageName);
-	if (OnPackageCompleted.IsBound())
+	// 仅在确属已注册/当前执行包时广播真实 LinkedHTNPlanID（非 HTN 包为 NAME_None，Planner 会严格忽略）
+	if (bFoundPkg && OnPackageCompleted.IsBound())
 	{
 		OnPackageCompleted.Broadcast(PackageName, FinishedPlanID, Status);
 	}

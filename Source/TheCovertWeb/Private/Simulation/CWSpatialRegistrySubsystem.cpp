@@ -357,6 +357,20 @@ void UCWSpatialRegistrySubsystem::QueryItemsInRadius(
 	const FIntPoint MinCell = LocationToCell(Origin - FVector(ClampedRadius, ClampedRadius, 0.0f));
 	const FIntPoint MaxCell = LocationToCell(Origin + FVector(ClampedRadius, ClampedRadius, 0.0f));
 
+	const int64 GridSpan = static_cast<int64>(MaxCell.X - MinCell.X + 1) * static_cast<int64>(MaxCell.Y - MinCell.Y + 1);
+	if (GridSpan > RegisteredItemEntries.Num())
+	{
+		for (const TPair<TWeakObjectPtr<ACWItemActor>, FIntPoint>& Entry : RegisteredItemEntries)
+		{
+			ACWItemActor* Item = Entry.Key.Get();
+			if (IsValid(Item) && FVector::DistSquared2D(Origin, Item->GetActorLocation()) <= RadiusSq)
+			{
+				OutItems.Add(Item);
+			}
+		}
+		return;
+	}
+
 	for (int32 CX = MinCell.X; CX <= MaxCell.X; ++CX)
 	{
 		for (int32 CY = MinCell.Y; CY <= MaxCell.Y; ++CY)
@@ -373,7 +387,7 @@ void UCWSpatialRegistrySubsystem::QueryItemsInRadius(
 				{
 					continue;
 				}
-				if (FVector::DistSquared(Origin, Item->GetActorLocation()) <= RadiusSq)
+				if (FVector::DistSquared2D(Origin, Item->GetActorLocation()) <= RadiusSq)
 				{
 					OutItems.Add(Item);
 				}
@@ -399,6 +413,20 @@ void UCWSpatialRegistrySubsystem::QueryNPCsInRadius(
 	const int32 MinY = FMath::FloorToInt((Origin.Y - Radius) / DefaultGridCellSize);
 	const int32 MaxY = FMath::FloorToInt((Origin.Y + Radius) / DefaultGridCellSize);
 	const float RadiusSq = FMath::Square(Radius);
+
+	const int64 GridSpan = static_cast<int64>(MaxX - MinX + 1) * static_cast<int64>(MaxY - MinY + 1);
+	if (GridSpan > RegisteredNPCEntries.Num())
+	{
+		for (const TPair<TWeakObjectPtr<ACWNPCCharacter>, FIntPoint>& Entry : RegisteredNPCEntries)
+		{
+			ACWNPCCharacter* NPC = Entry.Key.Get();
+			if (IsValid(NPC) && (!bAliveOnly || !NPC->IsDead()) && FVector::DistSquared2D(NPC->GetActorLocation(), Origin) <= RadiusSq)
+			{
+				OutNPCs.Add(NPC);
+			}
+		}
+		return;
+	}
 
 	for (int32 CellX = MinX; CellX <= MaxX; ++CellX)
 	{
@@ -443,6 +471,20 @@ void UCWSpatialRegistrySubsystem::QueryInteractablesInRadius(
 	const int32 MinY = FMath::FloorToInt((Origin.Y - Radius) / DefaultGridCellSize);
 	const int32 MaxY = FMath::FloorToInt((Origin.Y + Radius) / DefaultGridCellSize);
 	const float RadiusSq = FMath::Square(Radius);
+
+	const int64 GridSpan = static_cast<int64>(MaxX - MinX + 1) * static_cast<int64>(MaxY - MinY + 1);
+	if (GridSpan > RegisteredInteractableEntries.Num())
+	{
+		for (const TPair<TWeakObjectPtr<ACWInteractableActor>, FIntPoint>& Entry : RegisteredInteractableEntries)
+		{
+			ACWInteractableActor* Prop = Entry.Key.Get();
+			if (IsValid(Prop) && FVector::DistSquared2D(Prop->GetActorLocation(), Origin) <= RadiusSq)
+			{
+				OutProps.Add(Prop);
+			}
+		}
+		return;
+	}
 
 	for (int32 CellX = MinX; CellX <= MaxX; ++CellX)
 	{
@@ -491,6 +533,27 @@ void UCWSpatialRegistrySubsystem::QueryNPCsInZone(
 	const int32 MinY = FMath::FloorToInt(MinPt.Y / DefaultGridCellSize);
 	const int32 MaxY = FMath::FloorToInt(MaxPt.Y / DefaultGridCellSize);
 
+	const int64 GridSpan = static_cast<int64>(MaxX - MinX + 1) * static_cast<int64>(MaxY - MinY + 1);
+	if (GridSpan > RegisteredNPCEntries.Num())
+	{
+		for (const TPair<TWeakObjectPtr<ACWNPCCharacter>, FIntPoint>& Entry : RegisteredNPCEntries)
+		{
+			ACWNPCCharacter* NPC = Entry.Key.Get();
+			if (!IsValid(NPC) || (bAliveOnly && NPC->IsDead()))
+			{
+				continue;
+			}
+			const FVector Loc = NPC->GetActorLocation();
+			if (Loc.X >= MinPt.X && Loc.X <= MaxPt.X &&
+				Loc.Y >= MinPt.Y && Loc.Y <= MaxPt.Y &&
+				Loc.Z >= MinPt.Z && Loc.Z <= MaxPt.Z)
+			{
+				OutNPCs.Add(NPC);
+			}
+		}
+		return;
+	}
+
 	for (int32 CellX = MinX; CellX <= MaxX; ++CellX)
 	{
 		for (int32 CellY = MinY; CellY <= MaxY; ++CellY)
@@ -506,7 +569,8 @@ void UCWSpatialRegistrySubsystem::QueryNPCsInZone(
 					}
 					const FVector Loc = NPC->GetActorLocation();
 					if (Loc.X >= MinPt.X && Loc.X <= MaxPt.X &&
-						Loc.Y >= MinPt.Y && Loc.Y <= MaxPt.Y)
+						Loc.Y >= MinPt.Y && Loc.Y <= MaxPt.Y &&
+						Loc.Z >= MinPt.Z && Loc.Z <= MaxPt.Z)
 					{
 						OutNPCs.Add(NPC);
 					}

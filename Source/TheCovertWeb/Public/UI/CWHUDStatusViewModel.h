@@ -67,6 +67,9 @@ struct FCWCrosshairSurfaceViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|HUD")
 	bool bUseTexture = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|HUD")
+	float HitMarkerAlpha = 0.0f;
 };
 
 USTRUCT(BlueprintType)

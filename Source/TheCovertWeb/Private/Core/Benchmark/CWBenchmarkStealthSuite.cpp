@@ -122,7 +122,7 @@ bool UCWBenchmarkStealthSuite::RunStealthAndPickpocketing(UCWBenchmarkRunner* Ru
 		BenchSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 		ACWNPCCharacter* TestNPC = World->SpawnActor<ACWNPCCharacter>(
-			ACWNPCCharacter::StaticClass(), FVector(0.f, 0.f, 150.f), FRotator::ZeroRotator, BenchSpawnParams);
+			ACWNPCCharacter::StaticClass(), FVector(0.f, 0.f, 20000.f), FRotator::ZeroRotator, BenchSpawnParams);
 		if (!TestNPC)
 		{
 			UE_LOG(LogCW, Error, TEXT("[Suite 12] Failed: SpawnActor<ACWNPCCharacter> returned null!"));
@@ -130,7 +130,7 @@ bool UCWBenchmarkStealthSuite::RunStealthAndPickpocketing(UCWBenchmarkRunner* Ru
 		}
 
 		ACWCharacter* TestPlayer = World->SpawnActor<ACWCharacter>(
-			ACWCharacter::StaticClass(), FVector(-200.f, 0.f, 150.f), FRotator::ZeroRotator, BenchSpawnParams);
+			ACWCharacter::StaticClass(), FVector(-200.f, 0.f, 20000.f), FRotator::ZeroRotator, BenchSpawnParams);
 		if (!TestPlayer)
 		{
 			TestNPC->Destroy();
@@ -138,11 +138,11 @@ bool UCWBenchmarkStealthSuite::RunStealthAndPickpocketing(UCWBenchmarkRunner* Ru
 			return false;
 		}
 
-		// Position NPC facing +X (East) at (0, 0, 100)
-		TestNPC->SetActorLocationAndRotation(FVector(0.f, 0.f, 100.f), FRotator(0.f, 0.f, 0.f));
+		// 在高空净空区域 (Z=20000cm，与 12.3 对齐) 隔离关卡静态网格体，纯测听觉与视锥衰减模型
+		TestNPC->SetActorLocationAndRotation(FVector(0.f, 0.f, 20000.f), FRotator(0.f, 0.f, 0.f));
 
-		// Position Player BEHIND NPC at (-200, 0, 100) -> Distance 200cm, outside NPC FOV (> 90 deg)
-		TestPlayer->SetActorLocationAndRotation(FVector(-200.f, 0.f, 100.f), FRotator(0.f, 0.f, 0.f));
+		// Position Player BEHIND NPC at (-200, 0, 20000) -> Distance 200cm, outside NPC FOV (> 90 deg)
+		TestPlayer->SetActorLocationAndRotation(FVector(-200.f, 0.f, 20000.f), FRotator(0.f, 0.f, 0.f));
 
 		// 1. When player is NOT in stealth mode (standing/walking):
 		TestPlayer->SetStealthMode(false);
@@ -170,7 +170,7 @@ bool UCWBenchmarkStealthSuite::RunStealthAndPickpocketing(UCWBenchmarkRunner* Ru
 		}
 
 		// 3. When player sneaks within 60cm (< 75cm touch radius):
-		TestPlayer->SetActorLocation(FVector(-60.f, 0.f, 100.f));
+		TestPlayer->SetActorLocation(FVector(-60.f, 0.f, 20000.f));
 		bool bTouchDetected = TestNPC->CanSeeActor(TestPlayer);
 		if (!bTouchDetected)
 		{

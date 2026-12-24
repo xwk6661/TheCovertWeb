@@ -32,26 +32,37 @@ int32 UCWItemVisualDataAsset::GetRowCount() const
 	return Table ? Table->GetRowMap().Num() : 0;
 }
 
-TArray<FCWItemVisualRow*> UCWItemVisualDataAsset::LoadRowsOrdered() const
+void UCWItemVisualDataAsset::EnsureOrderedRowsCached() const
 {
-	TArray<FCWItemVisualRow*> Rows;
 	const UDataTable* Table = GetTable();
 	if (!Table)
 	{
-		return Rows;
+		CachedOrderedRows.Reset();
+		bOrderedRowsCached = false;
+		return;
 	}
+	if (bOrderedRowsCached)
+	{
+		return;
+	}
+	TArray<FCWItemVisualRow*> Rows;
 	Table->GetAllRows<FCWItemVisualRow>(TEXT("CWItemVisual.LoadRows"), Rows);
 	Rows.StableSort([](const FCWItemVisualRow& A, const FCWItemVisualRow& B)
 	{
 		return A.Priority < B.Priority;
 	});
-	return Rows;
+	CachedOrderedRows.Reset(Rows.Num());
+	for (FCWItemVisualRow* Row : Rows)
+	{
+		CachedOrderedRows.Add(Row);
+	}
+	bOrderedRowsCached = true;
 }
 
 const FCWItemVisualRow* UCWItemVisualDataAsset::FindProfileForItemId(const FString& ItemId) const
 {
-	const TArray<FCWItemVisualRow*> Rows = LoadRowsOrdered();
-	for (const FCWItemVisualRow* Row : Rows)
+	EnsureOrderedRowsCached();
+	for (const FCWItemVisualRow* Row : CachedOrderedRows)
 	{
 		if (!Row)
 		{
@@ -70,8 +81,8 @@ const FCWItemVisualRow* UCWItemVisualDataAsset::FindProfileForItemId(const FStri
 
 const FCWItemVisualRow* UCWItemVisualDataAsset::FindDefaultProfile() const
 {
-	const TArray<FCWItemVisualRow*> Rows = LoadRowsOrdered();
-	for (const FCWItemVisualRow* Row : Rows)
+	EnsureOrderedRowsCached();
+	for (const FCWItemVisualRow* Row : CachedOrderedRows)
 	{
 		if (Row && Row->MatchKeywords.Num() == 0)
 		{

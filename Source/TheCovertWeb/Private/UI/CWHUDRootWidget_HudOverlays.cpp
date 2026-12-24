@@ -657,19 +657,39 @@ void UCWHUDRootWidget::RefreshCrosshair(
 				? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		}
 	}
+	const float HitAlpha = FMath::Clamp(ViewModel.Crosshair.HitMarkerAlpha, 0.0f, 1.0f);
+	const FLinearColor ReticleTint = FMath::Lerp(
+		FLinearColor::White,
+		FLinearColor(1.0f, 0.72f, 0.18f, 1.0f),
+		HitAlpha);
+	if (CrosshairTexture)
+	{
+		SetImageTint(CrosshairTexture, ReticleTint);
+		CrosshairTexture->SetRenderScale(FVector2D(1.0f + HitAlpha * 0.28f));
+	}
+	for (TObjectPtr<UImage>& Line : CrosshairLines)
+	{
+		if (Line)
+		{
+			SetImageTint(Line, ReticleTint);
+			Line->SetRenderScale(FVector2D(1.0f + HitAlpha * 0.25f));
+		}
+	}
 	if (bDesignerTreeBound)
 	{
 		return;
 	}
+	const float Spread = HitAlpha * 4.0f;
 	if (bUseTexture)
 	{
-		SetSlotPosSize(CrosshairTexture, FVector2D(-12.0f * S, -12.0f * S), FVector2D(24.0f * S, 24.0f * S));
+		const float HalfSize = 12.0f + Spread;
+		SetSlotPosSize(CrosshairTexture, FVector2D(-HalfSize * S, -HalfSize * S), FVector2D(HalfSize * 2.0f * S, HalfSize * 2.0f * S));
 		return;
 	}
 
 	const FVector2D LinePos[4] = {
-		FVector2D(-10.0f, -1.0f), FVector2D(4.0f, -1.0f),
-		FVector2D(-1.0f, -10.0f), FVector2D(-1.0f, 4.0f)
+		FVector2D(-10.0f - Spread, -1.0f), FVector2D(4.0f + Spread, -1.0f),
+		FVector2D(-1.0f, -10.0f - Spread), FVector2D(-1.0f, 4.0f + Spread)
 	};
 	const FVector2D LineSize[4] = {
 		FVector2D(6.0f, 2.0f), FVector2D(6.0f, 2.0f),

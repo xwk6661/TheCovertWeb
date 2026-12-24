@@ -33,7 +33,8 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 	int32 RemainingToDeduct = Quantity;
 	bool bWasStolenInSource = false;
 	bool bCanPlantInSource = false;
-	FName OriginalOwner = SourceContainerID;
+	bool bHasCapturedMeta = false;
+	FName OriginalOwner = NAME_None;
 	float SourceUnitWeight = 1.0f;
 	int32 SourceUnitValue = 10;
 
@@ -41,13 +42,22 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 	{
 		if (SourceStacks[i].ItemID == ItemID)
 		{
-			bWasStolenInSource = SourceStacks[i].bIsStolen;
-			bCanPlantInSource = SourceStacks[i].bCanPlant;
-			SourceUnitWeight = SourceStacks[i].UnitWeight;
-			SourceUnitValue = SourceStacks[i].UnitValue;
-			if (SourceStacks[i].OriginalOwnerID != NAME_None)
+			// 合并多堆移动时保持脏标记单调不降（任一来源为赃物/可栽赃则整批保留），避免干净堆叠覆盖赃物实现“洗白”
+			bWasStolenInSource = bWasStolenInSource || SourceStacks[i].bIsStolen;
+			bCanPlantInSource = bCanPlantInSource || SourceStacks[i].bCanPlant;
+			if (!bHasCapturedMeta)
 			{
-				OriginalOwner = SourceStacks[i].OriginalOwnerID;
+				SourceUnitWeight = SourceStacks[i].UnitWeight;
+				SourceUnitValue = SourceStacks[i].UnitValue;
+				bHasCapturedMeta = true;
+			}
+			const FName StackOwner = SourceStacks[i].OriginalOwnerID;
+			if (StackOwner != NAME_None)
+			{
+				if (OriginalOwner == NAME_None || (ActorID != NAME_None && OriginalOwner == ActorID && StackOwner != ActorID))
+				{
+					OriginalOwner = StackOwner;
+				}
 			}
 
 			if (SourceStacks[i].Count <= RemainingToDeduct)
@@ -62,6 +72,10 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 			}
 		}
 	}
+	if (OriginalOwner == NAME_None)
+	{
+		OriginalOwner = SourceContainerID;
+	}
 
 	const bool bIsTheft = (ActorID != NAME_None && OriginalOwner != NAME_None && ActorID != OriginalOwner);
 	const bool bNowStolen = bWasStolenInSource || bIsTheft;
@@ -70,7 +84,7 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 	bool bMerged = false;
 	for (FCWItemStack& Stack : DestStacks)
 	{
-		if (Stack.ItemID == ItemID && Stack.bIsStolen == bNowStolen && Stack.OriginalOwnerID == OriginalOwner)
+		if (Stack.ItemID == ItemID && Stack.bIsStolen == bNowStolen && Stack.OriginalOwnerID == OriginalOwner && Stack.bCanPlant == bCanPlantInSource && !Stack.bIsPlanted)
 		{
 			Stack.Count = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Stack.Count) + static_cast<int64>(Quantity), 1, MAX_int32));
 			bMerged = true;
@@ -111,7 +125,7 @@ void UCWWorldSimulation::AddItemStack(FName ContainerID, const FCWItemStack& New
 	TArray<FCWItemStack>& Stacks = AuthoritativeState->Containers.FindOrAdd(ContainerID).Stacks;
 	for (FCWItemStack& Stack : Stacks)
 	{
-		if (Stack.ItemID == NewStack.ItemID && Stack.bIsStolen == NewStack.bIsStolen && Stack.OriginalOwnerID == NewStack.OriginalOwnerID)
+		if (Stack.ItemID == NewStack.ItemID && Stack.bIsStolen == NewStack.bIsStolen && Stack.OriginalOwnerID == NewStack.OriginalOwnerID && Stack.bCanPlant == NewStack.bCanPlant && Stack.bIsPlanted == NewStack.bIsPlanted)
 		{
 			Stack.Count = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Stack.Count) + static_cast<int64>(NewStack.Count), 1, MAX_int32));
 			return;
@@ -274,25 +288,32 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 		}
 	}
 
-	// 先完成全部 QuestWebLedger 写状态，再统一落库并广播 Fact，避免回调重入导致 QState 引用悬空或半成品状态可见
+	// 先完成全部 QuestWebLedger 写状态，再统一递增 QuestEpoch 并广播，避免回调重入导致 QState 引用悬空或半成品状态可见
 	TArray<FCWSemanticEntry> DeferredFacts = ApprovedBatch.FactsToCommit;
+	TSet<FName> MutatedQuestIDs;
 
 	for (const FCWQuestMutationAction& Act : ApprovedBatch.Actions)
 	{
 		const FName QID = Act.QuestID.IsNone() ? ApprovedBatch.PrimaryQuestID : Act.QuestID;
 		FCWQuestRuntimeState& QState = AuthoritativeState->QuestWebLedger.FindOrAdd(QID);
 		QState.QuestID = QID;
+		bool bApplied = false;
 
 		switch (Act.ActionType)
 		{
-		case ECWQuestMutationActionType::ActivateQuest: QState.Lifecycle = ECWQuestLifecycle::Active; break;
+		case ECWQuestMutationActionType::ActivateQuest:
+			QState.Lifecycle = ECWQuestLifecycle::Active;
+			bApplied = true;
+			break;
 		case ECWQuestMutationActionType::ResolveQuest:
 			QState.Lifecycle = ECWQuestLifecycle::Resolved;
 			if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
+			bApplied = true;
 			break;
 		case ECWQuestMutationActionType::FailQuest:
 			QState.Lifecycle = ECWQuestLifecycle::Failed;
 			if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
+			bApplied = true;
 			break;
 		case ECWQuestMutationActionType::SatisfyObjective:
 		case ECWQuestMutationActionType::InvalidateObjective:
@@ -306,6 +327,7 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 				{
 					for (const FCWSemanticEntry& DefaultFact : Obj.OnSkippedDefaultFacts) { DeferredFacts.Add(DefaultFact); }
 				}
+				bApplied = true;
 				break;
 			}
 			break;
@@ -316,6 +338,7 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 			if (NewObj.ObjectiveID.IsNone()) { NewObj.ObjectiveID = Act.ObjectiveID; }
 			const int32 ExistingIdx = QState.Objectives.IndexOfByPredicate([&](const FCWQuestObjectiveRecord& R) { return R.ObjectiveID == NewObj.ObjectiveID; });
 			if (ExistingIdx != INDEX_NONE) { QState.Objectives[ExistingIdx] = NewObj; } else { QState.Objectives.Add(NewObj); }
+			bApplied = true;
 			break;
 		}
 		case ECWQuestMutationActionType::ConsumeHook:
@@ -323,22 +346,39 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 			{
 				for (FCWDynamicInteractionHook& Hook : Obj.InteractionHooks)
 				{
-					if (Hook.HookID == Act.HookID && Hook.bOneShot) { Hook.bConsumed = true; }
+					if (Hook.HookID == Act.HookID && Hook.bOneShot && !Hook.bConsumed)
+					{
+						Hook.bConsumed = true;
+						bApplied = true;
+					}
 				}
 			}
 			break;
 		}
-		if (!Act.ReasonOrSummary.IsEmpty()) { QState.DecisionHistory.Add(Act.ReasonOrSummary); }
+		if (bApplied)
+		{
+			MutatedQuestIDs.Add(QID);
+			if (!Act.ReasonOrSummary.IsEmpty()) { QState.DecisionHistory.Add(Act.ReasonOrSummary); }
+		}
 	}
+
+	for (const FName& QID : MutatedQuestIDs)
+	{
+		if (FCWQuestRuntimeState* QState = AuthoritativeState->QuestWebLedger.Find(QID))
+		{
+			QState->QuestEpoch++;
+		}
+	}
+
+	const FString Payload = FString::Printf(TEXT("{\"QuestID\":\"%s\",\"ActionCount\":%d}"),
+		*ApprovedBatch.PrimaryQuestID.ToString(), ApprovedBatch.Actions.Num());
+	static const FGameplayTag TagQuestMutated = FGameplayTag::RequestGameplayTag(TEXT("Act.Quest.Mutated"), false);
+	EmitEvent(TagQuestMutated, FName(TEXT("QuestWeb")), ApprovedBatch.PrimaryQuestID, Payload);
 
 	for (const FCWSemanticEntry& Fact : DeferredFacts)
 	{
 		AddGlobalFact(Fact);
 	}
-
-	const FString Payload = FString::Printf(TEXT("{\"QuestID\":\"%s\",\"ActionCount\":%d}"),
-		*ApprovedBatch.PrimaryQuestID.ToString(), ApprovedBatch.Actions.Num());
-	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Quest.Mutated"), false), FName(TEXT("QuestWeb")), ApprovedBatch.PrimaryQuestID, Payload);
 	return true;
 }
 
@@ -416,7 +456,7 @@ int32 UCWWorldSimulation::ModifyRelation(FName SubjectID, FName TargetID, int32 
 
 bool UCWWorldSimulation::PlantItem(FName SourceContainerID, FName TargetNPCID, FName ItemID, int32 Quantity, FName ActorID, bool bWitnessPresent)
 {
-	if (!AuthoritativeState || TargetNPCID.IsNone())
+	if (!AuthoritativeState || TargetNPCID.IsNone() || Quantity <= 0)
 	{
 		return false;
 	}
@@ -426,20 +466,35 @@ bool UCWWorldSimulation::PlantItem(FName SourceContainerID, FName TargetNPCID, F
 	float UnitWeight = 0.2f;
 	int32 UnitValue = 10;
 	bool bCanPlant = false;
+	bool bCapturedMeta = false;
+	int64 TotalAvailable = 0;
 	FName OriginalOwner = NAME_None;
-	if (const FCWItemStackContainer* SourceCont = AuthoritativeState->Containers.Find(SourceContainerID))
+	FCWItemStackContainer* SourceCont = AuthoritativeState->Containers.Find(SourceContainerID);
+	if (!SourceCont)
 	{
-		for (const FCWItemStack& Stk : SourceCont->Stacks)
+		return false;
+	}
+	for (const FCWItemStack& Stk : SourceCont->Stacks)
+	{
+		if (Stk.ItemID == ItemID)
 		{
-			if (Stk.ItemID == ItemID && Stk.Count >= Quantity)
+			TotalAvailable += static_cast<int64>(Stk.Count);
+			bCanPlant = bCanPlant || Stk.bCanPlant;
+			if (!bCapturedMeta)
 			{
 				UnitWeight = Stk.UnitWeight;
 				UnitValue = Stk.UnitValue;
-				bCanPlant = Stk.bCanPlant;
+				bCapturedMeta = true;
+			}
+			if (OriginalOwner == NAME_None && Stk.OriginalOwnerID != NAME_None)
+			{
 				OriginalOwner = Stk.OriginalOwnerID;
-				break;
 			}
 		}
+	}
+	if (TotalAvailable < static_cast<int64>(Quantity))
+	{
+		return false;
 	}
 
 	if (!bCanPlant)
@@ -456,9 +511,21 @@ bool UCWWorldSimulation::PlantItem(FName SourceContainerID, FName TargetNPCID, F
 		return false;
 	}
 
-	if (!RemoveItemStack(SourceContainerID, ItemID, Quantity))
+	// 原子扣除来源堆叠后再入目标口袋，避免中间态误广播 Act.Item.Consumed
+	int32 RemainingToDeduct = Quantity;
+	for (int32 i = SourceCont->Stacks.Num() - 1; i >= 0 && RemainingToDeduct > 0; --i)
 	{
-		return false;
+		if (SourceCont->Stacks[i].ItemID != ItemID) { continue; }
+		if (SourceCont->Stacks[i].Count <= RemainingToDeduct)
+		{
+			RemainingToDeduct -= SourceCont->Stacks[i].Count;
+			SourceCont->Stacks.RemoveAt(i);
+		}
+		else
+		{
+			SourceCont->Stacks[i].Count -= RemainingToDeduct;
+			RemainingToDeduct = 0;
+		}
 	}
 
 	FCWItemStack PlantedStack(ItemID, Quantity, true, OriginalOwner, UnitWeight, UnitValue, true, true);
@@ -474,7 +541,8 @@ bool UCWWorldSimulation::PlantItem(FName SourceContainerID, FName TargetNPCID, F
 
 	const FString Payload = FString::Printf(TEXT("{\"Item\":\"%s\",\"TargetNPC\":\"%s\",\"Qty\":%d,\"Witness\":%s}"),
 		*ItemID.ToString(), *TargetNPCID.ToString(), Quantity, bWitnessPresent ? TEXT("true") : TEXT("false"));
-	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Item.Planted"), false), ActorID, TargetNPCID, Payload);
+	static const FGameplayTag TagItemPlanted = FGameplayTag::RequestGameplayTag(TEXT("Act.Item.Planted"), false);
+	EmitEvent(TagItemPlanted, ActorID, TargetNPCID, Payload);
 	return true;
 }
 
@@ -548,10 +616,14 @@ bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float Dam
 
 	const float CurrentHP = AuthoritativeState->GetEntityHealth(TargetID, 100.0f);
 	const float NewHP = FMath::Max(0.0f, CurrentHP - DamageAmount);
-	AuthoritativeState->SetEntityHealth(TargetID, NewHP);
+	// 先写入生命数值但不提前标记 DeadEntities，确保 Hit / Assault 监听器仍能按存活态处理受击，随后再广播 Death
+	AuthoritativeState->EntityHealth.Add(TargetID, NewHP);
 
 	const FString HitPayload = FString::Printf(TEXT("{\"Damage\":%.1f,\"RemainingHP\":%.1f}"), DamageAmount, NewHP);
-	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Hit"), false), AttackerID, TargetID, HitPayload);
+	static const FGameplayTag TagCombatHit = FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Hit"), false);
+	static const FGameplayTag TagCrimeAssault = FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Assault"), false);
+	static const FGameplayTag TagCombatDeath = FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Death"), false);
+	EmitEvent(TagCombatHit, AttackerID, TargetID, HitPayload);
 
 	// [P2-5] 赏金判定走内容包派系 ProtectedClass（结构化），不再按 ActorID 字符串猜身份
 	if (const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this))
@@ -561,7 +633,7 @@ bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float Dam
 			if (TargetFaction->bProtectedClass)
 			{
 				AddBounty(AttackerID, TargetFaction->AssaultBounty);
-				EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Assault"), false), AttackerID, TargetID,
+				EmitEvent(TagCrimeAssault, AttackerID, TargetID,
 					TEXT("{\"Reason\":\"AssaultOnProtectedClass\"}"));
 			}
 		}
@@ -571,7 +643,7 @@ bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float Dam
 	{
 		bOutKilled = true;
 		AuthoritativeState->MarkEntityDead(TargetID);
-		EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Death"), false), AttackerID, TargetID, TEXT("{\"Status\":\"Killed\"}"));
+		EmitEvent(TagCombatDeath, AttackerID, TargetID, TEXT("{\"Status\":\"Killed\"}"));
 	}
 	return true;
 }

@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Character/CWNPCPerceptionComponent.h"
+#include "AI/CWAIController.h"
 #include "Character/CWNPCCharacter.h"
 #include "Character/CWCharacter.h"
 #include "Core/CWGameModeBase.h"
@@ -205,6 +206,20 @@ void UCWNPCPerceptionComponent::NotifyNearbyAlliesOfAttack(AActor* Attacker)
 	{
 		return;
 	}
+	if (const ACWCharacter* AttackerChar = Cast<ACWCharacter>(Attacker))
+	{
+		if (AttackerChar->IsDead())
+		{
+			return;
+		}
+	}
+	else if (const ACWNPCCharacter* AttackerNPC = Cast<ACWNPCCharacter>(Attacker))
+	{
+		if (AttackerNPC->IsDead())
+		{
+			return;
+		}
+	}
 
 	const bool bIsGuard = CWNPCPerceptionDetail::IsGuardLikeNPC(NPC);
 
@@ -213,6 +228,8 @@ void UCWNPCPerceptionComponent::NotifyNearbyAlliesOfAttack(AActor* Attacker)
 	{
 		return;
 	}
+
+	const FGameplayTag MyFaction = NPC->SpecialStats ? NPC->SpecialStats->FactionTag : FGameplayTag();
 
 	// 空间分区邻域查询同阵营守卫（替代全图 TActorIterator）
 	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(NPC->GetWorld()))
@@ -231,8 +248,17 @@ void UCWNPCPerceptionComponent::NotifyNearbyAlliesOfAttack(AActor* Attacker)
 			continue;
 		}
 
+		// 仅同阵营守卫互相支援，避免无关势力被卷入混战
+		if (MyFaction.IsValid() && Ally->SpecialStats && Ally->SpecialStats->FactionTag.IsValid() &&
+			Ally->SpecialStats->FactionTag != MyFaction)
+		{
+			continue;
+		}
+
 		// 若盟友已在与此目标交战，不重复调度
-		if (Ally->CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee && Ally->CombatTarget.Get() == Attacker)
+		ACWAIController* AllyAI = Ally->GetCWAIController();
+		if ((AllyAI && AllyAI->GetAlertLevel() == ECWAlertLevel::Hostile && AllyAI->GetThreatActor() == Attacker) ||
+			(Ally->CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee && Ally->CombatTarget.Get() == Attacker))
 		{
 			continue;
 		}
@@ -243,9 +269,16 @@ void UCWNPCPerceptionComponent::NotifyNearbyAlliesOfAttack(AActor* Attacker)
 
 		if (bCanSeeVictim || bCanSeeAttacker)
 		{
-			// 触发协同交战：切换至 Combat_Melee 行为包并锁定目标
-			Ally->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Combat_Melee);
-			Ally->CombatTarget = Attacker;
+			// 通过 AIController 统一进入敌对状态，保持 AlertLevel / ThreatActor / CombatTarget / 行为包一致
+			if (AllyAI)
+			{
+				AllyAI->TriggerHostileCombat(Attacker);
+			}
+			else
+			{
+				Ally->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Combat_Melee);
+				Ally->CombatTarget = Attacker;
+			}
 			if (Ally->SpecialStats)
 			{
 				Ally->SpecialStats->Traits.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Emotion.Rage"), false));
@@ -279,9 +312,10 @@ void UCWNPCPerceptionComponent::NotifyNearbyAlliesOfAttack(AActor* Attacker)
 				if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
 				{
 					HUD->ShowNotification(
-						FString::Printf(TEXT("【守卫协同警戒】%s 目睹了袭警，立即拔剑支援 %s！"),
+						FString::Printf(TEXT("%s 加入战斗支援 %s"),
 							*Ally->DisplayName.ToString(), *NPC->DisplayName.ToString()),
-						FLinearColor(1.0f, 0.35f, 0.2f)
+						FLinearColor(1.0f, 0.35f, 0.2f),
+						2.2f
 					);
 				}
 			}

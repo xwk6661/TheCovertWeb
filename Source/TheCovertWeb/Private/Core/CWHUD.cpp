@@ -251,6 +251,17 @@ void ACWHUD::DrawHUD()
 
 void ACWHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetCausalTelemetryVisible(false);
+	if (ActiveInventoryWidget)
+	{
+		ActiveInventoryWidget->RemoveFromParent();
+		ActiveInventoryWidget = nullptr;
+	}
+	if (ActiveCharacterSheetWidget)
+	{
+		ActiveCharacterSheetWidget->RemoveFromParent();
+		ActiveCharacterSheetWidget = nullptr;
+	}
 	if (UCWUIManagerSubsystem* UIManager = UCWUIManagerSubsystem::Get(this))
 	{
 		UIManager->ReleaseHUDWidget();
@@ -263,9 +274,36 @@ void ACWHUD::HandleMouseClick()
 	// Phase 3 收口：全部模态交互点击已由 UCWHUDRootWidget 的 UMG 按钮直接接管，保留空实现以兼容旧输入绑定。
 }
 
+void ACWHUD::RecordCombatTarget(AActor* TargetActor, float Duration)
+{
+	if (ACWNPCCharacter* NPC = Cast<ACWNPCCharacter>(TargetActor))
+	{
+		LastCombatTarget = NPC;
+		LastCombatTargetTimer = FMath::Max(0.5f, Duration);
+	}
+}
+
+void ACWHUD::TickCombatTarget(float DeltaSeconds)
+{
+	if (LastCombatTargetTimer > 0.0f)
+	{
+		LastCombatTargetTimer -= DeltaSeconds;
+		if (LastCombatTargetTimer <= 0.0f || !LastCombatTarget.IsValid())
+		{
+			LastCombatTarget = nullptr;
+			LastCombatTargetTimer = 0.0f;
+		}
+	}
+}
+
 void ACWHUD::AddFloatingDamage(float InDamage, bool bInCrit, const FVector& InWorldLoc)
 {
 	UCWHUDCompassRenderer::AddFloatingDamage(this, InDamage, bInCrit, InWorldLoc);
+}
+
+void ACWHUD::AddCombatCallout(const FString& Label, FLinearColor Color, const FVector& InWorldLoc, bool bEmphasize)
+{
+	UCWHUDCompassRenderer::AddCombatCallout(this, Label, Color, InWorldLoc, bEmphasize);
 }
 
 void ACWHUD::ShowNotification(const FString& Message, FLinearColor Color, float Duration)
@@ -417,7 +455,10 @@ void ACWHUD::OpenQuestLog()
 void ACWHUD::CloseQuestLog()
 {
 	bIsQuestLogActive = false;
-	RestoreGameplayInputAfterJournal(this);
+	if (!IsAnyModalOpen())
+	{
+		RestoreGameplayInputAfterJournal(this);
+	}
 }
 
 void ACWHUD::ToggleMap()
@@ -447,7 +488,10 @@ void ACWHUD::OpenMap()
 void ACWHUD::CloseMap()
 {
 	bIsMapActive = false;
-	RestoreGameplayInputAfterJournal(this);
+	if (!IsAnyModalOpen())
+	{
+		RestoreGameplayInputAfterJournal(this);
+	}
 }
 
 void ACWHUD::OpenCharacterSheet()
@@ -537,8 +581,13 @@ void ACWHUD::ToggleCausalTelemetry()
 
 void ACWHUD::SetCausalTelemetryVisible(bool bVisible)
 {
-	bIsCausalTelemetryVisible = bVisible;
 	APlayerController* PC = GetOwningPlayerController();
+	if (bVisible && !PC)
+	{
+		bIsCausalTelemetryVisible = false;
+		return;
+	}
+	bIsCausalTelemetryVisible = bVisible;
 
 	if (bIsCausalTelemetryVisible)
 	{

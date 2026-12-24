@@ -491,6 +491,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CW|AI|Combat")
 	AActor* GetThreatActor() const { return ThreatActor.Get(); }
 
+	/** @brief 当前是否正与玩家处于对话交互中 */
+	UFUNCTION(BlueprintPure, Category = "CW|AI|Dialogue")
+	bool IsInDialogue() const { return CurrentDialoguePartner.IsValid(); }
+
 	/** @brief WP-09: 根据与玩家距离及交战态更新基于距离的 Tick 降频 (近景1x / 中远景0.2~0.5s) */
 	UFUNCTION(BlueprintCallable, Category = "CW|AI|Optimization")
 	void UpdateDistanceTickThrottling();
@@ -566,6 +570,7 @@ private:
 	float TwoBeatElapsed = 0.0f;
 	FName TwoBeatPresentationTag = NAME_None;
 	float DistanceThrottleSyncTimer = 0.0f;
+	float CombatPackageEvalCooldown = 0.0f;
 
 	void TickTwoBeatAction(float DeltaTime);
 };

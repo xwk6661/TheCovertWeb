@@ -333,9 +333,27 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 	BodyObj->SetNumberField(TEXT("temperature"), EffectiveTemp);
 	if (bDisableThinking)
 	{
-		TSharedRef<FJsonObject> TemplateKwargs = MakeShared<FJsonObject>();
-		TemplateKwargs->SetBoolField(TEXT("enable_thinking"), false);
-		BodyObj->SetObjectField(TEXT("chat_template_kwargs"), TemplateKwargs);
+		if (ApiEndpoint.Contains(TEXT("groq.com")) || ApiEndpoint.Contains(TEXT("cerebras.ai")))
+		{
+			BodyObj->SetStringField(TEXT("reasoning_effort"), TEXT("none"));
+		}
+		else if (ApiEndpoint.Contains(TEXT("googleapis.com")))
+		{
+			const FString Effort = ModelName.Contains(TEXT("gemini-3")) ? TEXT("minimal") : TEXT("none");
+			BodyObj->SetStringField(TEXT("reasoning_effort"), Effort);
+		}
+		else if (ApiEndpoint.Contains(TEXT("bigmodel.cn")))
+		{
+			TSharedRef<FJsonObject> ThinkingObj = MakeShared<FJsonObject>();
+			ThinkingObj->SetStringField(TEXT("type"), TEXT("disabled"));
+			BodyObj->SetObjectField(TEXT("thinking"), ThinkingObj);
+		}
+		else
+		{
+			TSharedRef<FJsonObject> TemplateKwargs = MakeShared<FJsonObject>();
+			TemplateKwargs->SetBoolField(TEXT("enable_thinking"), false);
+			BodyObj->SetObjectField(TEXT("chat_template_kwargs"), TemplateKwargs);
+		}
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Messages;
@@ -433,6 +451,14 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 		});
 
 	ActiveRequests.Add(ReqId, Request);
-	Request->ProcessRequest();
+	if (!Request->ProcessRequest())
+	{
+		ActiveRequests.Remove(ReqId);
+		UE_LOG(LogCW, Warning, TEXT("[LLMTransport] HTTP ProcessRequest() returned false for ReqId=%s"), *ReqId.ToString(EGuidFormats::Short));
+		if (Callback)
+		{
+			Callback(ReqId, false, -1, 0, TEXT("PROCESS_REQUEST_FAILED"));
+		}
+	}
 	return ReqId;
 }

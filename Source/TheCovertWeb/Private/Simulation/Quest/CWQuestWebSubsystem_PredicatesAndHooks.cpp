@@ -331,7 +331,22 @@ bool UCWQuestWebSubsystem::ExecuteHookSelection(
 		}
 	}
 
-	// 2. 通过单写者落地效果谓词
+	// 2. 先通过乐观锁原子提交 ConsumeHook（避免先发世界事件重入推进任务并自增 QuestEpoch，导致后续 ConsumeHook 因 Epoch 过期被拒）
+	FCWQuestMutationBatch Batch;
+	Batch.PrimaryQuestID = FoundQuestID;
+	Batch.ExpectedQuestEpoch = FoundEpoch;
+	FCWQuestMutationAction ConsumeAct;
+	ConsumeAct.ActionType = ECWQuestMutationActionType::ConsumeHook;
+	ConsumeAct.QuestID = FoundQuestID;
+	ConsumeAct.HookID = HookID;
+	ConsumeAct.ReasonOrSummary = FString::Printf(TEXT("Hook executed by %s"), *Who.ToString());
+	Batch.Actions.Add(ConsumeAct);
+	if (MatchedHook.bOneShot && !EffectiveSim->CommitQuestMutationBatch(Batch))
+	{
+		return false;
+	}
+
+	// 3. 通过单写者落地效果谓词
 	const FCWStructuredPredicate& Eff = MatchedHook.OnSelectEffectPredicate;
 	if (!Eff.TagOrKey.IsNone() || !Eff.SubjectID.IsNone())
 	{
@@ -368,7 +383,9 @@ bool UCWQuestWebSubsystem::ExecuteHookSelection(
 			EffectiveSim->SetZoneFlag(Eff.SubjectID, Eff.TagOrKey, Eff.ExpectedValue);
 			break;
 		case ECWPredicateOp::FactionRelationGE:
-			EffectiveSim->ModifyFactionReputation(Eff.SubjectID, Eff.Threshold != 0 ? Eff.Threshold : 15);
+			EffectiveSim->ModifyFactionReputation(
+				Eff.TargetID.IsNone() ? Eff.SubjectID : Eff.TargetID,
+				Eff.Threshold != 0 ? Eff.Threshold : 15);
 			break;
 		case ECWPredicateOp::NPCBeliefMatches:
 			if (!Eff.SubjectID.IsNone())
@@ -394,21 +411,13 @@ bool UCWQuestWebSubsystem::ExecuteHookSelection(
 		}
 	}
 
-	// 3. 原子提交 ConsumeHook 并广播任务状态重估
-	FCWQuestMutationBatch Batch;
-	Batch.PrimaryQuestID = FoundQuestID;
-	Batch.ExpectedQuestEpoch = FoundEpoch;
-	FCWQuestMutationAction ConsumeAct;
-	ConsumeAct.ActionType = ECWQuestMutationActionType::ConsumeHook;
-	ConsumeAct.QuestID = FoundQuestID;
-	ConsumeAct.HookID = HookID;
-	ConsumeAct.ReasonOrSummary = FString::Printf(TEXT("Hook executed by %s"), *Who.ToString());
-	Batch.Actions.Add(ConsumeAct);
-	EffectiveSim->CommitQuestMutationBatch(Batch);
+	if (!MatchedHook.bOneShot)
+	{
+		EffectiveSim->CommitQuestMutationBatch(Batch);
+	}
 
 	OutReactionText = MatchedHook.ImmediateNPCReaction.ToString();
 	EvaluateAllActiveQuests();
-	OnQuestWebUpdated.Broadcast();
 	return true;
 }
 
@@ -432,7 +441,10 @@ bool UCWQuestWebSubsystem::TryForceSkipObjective(FName QuestID, FName ObjectiveI
 		{
 			continue;
 		}
-		if (Obj.JumpablePolicy == ECWJumpablePolicy::Forbidden)
+		if (Obj.JumpablePolicy == ECWJumpablePolicy::Forbidden ||
+			Obj.State == ECWQuestObjectiveState::Completed ||
+			Obj.State == ECWQuestObjectiveState::SkippedResolved ||
+			Obj.State == ECWQuestObjectiveState::Invalidated)
 		{
 			return false;
 		}

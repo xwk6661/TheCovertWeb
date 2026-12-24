@@ -69,8 +69,9 @@ void UCWCharacterSheetController::BindToEvents()
 			this, &UCWCharacterSheetController::HandleSpecialStatsChanged);
 		Stats->OnCarryWeightChanged.AddDynamic(
 			this, &UCWCharacterSheetController::HandleCarryWeightChanged);
+		BoundStats = Stats;
+		bIsEventsBound = true;
 	}
-	bIsEventsBound = true;
 }
 
 void UCWCharacterSheetController::UnbindFromEvents()
@@ -79,13 +80,14 @@ void UCWCharacterSheetController::UnbindFromEvents()
 	{
 		return;
 	}
-	if (UCWSpecialStatsComponent* Stats = ResolveStats(View))
+	if (UCWSpecialStatsComponent* Stats = BoundStats.Get())
 	{
 		Stats->OnSpecialStatsChanged.RemoveDynamic(
 			this, &UCWCharacterSheetController::HandleSpecialStatsChanged);
 		Stats->OnCarryWeightChanged.RemoveDynamic(
 			this, &UCWCharacterSheetController::HandleCarryWeightChanged);
 	}
+	BoundStats.Reset();
 	bIsEventsBound = false;
 }
 

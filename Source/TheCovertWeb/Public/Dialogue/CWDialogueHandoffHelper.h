@@ -1,0 +1,387 @@
+// Copyright TheCovertWeb Project. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/CWContentPackTypes.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
+#include "Simulation/CWWorldState.h"
+#include "Simulation/Quest/CWQuestWebSubsystem.h"
+
+namespace CWDialogueHelper
+{
+	enum class ECWItemHandoffRole : uint8
+	{
+		None,
+		SelfIsRecipient,
+		OtherIsRecipient,
+		QuestKeyItemNoHook
+	};
+
+	struct FCWItemHandoffInfo
+	{
+		ECWItemHandoffRole Role = ECWItemHandoffRole::None;
+		FName ItemID = NAME_None;
+		FString ItemDisplayName;
+		FName QuestID = NAME_None;
+		FName HookID = NAME_None;
+		FString HookLabel;
+		FName RecipientNPCID = NAME_None;
+		FString RecipientDisplayName;
+		bool bRecipientSameFaction = false;
+		bool bSpeakerInSameQuest = false;
+	};
+
+	inline const TCHAR* FormatItemHandoffRoleCode(ECWItemHandoffRole Role)
+	{
+		switch (Role)
+		{
+		case ECWItemHandoffRole::SelfIsRecipient:    return TEXT("self_recipient");
+		case ECWItemHandoffRole::OtherIsRecipient:   return TEXT("other_recipient");
+		case ECWItemHandoffRole::QuestKeyItemNoHook: return TEXT("related_only");
+		case ECWItemHandoffRole::None:
+		default:                                     return TEXT("none");
+		}
+	}
+
+	inline bool IsQuestRelatedToNPC(const FCWContentQuestFrameSpec& QSpec, FName NPCID, FName FactionTag)
+	{
+		return QSpec.InvolvedNPCs.Contains(NPCID)
+			|| (!FactionTag.IsNone() && QSpec.InvolvedFactions.Contains(FactionTag));
+	}
+
+	inline bool IsCurrencyItem(const UCWContentRegistrySubsystem* Reg, FName ItemID)
+	{
+		if (ItemID.IsNone())
+		{
+			return false;
+		}
+		if (ItemID == FName(TEXT("Item_PlayerCoins")))
+		{
+			return true;
+		}
+		if (Reg)
+		{
+			if (const FCWContentItemSpec* Spec = Reg->FindItemSpec(ItemID))
+			{
+				return Spec->CausalProperties.Contains(FName(TEXT("Currency")));
+			}
+		}
+		return false;
+	}
+
+	inline bool IsHookCurrentlyActionable(
+		const FCWDynamicInteractionHook& Hook,
+		const UCWWorldState* WS,
+		FName QuestID,
+		const UCWContentRegistrySubsystem* Reg)
+	{
+		if (Hook.bOneShot && Hook.bConsumed)
+		{
+			return false;
+		}
+		if (WS && !Hook.TargetNPCOrPropID.IsNone() && WS->IsEntityDead(Hook.TargetNPCOrPropID))
+		{
+			return false;
+		}
+		if (WS && Hook.InvalidationPredicateGroups.Num() > 0 &&
+			UCWQuestWebSubsystem::EvaluatePredicateGroups(Hook.InvalidationPredicateGroups, WS, QuestID, Reg))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	inline TArray<FCWItemHandoffInfo> ResolveAllActiveItemHandoffs(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName SpeakerNPCID,
+		FName SpeakerFactionTag,
+		FName FilterItemID = NAME_None)
+	{
+		TArray<FCWItemHandoffInfo> Results;
+		if (!WS || !Reg)
+		{
+			return Results;
+		}
+
+		TArray<FName> CandidateItemIDs;
+		if (!FilterItemID.IsNone())
+		{
+			if (!IsCurrencyItem(Reg, FilterItemID))
+			{
+				CandidateItemIDs.Add(FilterItemID);
+			}
+		}
+		else if (const FCWItemStackContainer* Bag = WS->FindContainer(FName(TEXT("Player_Inventory"))))
+		{
+			for (const FCWItemStack& Stack : Bag->Stacks)
+			{
+				if (Stack.Count > 0 && !Stack.ItemID.IsNone() && !IsCurrencyItem(Reg, Stack.ItemID))
+				{
+					CandidateItemIDs.AddUnique(Stack.ItemID);
+				}
+			}
+		}
+
+		if (CandidateItemIDs.Num() == 0)
+		{
+			return Results;
+		}
+
+		TMap<FName, FCWItemHandoffInfo> BestByItem;
+		TMap<FName, int32> BestScoreByItem;
+
+		// First pass: actionable handoff hooks across ALL active quests
+		for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+		{
+			const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+			if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active)
+			{
+				continue;
+			}
+			const bool bSpeakerRelated = IsQuestRelatedToNPC(QSpec, SpeakerNPCID, SpeakerFactionTag);
+
+			for (const FCWQuestObjectiveRecord& ObjRec : QState->Objectives)
+			{
+				if (ObjRec.State != ECWQuestObjectiveState::Active &&
+					ObjRec.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+				{
+					continue;
+				}
+
+				for (const FCWDynamicInteractionHook& Hook : ObjRec.InteractionHooks)
+				{
+					if (Hook.RequiredItemOrFactID.IsNone() || Hook.TargetNPCOrPropID.IsNone())
+					{
+						continue;
+					}
+					if (!CandidateItemIDs.Contains(Hook.RequiredItemOrFactID))
+					{
+						continue;
+					}
+					if (!IsHookCurrentlyActionable(Hook, WS, QSpec.QuestID, Reg))
+					{
+						continue;
+					}
+
+					FName RecipientFaction = NAME_None;
+					if (const FCWSceneNPCSpec* RecipSpec = Reg->FindNPCSpec(Hook.TargetNPCOrPropID))
+					{
+						RecipientFaction = RecipSpec->FactionTag;
+					}
+					else if (const FCWContentFactionSpec* FacSpec = Reg->FindFactionOfEntity(Hook.TargetNPCOrPropID))
+					{
+						RecipientFaction = FacSpec->FactionID;
+					}
+
+					const bool bIsSelf = (Hook.TargetNPCOrPropID == SpeakerNPCID);
+					const bool bSameFaction = !SpeakerFactionTag.IsNone()
+						&& !RecipientFaction.IsNone()
+						&& (RecipientFaction == SpeakerFactionTag);
+
+					// Check hooks across ALL active quests even if speaker is outside InvolvedNPCs
+					// whenever the recipient is the speaker or shares the speaker's faction.
+					if (!bSpeakerRelated && !bIsSelf && !bSameFaction)
+					{
+						continue;
+					}
+
+					const int32 Score = bIsSelf
+						? (300 + (bSpeakerRelated ? 10 : 0))
+						: (200 + (bSameFaction ? 20 : 0) + (bSpeakerRelated ? 10 : 0));
+
+					if (Score > BestScoreByItem.FindRef(Hook.RequiredItemOrFactID))
+					{
+						FCWItemHandoffInfo Info;
+						Info.Role = bIsSelf ? ECWItemHandoffRole::SelfIsRecipient : ECWItemHandoffRole::OtherIsRecipient;
+						Info.ItemID = Hook.RequiredItemOrFactID;
+						Info.ItemDisplayName = Reg->ResolveEntityDisplayName(Info.ItemID);
+						Info.QuestID = QSpec.QuestID;
+						Info.HookID = Hook.HookID;
+						Info.HookLabel = Hook.PlayerOptionLabel.ToString();
+						Info.RecipientNPCID = Hook.TargetNPCOrPropID;
+						Info.RecipientDisplayName = Reg->ResolveEntityDisplayName(Info.RecipientNPCID);
+						Info.bRecipientSameFaction = bSameFaction;
+						Info.bSpeakerInSameQuest = bSpeakerRelated;
+
+						BestScoreByItem.Add(Info.ItemID, Score);
+						BestByItem.Add(Info.ItemID, MoveTemp(Info));
+					}
+				}
+			}
+		}
+
+		// Second pass: quest key items without any live hook (only when speaker is related to the quest)
+		for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+		{
+			const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+			if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active)
+			{
+				continue;
+			}
+			if (!IsQuestRelatedToNPC(QSpec, SpeakerNPCID, SpeakerFactionTag))
+			{
+				continue;
+			}
+			for (const FName& ItemID : CandidateItemIDs)
+			{
+				if (BestByItem.Contains(ItemID))
+				{
+					continue;
+				}
+				if (QSpec.KeyItemTags.Contains(ItemID))
+				{
+					FCWItemHandoffInfo Info;
+					Info.Role = ECWItemHandoffRole::QuestKeyItemNoHook;
+					Info.ItemID = ItemID;
+					Info.ItemDisplayName = Reg->ResolveEntityDisplayName(ItemID);
+					Info.QuestID = QSpec.QuestID;
+					Info.bSpeakerInSameQuest = true;
+
+					BestScoreByItem.Add(ItemID, 100);
+					BestByItem.Add(ItemID, MoveTemp(Info));
+				}
+			}
+		}
+
+		BestByItem.GenerateValueArray(Results);
+		auto RoleRank = [](ECWItemHandoffRole Role) -> int32
+		{
+			switch (Role)
+			{
+			case ECWItemHandoffRole::SelfIsRecipient:    return 0;
+			case ECWItemHandoffRole::OtherIsRecipient:   return 1;
+			case ECWItemHandoffRole::QuestKeyItemNoHook: return 2;
+			case ECWItemHandoffRole::None:
+			default:                                     return 3;
+			}
+		};
+
+		Results.Sort([&](const FCWItemHandoffInfo& A, const FCWItemHandoffInfo& B)
+		{
+			const int32 RankA = RoleRank(A.Role);
+			const int32 RankB = RoleRank(B.Role);
+			if (RankA != RankB) { return RankA < RankB; }
+			if (A.bRecipientSameFaction != B.bRecipientSameFaction) { return A.bRecipientSameFaction; }
+			if (A.bSpeakerInSameQuest != B.bSpeakerInSameQuest) { return A.bSpeakerInSameQuest; }
+			return A.ItemID.LexicalLess(B.ItemID);
+		});
+		return Results;
+	}
+
+	inline FCWItemHandoffInfo ResolveActiveItemHandoff(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName SpeakerNPCID,
+		FName SpeakerFactionTag,
+		FName FilterItemID = NAME_None)
+	{
+		const TArray<FCWItemHandoffInfo> All = ResolveAllActiveItemHandoffs(WS, Reg, SpeakerNPCID, SpeakerFactionTag, FilterItemID);
+		return All.Num() > 0 ? All[0] : FCWItemHandoffInfo();
+	}
+
+	inline FString ResolveQuestStakeHint(
+		const FCWContentQuestFrameSpec& QSpec,
+		const FCWQuestRuntimeState& QState,
+		FName NPCID,
+		FName FactionTag)
+	{
+		if (QState.Lifecycle == ECWQuestLifecycle::Resolved)
+		{
+			if (const FString* Hint = QSpec.ResolvedNPCStakeHints.Find(NPCID))
+			{
+				if (!Hint->IsEmpty()) { return *Hint; }
+			}
+			if (!FactionTag.IsNone())
+			{
+				if (const FString* Hint = QSpec.ResolvedNPCStakeHints.Find(FactionTag))
+				{
+					if (!Hint->IsEmpty()) { return *Hint; }
+				}
+			}
+			return FString::Printf(TEXT("「%s」已处理完毕，先前的短缺或危机已经解除。"), *QSpec.Title);
+		}
+		if (QState.Lifecycle == ECWQuestLifecycle::Failed)
+		{
+			return FString::Printf(TEXT("「%s」已告吹或失效，需按眼下局面另作打算。"), *QSpec.Title);
+		}
+
+		if (const FString* Hint = QSpec.NPCStakeHints.Find(NPCID))
+		{
+			if (!Hint->IsEmpty()) { return *Hint; }
+		}
+		if (!FactionTag.IsNone())
+		{
+			if (const FString* Hint = QSpec.NPCStakeHints.Find(FactionTag))
+			{
+				if (!Hint->IsEmpty()) { return *Hint; }
+			}
+		}
+		return FString();
+	}
+
+	inline bool HasAnyRelatedQuestMutatedFromInitial(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName NPCID,
+		FName FactionTag)
+	{
+		if (!WS || !Reg)
+		{
+			return false;
+		}
+		for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+		{
+			if (!IsQuestRelatedToNPC(QSpec, NPCID, FactionTag))
+			{
+				continue;
+			}
+			const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+			if (!QState)
+			{
+				continue;
+			}
+			if (QState->Lifecycle == ECWQuestLifecycle::Resolved ||
+				QState->Lifecycle == ECWQuestLifecycle::Failed ||
+				QState->Lifecycle != UCWQuestWebSubsystem::ParseLifecycle(QSpec.InitialLifecycle))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	inline uint32 BuildQuestStateSignature(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName NPCID,
+		FName FactionTag)
+	{
+		uint32 Hash = 0;
+		if (WS && Reg)
+		{
+			for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+			{
+				if (!IsQuestRelatedToNPC(QSpec, NPCID, FactionTag))
+				{
+					continue;
+				}
+				const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+				if (!QState)
+				{
+					continue;
+				}
+				Hash = HashCombine(Hash, GetTypeHash(QSpec.QuestID));
+				Hash = HashCombine(Hash, static_cast<uint32>(QState->Lifecycle));
+				Hash = HashCombine(Hash, static_cast<uint32>(QState->QuestEpoch));
+				for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+				{
+					Hash = HashCombine(Hash, GetTypeHash(Obj.ObjectiveID));
+					Hash = HashCombine(Hash, static_cast<uint32>(Obj.State));
+				}
+			}
+		}
+		return (Hash == 0) ? 1u : Hash;
+	}
+}

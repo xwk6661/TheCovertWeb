@@ -121,9 +121,9 @@ ACWNPCCharacter::ACWNPCCharacter()
 	// 7. 骨骼网格由 BeginPlay -> ApplyProjectVisualProfile() 依据 NPCVisualProfile 视觉档案注入
 	//    （构造期零 ConstructorHelpers、零同步加载）
 
-	// 8. 骨骼网格体挂接的真实武器网格组件 (与玩家同款)
+	// 8. 骨骼网格体挂接的真实武器网格组件 (构造期尚无骨骼网格，待 ApplyProjectVisualProfile 挂载后再绑定 hand_r)
 	EquippedWeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("EquippedWeaponMesh"));
-	EquippedWeaponMesh->SetupAttachment(GetMesh(), FName(TEXT("hand_r")));
+	EquippedWeaponMesh->SetupAttachment(GetMesh());
 	EquippedWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 }
@@ -179,6 +179,10 @@ void ACWNPCCharacter::ApplyProjectVisualProfile()
 	if (UnarmedAnimBPClass && !GetMesh()->GetAnimInstance())
 	{
 		GetMesh()->SetAnimInstanceClass(UnarmedAnimBPClass);
+	}
+	if (EquippedWeaponMesh && GetMesh()->DoesSocketExist(FName(TEXT("hand_r"))))
+	{
+		EquippedWeaponMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FName(TEXT("hand_r")));
 	}
 }
 
@@ -462,53 +466,26 @@ void ACWNPCCharacter::InitializeDialogue()
 
 void ACWNPCCharacter::ApplyVisualRolePieces()
 {
-	if (VisualRolePieces.Num() == 0 || !GetMesh())
+	if (!GetMesh())
 	{
 		return;
 	}
-	if (UMaterialInstanceDynamic* SkelMat = GetMesh()->CreateAndSetMaterialInstanceDynamic(0))
+	// 全槽位应用阵营着色（Manny 真实材质参数：Paint Tint / LogoTint / EmissivePower），
+	// 不再额外挂载容易在跪姿/交互动作下穿模悬空的旧版方块披风与领饰。
+	const FLinearColor AccentColor = FMath::Lerp(AvatarBaseColor, FLinearColor::White, 0.35f);
+	for (int32 MatIdx = 0; MatIdx < GetMesh()->GetNumMaterials(); ++MatIdx)
 	{
-		SkelMat->SetVectorParameterValue(TEXT("Tint"), AvatarBaseColor);
-		SkelMat->SetVectorParameterValue(TEXT("BaseColor"), AvatarBaseColor);
-	}
-	// 白盒网格与基材统一由 UCWProjectSettings 下发（Data|Whitebox）
-	const UCWProjectSettings* Settings = UCWProjectSettings::Get();
-	UStaticMesh* CubeAsset = Settings ? Settings->ResolveWhiteboxMesh(ECWWhiteboxShape::Cube) : nullptr;
-	UStaticMesh* CylAsset = Settings ? Settings->ResolveWhiteboxMesh(ECWWhiteboxShape::Cylinder) : nullptr;
-	UMaterialInterface* BaseColorMat = Settings ? Settings->ResolveWhiteboxBaseMaterial() : nullptr;
-	for (const FCWContentVisualRolePiece& Piece : VisualRolePieces)
-	{
-		const FName Socket = Piece.SocketName.IsNone() ? FName(TEXT("spine_03")) : Piece.SocketName;
-		UStaticMesh* MeshAsset = Piece.MeshShape.Equals(TEXT("Cylinder"), ESearchCase::IgnoreCase) ? CylAsset : CubeAsset;
-		if (!MeshAsset || !GetMesh()->DoesSocketExist(Socket))
+		if (UMaterialInstanceDynamic* SkelMat = GetMesh()->CreateAndSetMaterialInstanceDynamic(MatIdx))
 		{
-			continue;
-		}
-		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Piece.PartName.IsNone() ? FName(TEXT("RolePiece")) : Piece.PartName);
-		if (!Comp)
-		{
-			continue;
-		}
-		Comp->SetStaticMesh(MeshAsset);
-		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Comp->RegisterComponent();
-		Comp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
-		Comp->SetRelativeLocation(Piece.Offset);
-		Comp->SetRelativeRotation(Piece.Rotation);
-		Comp->SetRelativeScale3D(Piece.Scale);
-		if (BaseColorMat)
-		{
-			if (UMaterialInstanceDynamic* Dyn = UMaterialInstanceDynamic::Create(BaseColorMat, this))
-			{
-				const FLinearColor PieceCol = Piece.bUseAvatarTint ? (AvatarBaseColor * Piece.AvatarTintScale) : Piece.Color;
-				Dyn->SetVectorParameterValue(TEXT("Color"), PieceCol);
-				Dyn->SetVectorParameterValue(TEXT("BaseColor"), PieceCol);
-				Dyn->SetScalarParameterValue(TEXT("Roughness"), Piece.Roughness);
-				Dyn->SetScalarParameterValue(TEXT("Metallic"), Piece.Metallic);
-				Comp->SetMaterial(0, Dyn);
-			}
+			SkelMat->SetVectorParameterValue(TEXT("Paint Tint"), AvatarBaseColor);
+			SkelMat->SetVectorParameterValue(TEXT("LogoTint"), AccentColor);
+			SkelMat->SetScalarParameterValue(TEXT("EmissivePower"), 3.5f);
+			SkelMat->SetVectorParameterValue(TEXT("Tint"), AvatarBaseColor);
+			SkelMat->SetVectorParameterValue(TEXT("BaseColor"), AvatarBaseColor);
 		}
 	}
+	// 基色变更后重置动态材质缓存，确保受击/前摇闪烁结束时精准恢复到角色原色
+	bBodyFlashMatsInitialized = false;
 }
 
 
@@ -524,33 +501,8 @@ void ACWNPCCharacter::Tick(float DeltaTime)
 		return;
 	}
 
-	// 0. 受创材质红闪恢复管理
-	if (DamageFlashTimer > 0.0f)
-	{
-		DamageFlashTimer -= DeltaTime;
-		if (DamageFlashTimer <= 0.0f)
-		{
-			if (AvatarMesh)
-			{
-				UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0));
-				if (DynMat)
-				{
-					if (CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee)
-					{
-						DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.15f, 0.15f));
-					}
-					else if (CurrentBehaviorPackage == ECWNPCBehaviorPackage::Yield_OpenGate)
-					{
-						DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.2f, 0.65f, 0.35f));
-					}
-					else
-					{
-						DynMat->SetVectorParameterValue(TEXT("Color"), AvatarBaseColor);
-					}
-				}
-			}
-		}
-	}
+	// 0. 受击高光 / 出招前摇警示 / 破防处决窗口脉冲着色管理
+	UpdateBodyVisualFlash(DeltaTime);
 
 	// 1. 近战攻击表现与伤害判定（骨骼动画由蒙太奇驱动，白盒模式回退到圆柱挥砍）
 	if (bIsNPCAttacking)
@@ -660,4 +612,219 @@ void ACWNPCCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 		return;
 	}
 	Super::CalcCamera(DeltaTime, OutResult);
+}
+
+void ACWNPCCharacter::EnsureBodyFlashMaterials()
+{
+	if (bBodyFlashMatsInitialized)
+	{
+		return;
+	}
+	bBodyFlashMatsInitialized = true;
+	BodyFlashMaterials.Reset();
+	BodyFlashBaseTints.Reset();
+	BodyFlashBaseColors.Reset();
+	BodyFlashBaseLogoTints.Reset();
+	BodyFlashBaseEmissivePowers.Reset();
+	BodyFlashParamMask.Reset();
+	if (USkeletalMeshComponent* SkelMesh = GetMesh())
+	{
+		const int32 NumMats = SkelMesh->GetNumMaterials();
+		BodyFlashMaterials.Reserve(NumMats);
+		BodyFlashBaseTints.Reserve(NumMats);
+		BodyFlashBaseColors.Reserve(NumMats);
+		BodyFlashBaseLogoTints.Reserve(NumMats);
+		BodyFlashBaseEmissivePowers.Reserve(NumMats);
+		BodyFlashParamMask.Reserve(NumMats);
+		for (int32 i = 0; i < NumMats; ++i)
+		{
+			UMaterialInstanceDynamic* Dyn = Cast<UMaterialInstanceDynamic>(SkelMesh->GetMaterial(i));
+			if (!Dyn && SkelMesh->GetMaterial(i))
+			{
+				Dyn = SkelMesh->CreateAndSetMaterialInstanceDynamic(i);
+			}
+			if (Dyn)
+			{
+				FLinearColor BasePaintTint = FLinearColor::White;
+				FLinearColor BaseCol = FLinearColor::White;
+				FLinearColor BaseLogo = FLinearColor::White;
+				float BaseEmissive = 1.0f;
+				uint8 Mask = 0;
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Paint Tint"))), BasePaintTint))
+				{
+					Mask |= 1;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("BaseColor"))), BaseCol))
+				{
+					Mask |= 2;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Tint"))), BasePaintTint))
+				{
+					Mask |= 4;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("LogoTint"))), BaseLogo))
+				{
+					Mask |= 8;
+				}
+				if (Dyn->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("EmissivePower"))), BaseEmissive))
+				{
+					Mask |= 16;
+				}
+				BodyFlashMaterials.Add(Dyn);
+				BodyFlashBaseTints.Add(BasePaintTint);
+				BodyFlashBaseColors.Add(BaseCol);
+				BodyFlashBaseLogoTints.Add(BaseLogo);
+				BodyFlashBaseEmissivePowers.Add(BaseEmissive);
+				BodyFlashParamMask.Add(Mask);
+			}
+		}
+	}
+}
+
+void ACWNPCCharacter::ApplyBodyBlendColor(const FLinearColor& OverlayColor, float Alpha, float EmissiveBoost)
+{
+	const float Clamped = FMath::Clamp(Alpha, 0.0f, 1.0f);
+	for (int32 i = 0; i < BodyFlashMaterials.Num(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Dyn = BodyFlashMaterials[i])
+		{
+			const uint8 Mask = BodyFlashParamMask.IsValidIndex(i) ? BodyFlashParamMask[i] : 0;
+			const FLinearColor BaseTint = BodyFlashBaseTints.IsValidIndex(i) ? BodyFlashBaseTints[i] : FLinearColor::White;
+			const FLinearColor BlendedTint = FMath::Lerp(BaseTint, OverlayColor, Clamped);
+			if (Mask & 1) { Dyn->SetVectorParameterValue(TEXT("Paint Tint"), BlendedTint); }
+			if (Mask & 4) { Dyn->SetVectorParameterValue(TEXT("Tint"), BlendedTint); }
+			if (Mask & 2)
+			{
+				const FLinearColor BaseCol = BodyFlashBaseColors.IsValidIndex(i) ? BodyFlashBaseColors[i] : FLinearColor::White;
+				Dyn->SetVectorParameterValue(TEXT("BaseColor"), FMath::Lerp(BaseCol, OverlayColor, Clamped));
+			}
+			if (Mask & 8)
+			{
+				const FLinearColor BaseLogo = BodyFlashBaseLogoTints.IsValidIndex(i) ? BodyFlashBaseLogoTints[i] : FLinearColor::White;
+				Dyn->SetVectorParameterValue(TEXT("LogoTint"), FMath::Lerp(BaseLogo, OverlayColor, Clamped));
+			}
+			if (Mask & 16)
+			{
+				const float BaseEmissive = BodyFlashBaseEmissivePowers.IsValidIndex(i) ? BodyFlashBaseEmissivePowers[i] : 1.0f;
+				Dyn->SetScalarParameterValue(TEXT("EmissivePower"), FMath::Lerp(BaseEmissive, FMath::Max(BaseEmissive, EmissiveBoost), Clamped));
+			}
+		}
+	}
+}
+
+void ACWNPCCharacter::RestoreBodyBaseMaterials()
+{
+	ApplyBodyBlendColor(FLinearColor::White, 0.0f);
+	if (AvatarMesh)
+	{
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0)))
+		{
+			if (CurrentBehaviorPackage == ECWNPCBehaviorPackage::Combat_Melee)
+			{
+				DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.15f, 0.15f));
+			}
+			else if (CurrentBehaviorPackage == ECWNPCBehaviorPackage::Yield_OpenGate)
+			{
+				DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.2f, 0.65f, 0.35f));
+			}
+			else
+			{
+				DynMat->SetVectorParameterValue(TEXT("Color"), AvatarBaseColor);
+			}
+		}
+	}
+}
+
+void ACWNPCCharacter::TriggerBodyVisualFlash(const FLinearColor& FlashColor, float Duration)
+{
+	EnsureBodyFlashMaterials();
+	ActiveBodyFlashColor = FlashColor;
+	ActiveBodyFlashDuration = FMath::Max(0.05f, Duration);
+	DamageFlashTimer = ActiveBodyFlashDuration;
+	bHasBodyFlashActive = true;
+	ApplyBodyBlendColor(FlashColor, 1.0f);
+	if (AvatarMesh)
+	{
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0)))
+		{
+			DynMat->SetVectorParameterValue(TEXT("Color"), FlashColor);
+		}
+	}
+}
+
+void ACWNPCCharacter::SetBodyTelegraphTint(const FLinearColor& TintColor, bool bEnable)
+{
+	if (!bEnable)
+	{
+		if (bHasTelegraphTint)
+		{
+			bHasTelegraphTint = false;
+			if (!bHasBodyFlashActive && !bWasPoiseBreakPulsing)
+			{
+				RestoreBodyBaseMaterials();
+			}
+		}
+		return;
+	}
+	EnsureBodyFlashMaterials();
+	bHasTelegraphTint = true;
+	ActiveTelegraphColor = TintColor;
+	if (!bHasBodyFlashActive)
+	{
+		ApplyBodyBlendColor(TintColor, 0.85f);
+		if (AvatarMesh)
+		{
+			if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0)))
+			{
+				DynMat->SetVectorParameterValue(TEXT("Color"), TintColor);
+			}
+		}
+	}
+}
+
+void ACWNPCCharacter::UpdateBodyVisualFlash(float DeltaTime)
+{
+	const bool bIsPoiseBroken = CombatComponent && CombatComponent->CurrentCombatState == ECWCombatActionState::PoiseBroken;
+	if (DamageFlashTimer > 0.0f || bHasBodyFlashActive)
+	{
+		DamageFlashTimer = FMath::Max(0.0f, DamageFlashTimer - DeltaTime);
+		const float Alpha = (ActiveBodyFlashDuration > KINDA_SMALL_NUMBER)
+			? FMath::Clamp(DamageFlashTimer / ActiveBodyFlashDuration, 0.0f, 1.0f)
+			: 0.0f;
+		if (DamageFlashTimer > 0.0f)
+		{
+			ApplyBodyBlendColor(ActiveBodyFlashColor, Alpha * Alpha);
+			return;
+		}
+		bHasBodyFlashActive = false;
+		if (!bHasTelegraphTint && !bIsPoiseBroken)
+		{
+			RestoreBodyBaseMaterials();
+		}
+	}
+
+	if (bIsPoiseBroken)
+	{
+		EnsureBodyFlashMaterials();
+		bWasPoiseBreakPulsing = true;
+		PoiseBreakPulseTime += DeltaTime;
+		const float Pulse = 0.55f + 0.45f * FMath::Sin(PoiseBreakPulseTime * 14.0f);
+		ApplyBodyBlendColor(FLinearColor(1.0f, 0.72f, 0.08f), Pulse, 22.0f);
+		return;
+	}
+
+	if (bWasPoiseBreakPulsing)
+	{
+		bWasPoiseBreakPulsing = false;
+		PoiseBreakPulseTime = 0.0f;
+		if (!bHasTelegraphTint)
+		{
+			RestoreBodyBaseMaterials();
+		}
+	}
+
+	if (bHasTelegraphTint)
+	{
+		ApplyBodyBlendColor(ActiveTelegraphColor, 0.85f);
+	}
 }

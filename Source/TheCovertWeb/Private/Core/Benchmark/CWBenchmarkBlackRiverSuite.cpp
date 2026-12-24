@@ -4,6 +4,7 @@
 #include "Core/Benchmark/CWBenchmarkSuiteBase.h"
 #include "Core/CWBenchmarkRunner.h"
 #include "Core/CWSaveManager.h"
+#include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 
 namespace
@@ -93,13 +94,41 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			H.PlayerChar->SpecialStats->SkillLevelUpPoints.FindOrAdd(FName(TEXT("Speech"))) = 20;
 		}
 
+		// 币种（行省银币）绝不可被误判为交付给黑尔/玛伦的任务道具
+		const CWDialogueHelper::FCWItemHandoffInfo TomaCoinHandoff = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), FName(TEXT("NPC_InnkeeperToma")), FName(TEXT("Faction.Caravan")), BRCoinsItem);
+		const CWDialogueHelper::FCWItemHandoffInfo VanceLedgerHandoff = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), Vance->NPCID, FName(TEXT("Faction.Lordship")), FName(TEXT("Item_CaravanLedger")));
+		const bool bHandoffOk = (TomaCoinHandoff.Role == CWDialogueHelper::ECWItemHandoffRole::None)
+			&& (VanceLedgerHandoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient);
+
 		FString OutLine;
 		const bool bChose = H.RunDialogueChoice(Vance, FName(TEXT("Hook_Hook_Vance_AccuseOrin")), OutLine);
+		const bool bLedgerConsumed = !H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_CaravanLedger")));
 		const FCWQuestRuntimeState* Q1 = H.WS()->FindQuestState(FName(TEXT("Q1_TradeDispute")));
 		const bool bResolved = Q1 && Q1->Lifecycle == ECWQuestLifecycle::Resolved
 			&& FCWContentPackTestHarness::IsHookConsumed(Q1, FName(TEXT("Hook_Vance_AccuseOrin")));
-		Detail = FString::Printf(TEXT("Chose=%d Q1Resolved=%d"), bChose ? 1 : 0, bResolved ? 1 : 0);
-		return bChose && bResolved;
+		const FCWBeliefSlice* VanceSlice = H.WS()->FindNPCBeliefSlice(Vance->NPCID);
+		const FCWBeliefEntry* VanceSusp = VanceSlice ? VanceSlice->Entries.Find(FName(TEXT("Belief.Vance.SuspiciousOfCaravan"))) : nullptr;
+		const bool bBeliefCleared = VanceSusp && VanceSusp->Value.Equals(TEXT("false"), ESearchCase::IgnoreCase);
+
+		// 同一对话会话内立即探询近况，不应再返回初始封锁台词
+		FString SameSessionStatus;
+		const TArray<FCWDialogueChoice> PostChoices = Vance->DialogueSession->GetAvailableChoices();
+		for (int32 i = 0; i < PostChoices.Num(); ++i)
+		{
+			if (PostChoices[i].ChoiceID == FName(TEXT("Dyn_AskStatus")))
+			{
+				Vance->DialogueSession->ChooseOption(i);
+				SameSessionStatus = Vance->DialogueSession->GetCurrentDialogueFullText();
+				break;
+			}
+		}
+		const bool bStatusUpdated = !SameSessionStatus.IsEmpty() && !SameSessionStatus.Contains(TEXT("依旧封锁"));
+
+		Detail = FString::Printf(TEXT("Handoff=%d Chose=%d Consumed=%d Q1Resolved=%d BeliefCleared=%d StatusUpdated=%d"),
+			bHandoffOk ? 1 : 0, bChose ? 1 : 0, bLedgerConsumed ? 1 : 0, bResolved ? 1 : 0, bBeliefCleared ? 1 : 0, bStatusUpdated ? 1 : 0);
+		return bHandoffOk && bChose && bLedgerConsumed && bResolved && bBeliefCleared && bStatusUpdated;
 	});
 
 	OutReport.RunCase(TEXT("BR-03_TradeAndBribeRules"), [&](FString& Detail) -> bool
@@ -133,13 +162,45 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 	OutReport.RunCase(TEXT("BR-04_Q2_HerbDestructionTruth"), [&](FString& Detail) -> bool
 	{
 		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
+
+		// 验证全部关键物品交付归属（接收方自认、非接收方引导至正确收件人、不出现错误兜底）
+		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
+		ACWNPCCharacter* Lina = H.FindNPC(FName(TEXT("NPC_ApprenticeLina")));
+		bool bDialogueHandoffOk = false;
+		if (Sera && Lina && H.PlayerChar)
+		{
+			if (!Sera->DialogueSession) { Sera->InitializeDialogue(); }
+			if (!Lina->DialogueSession) { Lina->InitializeDialogue(); }
+			Sera->DialogueSession->StartSession(Sera, H.PlayerChar);
+			const FString SeraLine = Sera->DialogueSession->GetCurrentDialogueFullText();
+			Sera->DialogueSession->EndSession();
+
+			Lina->DialogueSession->StartSession(Lina, H.PlayerChar);
+			const FString LinaLine = Lina->DialogueSession->GetCurrentDialogueFullText();
+			Lina->DialogueSession->EndSession();
+
+			const CWDialogueHelper::FCWItemHandoffInfo AltHerb = CWDialogueHelper::ResolveActiveItemHandoff(
+				H.WS(), H.Reg(), FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Faction.Herbalist")), FName(TEXT("Item_BlackMarketHerbs")));
+			const CWDialogueHelper::FCWItemHandoffInfo BribeNote = CWDialogueHelper::ResolveActiveItemHandoff(
+				H.WS(), H.Reg(), FName(TEXT("NPC_CaptainVance")), FName(TEXT("Faction.Lordship")), FName(TEXT("Item_DockBribeNote")));
+			const CWDialogueHelper::FCWItemHandoffInfo TaxSeal = CWDialogueHelper::ResolveActiveItemHandoff(
+				H.WS(), H.Reg(), FName(TEXT("NPC_CaptainVance")), FName(TEXT("Faction.Lordship")), FName(TEXT("Item_TaxSealCopy")));
+
+			bDialogueHandoffOk = SeraLine.Contains(TEXT("交给我"))
+				&& !SeraLine.Contains(TEXT("若是要交付的人在这边"))
+				&& LinaLine.Contains(TEXT("塞拉"))
+				&& AltHerb.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+				&& BribeNote.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+				&& TaxSeal.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient;
+		}
+
 		const bool bDestroyed = H.Sim()->DestroyItemWithTruth(
 			BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")), 1, FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bTruthSet = H.WS()->IsWorldTruthTrue(FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bItemGone = !H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")));
-		Detail = FString::Printf(TEXT("Destroyed=%d TruthSet=%d ItemGone=%d"),
-			bDestroyed ? 1 : 0, bTruthSet ? 1 : 0, bItemGone ? 1 : 0);
-		return bDestroyed && bTruthSet && bItemGone;
+		Detail = FString::Printf(TEXT("Handoff=%d Destroyed=%d TruthSet=%d ItemGone=%d"),
+			bDialogueHandoffOk ? 1 : 0, bDestroyed ? 1 : 0, bTruthSet ? 1 : 0, bItemGone ? 1 : 0);
+		return bDialogueHandoffOk && bDestroyed && bTruthSet && bItemGone;
 	});
 
 	OutReport.RunCase(TEXT("BR-05_Q4_UpheavalConvergence"), [&](FString& Detail) -> bool
@@ -154,9 +215,51 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		const bool bFlagOk = H.WS()->GetZoneFlag(FName(TEXT("Zone_HerbalistShed")), FName(TEXT("SupplyStatus"))) == TEXT("Restored");
 		const FCWQuestRuntimeState* Q2 = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
 		const bool bQ2Resolved = Q2 && Q2->Lifecycle == ECWQuestLifecycle::Resolved;
-		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d"),
-			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0);
-		return bZoneCtrl && bFlagOk && bQ2Resolved;
+
+		auto IsBeliefFalse = [&](FName NPCID, FName Key) -> bool
+		{
+			const FCWBeliefSlice* Slice = H.WS()->FindNPCBeliefSlice(NPCID);
+			const FCWBeliefEntry* Entry = Slice ? Slice->Entries.Find(Key) : nullptr;
+			return Entry && Entry->Value.Equals(TEXT("false"), ESearchCase::IgnoreCase);
+		};
+		const bool bBeliefsCleared = IsBeliefFalse(FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Belief.Sera.NeedsHerbs")))
+			&& IsBeliefFalse(FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Belief.Sera.SupplyCritical")))
+			&& IsBeliefFalse(FName(TEXT("NPC_ApprenticeLina")), FName(TEXT("Belief.Lina.MarketPricesRising")));
+
+		FString SeraStatus;
+		FString LinaStatus;
+		const bool bSeraAsked = H.RunDialogueChoice(H.FindNPC(FName(TEXT("NPC_HerbalistSera"))), FName(TEXT("Dyn_AskStatus")), SeraStatus);
+		const bool bLinaAsked = H.RunDialogueChoice(H.FindNPC(FName(TEXT("NPC_ApprenticeLina"))), FName(TEXT("Dyn_AskStatus")), LinaStatus);
+		const bool bStatusFresh = bSeraAsked && bLinaAsked
+			&& !SeraStatus.Contains(TEXT("已经见底"))
+			&& !LinaStatus.Contains(TEXT("撑不过去"));
+
+		// 已解决后，学徒的筹药锚点与塞拉的急症/药材对比子锚点（即使父锚点已点过）均应隐藏
+		bool bResolvedAnchorsHidden = true;
+		if (ACWNPCCharacter* LinaNPC = H.FindNPC(FName(TEXT("NPC_ApprenticeLina"))))
+		{
+			for (const FCWDialogueChoice& C : LinaNPC->DialogueSession->GetAvailableChoices())
+			{
+				if (C.ChoiceID == FName(TEXT("Anchor_Anchor_Lina_AskHerbs"))) { bResolvedAnchorsHidden = false; }
+			}
+		}
+		if (ACWNPCCharacter* SeraNPC = H.FindNPC(FName(TEXT("NPC_HerbalistSera"))))
+		{
+			SeraNPC->DialogueSession->ChoicesTaken.Add(FName(TEXT("Anchor_Anchor_Sera_AskShortage")));
+			for (const FCWDialogueChoice& C : SeraNPC->DialogueSession->GetAvailableChoices())
+			{
+				if (C.ChoiceID == FName(TEXT("Anchor_Anchor_Sera_AskShortage"))
+					|| C.ChoiceID == FName(TEXT("Anchor_Anchor_Sera_AskOutbreak"))
+					|| C.ChoiceID == FName(TEXT("Anchor_Anchor_Sera_AskHerbQuality")))
+				{
+					bResolvedAnchorsHidden = false;
+				}
+			}
+		}
+
+		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d BeliefsCleared=%d StatusFresh=%d AnchorsHidden=%d"),
+			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0, bBeliefsCleared ? 1 : 0, bStatusFresh ? 1 : 0, bResolvedAnchorsHidden ? 1 : 0);
+		return bZoneCtrl && bFlagOk && bQ2Resolved && bBeliefsCleared && bStatusFresh && bResolvedAnchorsHidden;
 	});
 
 	OutReport.RunCase(TEXT("BR-06_SaveLoadRoundtrip"), [&](FString& Detail) -> bool

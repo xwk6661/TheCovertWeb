@@ -44,6 +44,12 @@ struct FCWInventoryFilterViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory")
 	bool bSelected = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory")
+	FText Label;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory")
+	FName IconAssetId = NAME_None;
 };
 
 USTRUCT(BlueprintType)
@@ -146,4 +152,7 @@ struct FCWInventoryScreenViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory")
 	int32 FilteredCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Inventory")
+	int32 ActiveFilterIndex = 0;
 };

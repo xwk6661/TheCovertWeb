@@ -230,11 +230,9 @@ ACWCharacter::ACWCharacter()
 	MeleeWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeleeWeaponMesh->SetVisibility(false);
 
-	// 10. 类魂战斗组件 (CombatComponent)
+	// 10. 类魂战斗组件 (构造期尚无骨骼网格，待 BeginPlay 确认网格挂载后再绑定 hand_r)
 	EquippedWeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("EquippedWeaponMesh"));
-	// 注意：SKM_Manny_Simple 骨架默认并不提供 hand_r_socket（仅有 hand_r 骨骼），
-	// 若直接挂 hand_r_socket 会挂接失败并使武器代理停留在网格体原点（脚底），进而使徒手扫掠判定全面失效。
-	EquippedWeaponMesh->SetupAttachment(GetMesh(), FName(TEXT("hand_r")));
+	EquippedWeaponMesh->SetupAttachment(GetMesh());
 	EquippedWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	// 规范骨骼网格体初始相对坐标与朝向 (96cm 胶囊体半高匹配 Z=-96cm，ECC_Visibility 忽略自身以避免 FootIK 自碰撞)
@@ -314,6 +312,12 @@ void ACWCharacter::ApplyProjectAnimSet()
 			? Streaming->ResolveWithTrackedFallback(AnimSet->DefaultMoveset, TEXT("CWCharacter.DefaultMoveset"))
 			: (AnimSet->DefaultMoveset.Get() ? AnimSet->DefaultMoveset.Get() : Cast<UCWWeaponDataAsset>(AnimSet->DefaultMoveset.ToSoftObjectPath().TryLoad()));
 	}
+	if (!DeathAnimSequence && !AnimSet->DeathAnim.IsNull())
+	{
+		DeathAnimSequence = Streaming
+			? Streaming->ResolveWithTrackedFallback(AnimSet->DeathAnim, TEXT("CWCharacter.DeathAnim"))
+			: AnimSet->DeathAnim.Get();
+	}
 }
 
 void ACWCharacter::BeginPlay()
@@ -328,6 +332,10 @@ void ACWCharacter::BeginPlay()
 	{
 		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -96.f));
 		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		if (EquippedWeaponMesh && GetMesh()->GetSkeletalMeshAsset() && GetMesh()->DoesSocketExist(FName(TEXT("hand_r"))))
+		{
+			EquippedWeaponMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FName(TEXT("hand_r")));
+		}
 	}
 
 	// 视口输入焦点强制捕获：杜绝新窗口首次启动时因控制台抢占焦点导致的 WASD 移动无效
@@ -450,14 +458,39 @@ void ACWCharacter::BeginPlay()
 		}
 	}
 
-	// 视口焦点与输入捕获保障：确保在独立游戏视口 (-game) 下鼠标与键盘输入立即直通游戏视口
+	// 视口输入焦点保障已移至 BeginPlay 开头统一设置，此处仅保留 EndPlay 清理。
+}
+
+void ACWCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (!FMath::IsNearlyEqual(CurrentTimeDilation, 1.0f))
+	{
+		CurrentTimeDilation = 1.0f;
+		if (UWorld* World = GetWorld())
+		{
+			UGameplayStatics::SetGlobalTimeDilation(World, 1.0f);
+		}
+	}
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		PC->bShowMouseCursor = false;
-		FInputModeGameOnly InputMode;
-		InputMode.SetConsumeCaptureMouseDown(false);
-		PC->SetInputMode(InputMode);
+		if (ULocalPlayer* LP = PC->GetLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* EISubsystem = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				if (const UCWProjectSettings* Cfg = UCWProjectSettings::Get())
+				{
+					if (const UCWInputConfigDataAsset* InputCfg = Cfg->ResolveInputConfig())
+					{
+						if (InputCfg->DefaultMappingContext)
+						{
+							EISubsystem->RemoveMappingContext(InputCfg->DefaultMappingContext);
+						}
+					}
+				}
+			}
+		}
 	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ACWCharacter::PossessedBy(AController* NewController)
@@ -498,11 +531,11 @@ UCWLocomotionComponent* ACWCharacter::GetLocomotionComponent() const
 // 移动与潜行姿态转发（由 UCWLocomotionComponent 承载）
 // ==========================================
 
-void ACWCharacter::ToggleStealthMode() { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->ToggleStealthMode(); } }
+void ACWCharacter::ToggleStealthMode() { if (IsDead()) return; if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->ToggleStealthMode(); } }
 void ACWCharacter::SetStealthMode(bool bEnable) { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->SetStealthMode(bEnable); } }
 void ACWCharacter::UpdateStealthState(float DeltaTime) { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->UpdateStealthState(DeltaTime); } }
 void ACWCharacter::UpdateMovementConstraints() { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->UpdateMovementConstraints(); } }
-void ACWCharacter::ToggleWalkRun() { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->ToggleWalkRun(); } }
+void ACWCharacter::ToggleWalkRun() { if (IsDead()) return; if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->ToggleWalkRun(); } }
 void ACWCharacter::SetWalking(bool bEnable) { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->SetWalking(bEnable); } }
 void ACWCharacter::AdjustCurrentMovementSpeed(float DeltaSpeed) { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->AdjustCurrentMovementSpeed(DeltaSpeed); } }
 void ACWCharacter::OnSpeedDecreaseKey() { if (UCWLocomotionComponent* L = GetLocomotionComponent()) { L->OnSpeedDecreaseKey(); } }
@@ -562,6 +595,11 @@ void ACWCharacter::Tick(float DeltaTime)
 	UCWCharacterDebugLibrary::TickFallbackMovement(this);
 	UCWCharacterDebugLibrary::TickZoneEntryMilestones(this);
 
+	if (bIsDead)
+	{
+		return;
+	}
+
 	if (SpecialStats)
 	{
 		SpecialStats->RegenerateActionPoints(DeltaTime, 12.0f);
@@ -569,10 +607,155 @@ void ACWCharacter::Tick(float DeltaTime)
 
 	UpdateStealthState(DeltaTime);
 
-	if (DamageFlashTimer > 0.0f)
+	if (DamageFlashTimer > 0.0f || bHasBodyFlashActive)
 	{
-		DamageFlashTimer -= DeltaTime;
-		if (DamageFlashTimer <= 0.0f && AvatarMesh)
+		UpdateBodyVisualFlash(DeltaTime);
+	}
+	if (!FMath::IsNearlyZero(CurrentCameraFOVOffset, 0.02f))
+	{
+		UpdateCameraImpact(DeltaTime);
+	}
+
+	UCWCharacterDebugLibrary::TickWhiteboxMeleeSweep(this, DeltaTime);
+}
+
+void ACWCharacter::EnsureBodyFlashMaterials()
+{
+	if (bBodyFlashMatsInitialized)
+	{
+		return;
+	}
+	bBodyFlashMatsInitialized = true;
+	BodyFlashMaterials.Reset();
+	BodyFlashBaseTints.Reset();
+	BodyFlashBaseColors.Reset();
+	BodyFlashBaseLogoTints.Reset();
+	BodyFlashBaseEmissivePowers.Reset();
+	BodyFlashParamMask.Reset();
+	if (USkeletalMeshComponent* SkelMesh = GetMesh())
+	{
+		const int32 NumMats = SkelMesh->GetNumMaterials();
+		BodyFlashMaterials.Reserve(NumMats);
+		BodyFlashBaseTints.Reserve(NumMats);
+		BodyFlashBaseColors.Reserve(NumMats);
+		BodyFlashBaseLogoTints.Reserve(NumMats);
+		BodyFlashBaseEmissivePowers.Reserve(NumMats);
+		BodyFlashParamMask.Reserve(NumMats);
+		for (int32 i = 0; i < NumMats; ++i)
+		{
+			UMaterialInstanceDynamic* Dyn = Cast<UMaterialInstanceDynamic>(SkelMesh->GetMaterial(i));
+			if (!Dyn && SkelMesh->GetMaterial(i))
+			{
+				Dyn = SkelMesh->CreateAndSetMaterialInstanceDynamic(i);
+			}
+			if (Dyn)
+			{
+				FLinearColor BasePaintTint = FLinearColor::White;
+				FLinearColor BaseCol = FLinearColor::White;
+				FLinearColor BaseLogo = FLinearColor::White;
+				float BaseEmissive = 1.0f;
+				uint8 Mask = 0;
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Paint Tint"))), BasePaintTint))
+				{
+					Mask |= 1;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("BaseColor"))), BaseCol))
+				{
+					Mask |= 2;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Tint"))), BasePaintTint))
+				{
+					Mask |= 4;
+				}
+				if (Dyn->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("LogoTint"))), BaseLogo))
+				{
+					Mask |= 8;
+				}
+				if (Dyn->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("EmissivePower"))), BaseEmissive))
+				{
+					Mask |= 16;
+				}
+				BodyFlashMaterials.Add(Dyn);
+				BodyFlashBaseTints.Add(BasePaintTint);
+				BodyFlashBaseColors.Add(BaseCol);
+				BodyFlashBaseLogoTints.Add(BaseLogo);
+				BodyFlashBaseEmissivePowers.Add(BaseEmissive);
+				BodyFlashParamMask.Add(Mask);
+			}
+		}
+	}
+}
+
+void ACWCharacter::TriggerBodyVisualFlash(const FLinearColor& FlashColor, float Duration)
+{
+	EnsureBodyFlashMaterials();
+	ActiveBodyFlashColor = FlashColor;
+	ActiveBodyFlashDuration = FMath::Max(0.05f, Duration);
+	DamageFlashTimer = ActiveBodyFlashDuration;
+	bHasBodyFlashActive = true;
+
+	for (int32 i = 0; i < BodyFlashMaterials.Num(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Dyn = BodyFlashMaterials[i])
+		{
+			const uint8 Mask = BodyFlashParamMask.IsValidIndex(i) ? BodyFlashParamMask[i] : 0;
+			if (Mask & 1) { Dyn->SetVectorParameterValue(TEXT("Paint Tint"), FlashColor); }
+			if (Mask & 2) { Dyn->SetVectorParameterValue(TEXT("BaseColor"), FlashColor); }
+			if (Mask & 4) { Dyn->SetVectorParameterValue(TEXT("Tint"), FlashColor); }
+			if (Mask & 8) { Dyn->SetVectorParameterValue(TEXT("LogoTint"), FlashColor); }
+			if (Mask & 16)
+			{
+				const float BaseEmissive = BodyFlashBaseEmissivePowers.IsValidIndex(i) ? BodyFlashBaseEmissivePowers[i] : 1.0f;
+				Dyn->SetScalarParameterValue(TEXT("EmissivePower"), FMath::Max(BaseEmissive, 18.0f));
+			}
+		}
+	}
+	if (AvatarMesh)
+	{
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0)))
+		{
+			DynMat->SetVectorParameterValue(TEXT("Color"), FlashColor);
+		}
+	}
+}
+
+void ACWCharacter::UpdateBodyVisualFlash(float DeltaTime)
+{
+	DamageFlashTimer = FMath::Max(0.0f, DamageFlashTimer - DeltaTime);
+	const float Alpha = (ActiveBodyFlashDuration > KINDA_SMALL_NUMBER)
+		? FMath::Clamp(DamageFlashTimer / ActiveBodyFlashDuration, 0.0f, 1.0f)
+		: 0.0f;
+	const float Blend = Alpha * Alpha;
+	for (int32 i = 0; i < BodyFlashMaterials.Num(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Dyn = BodyFlashMaterials[i])
+		{
+			const uint8 Mask = BodyFlashParamMask.IsValidIndex(i) ? BodyFlashParamMask[i] : 0;
+			const FLinearColor BaseTint = BodyFlashBaseTints.IsValidIndex(i) ? BodyFlashBaseTints[i] : FLinearColor::White;
+			const FLinearColor BlendedTint = FMath::Lerp(BaseTint, ActiveBodyFlashColor, Blend);
+			if (Mask & 1) { Dyn->SetVectorParameterValue(TEXT("Paint Tint"), BlendedTint); }
+			if (Mask & 4) { Dyn->SetVectorParameterValue(TEXT("Tint"), BlendedTint); }
+			if (Mask & 2)
+			{
+				const FLinearColor BaseCol = BodyFlashBaseColors.IsValidIndex(i) ? BodyFlashBaseColors[i] : FLinearColor::White;
+				Dyn->SetVectorParameterValue(TEXT("BaseColor"), FMath::Lerp(BaseCol, ActiveBodyFlashColor, Blend));
+			}
+			if (Mask & 8)
+			{
+				const FLinearColor BaseLogo = BodyFlashBaseLogoTints.IsValidIndex(i) ? BodyFlashBaseLogoTints[i] : FLinearColor::White;
+				Dyn->SetVectorParameterValue(TEXT("LogoTint"), FMath::Lerp(BaseLogo, ActiveBodyFlashColor, Blend));
+			}
+			if (Mask & 16)
+			{
+				const float BaseEmissive = BodyFlashBaseEmissivePowers.IsValidIndex(i) ? BodyFlashBaseEmissivePowers[i] : 1.0f;
+				Dyn->SetScalarParameterValue(TEXT("EmissivePower"), FMath::Lerp(BaseEmissive, FMath::Max(BaseEmissive, 18.0f), Blend));
+			}
+		}
+	}
+	if (DamageFlashTimer <= 0.0f)
+	{
+		bHasBodyFlashActive = false;
+		if (AvatarMesh)
 		{
 			if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(AvatarMesh->GetMaterial(0)))
 			{
@@ -580,6 +763,34 @@ void ACWCharacter::Tick(float DeltaTime)
 			}
 		}
 	}
+}
 
-	UCWCharacterDebugLibrary::TickWhiteboxMeleeSweep(this, DeltaTime);
+void ACWCharacter::TriggerCameraImpact(float FOVDelta, float BlendOutSpeed)
+{
+	if (!FollowCamera || !FMath::IsFinite(FOVDelta))
+	{
+		return;
+	}
+	if (FMath::IsNearlyZero(CurrentCameraFOVOffset, 0.05f))
+	{
+		BaseCameraFOV = FollowCamera->FieldOfView;
+	}
+	CurrentCameraFOVOffset = FMath::Clamp(CurrentCameraFOVOffset + FOVDelta, -8.0f, 8.0f);
+	CameraFOVBlendSpeed = FMath::Max(2.0f, BlendOutSpeed);
+	FollowCamera->SetFieldOfView(FMath::Clamp(BaseCameraFOV + CurrentCameraFOVOffset, 65.0f, 110.0f));
+}
+
+void ACWCharacter::UpdateCameraImpact(float DeltaTime)
+{
+	if (!FollowCamera)
+	{
+		CurrentCameraFOVOffset = 0.0f;
+		return;
+	}
+	CurrentCameraFOVOffset = FMath::FInterpTo(CurrentCameraFOVOffset, 0.0f, DeltaTime, CameraFOVBlendSpeed);
+	if (FMath::Abs(CurrentCameraFOVOffset) <= 0.02f)
+	{
+		CurrentCameraFOVOffset = 0.0f;
+	}
+	FollowCamera->SetFieldOfView(FMath::Clamp(BaseCameraFOV + CurrentCameraFOVOffset, 65.0f, 110.0f));
 }

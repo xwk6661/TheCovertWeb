@@ -14,6 +14,7 @@ class UCWInteractionComponent;
 class UCWSpecialStatsComponent;
 class UStaticMeshComponent;
 class UAnimMontage;
+class UAnimSequence;
 class UCWCombatComponent;
 class UCWTargetingComponent;
 class UCWLocomotionComponent;
@@ -140,6 +141,24 @@ public:
 	// 战斗状态与近战打击系统
 	// ==========================================
 
+	/** @brief 当前是否处于阵亡状态（禁止一切玩法与战斗输入，仅允许读取存档与暂停菜单） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Combat")
+	bool bIsDead = false;
+
+	/** @brief 玩家阵亡倒地动作序列（由 CharacterAnimSet->DeathAnim 注入） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|Animation")
+	TObjectPtr<UAnimSequence> DeathAnimSequence;
+
+	/** @brief 判定玩家是否已阵亡 */
+	UFUNCTION(BlueprintPure, Category = "CW|Combat")
+	bool IsDead() const;
+
+	/** @brief 进入阵亡状态：停招、播倒地动画、禁用移动与碰撞、关闭模态界面 */
+	void HandleDeath();
+
+	/** @brief 读档复活：清除阵亡状态、恢复动画蓝图、碰撞、移动与战斗组件 */
+	void ReviveFromLoad();
+
 	/** @brief 当前是否正处于近战挥击动画周期中 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Combat")
 	bool bIsAttacking = false;
@@ -163,6 +182,14 @@ public:
 	/** @brief 受创受击红闪倒计时计时器（秒） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Combat")
 	float DamageFlashTimer = 0.0f;
+
+	/** @brief 在实际可见的骨骼网格体 (Manny) 上触发受击/格挡/闪避闪烁反馈 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Combat|Feel")
+	void TriggerBodyVisualFlash(const FLinearColor& FlashColor, float Duration = 0.14f);
+
+	/** @brief 触发相机冲击 FOV 瞬态微变，并在 Tick 中平滑阻尼回弹至基准视野 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Combat|Feel")
+	void TriggerCameraImpact(float FOVDelta, float BlendOutSpeed = 9.0f);
 
 	// ==========================================
 	// UI 交互与输入阻断
@@ -396,6 +423,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// 轴映射处理函数
 	void MoveForward(float Value);
@@ -426,6 +454,27 @@ protected:
 
 	/** @brief 最近一次战斗输入的时间戳（秒） */
 	double LastCombatInputTime = 0.0;
+
+	/** @brief 骨骼网格体动态材质实例缓存（供受击/弹反/闪避高亮闪烁使用） */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> BodyFlashMaterials;
+	TArray<FLinearColor> BodyFlashBaseTints;
+	TArray<FLinearColor> BodyFlashBaseColors;
+	TArray<FLinearColor> BodyFlashBaseLogoTints;
+	TArray<float> BodyFlashBaseEmissivePowers;
+	TArray<uint8> BodyFlashParamMask; // bit0=PaintTint, bit1=BaseColor, bit2=Tint, bit3=LogoTint, bit4=EmissivePower
+	bool bBodyFlashMatsInitialized = false;
+	bool bHasBodyFlashActive = false;
+	FLinearColor ActiveBodyFlashColor = FLinearColor::White;
+	float ActiveBodyFlashDuration = 0.14f;
+
+	/** @brief 相机冲击 FOV 偏移与基准视野 */
+	float BaseCameraFOV = 90.0f;
+	float CurrentCameraFOVOffset = 0.0f;
+	float CameraFOVBlendSpeed = 9.0f;
+	void EnsureBodyFlashMaterials();
+	void UpdateBodyVisualFlash(float DeltaTime);
+	void UpdateCameraImpact(float DeltaTime);
 	void OnStartBlock();
 	void OnStopBlock();
 	void OnParry();

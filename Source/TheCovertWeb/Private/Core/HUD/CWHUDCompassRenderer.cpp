@@ -36,11 +36,13 @@ void UCWHUDCompassRenderer::AddFloatingDamage(ACWHUD* HUD, float InDamage, bool 
 		return;
 	}
 
+	static const float StaggerOffsets[5] = { 0.0f, -28.0f, 28.0f, -14.0f, 16.0f };
 	FCWFloatingDamage NewDmg;
 	NewDmg.Damage = InDamage;
 	NewDmg.bCritical = bInCrit;
 	NewDmg.WorldLocation = InWorldLoc;
 	NewDmg.RemainingLife = CWHUDCompassDetail::DefaultFloatingDamageLifeSec;
+	NewDmg.HorizontalOffset = StaggerOffsets[HUD->ActiveFloatingDamages.Num() % 5];
 
 	// 有界队列保护：超出上限时淘汰最旧的飘字条目
 	if (HUD->ActiveFloatingDamages.Num() >= CWHUDCompassDetail::MaxActiveFloatingDamages)
@@ -48,6 +50,30 @@ void UCWHUDCompassRenderer::AddFloatingDamage(ACWHUD* HUD, float InDamage, bool 
 		HUD->ActiveFloatingDamages.RemoveAt(0);
 	}
 	HUD->ActiveFloatingDamages.Add(NewDmg);
+}
+
+void UCWHUDCompassRenderer::AddCombatCallout(ACWHUD* HUD, const FString& Label, FLinearColor Color, const FVector& InWorldLoc, bool bEmphasize)
+{
+	if (!HUD || Label.TrimStartAndEnd().IsEmpty())
+	{
+		return;
+	}
+
+	static const float CalloutOffsets[4] = { -18.0f, 22.0f, -34.0f, 34.0f };
+	FCWFloatingDamage NewCallout;
+	NewCallout.CustomLabel = Label;
+	NewCallout.CustomColor = Color;
+	NewCallout.bHasCustomStyle = true;
+	NewCallout.bCritical = bEmphasize;
+	NewCallout.WorldLocation = InWorldLoc;
+	NewCallout.RemainingLife = bEmphasize ? 1.15f : 0.95f;
+	NewCallout.HorizontalOffset = CalloutOffsets[HUD->ActiveFloatingDamages.Num() % 4];
+
+	if (HUD->ActiveFloatingDamages.Num() >= CWHUDCompassDetail::MaxActiveFloatingDamages)
+	{
+		HUD->ActiveFloatingDamages.RemoveAt(0);
+	}
+	HUD->ActiveFloatingDamages.Add(NewCallout);
 }
 
 void UCWHUDCompassRenderer::ShowNotification(ACWHUD* HUD, const FString& Message, FLinearColor Color, float Duration)
@@ -62,6 +88,18 @@ void UCWHUDCompassRenderer::ShowNotification(ACWHUD* HUD, const FString& Message
 	const float SafeDuration = FMath::IsFinite(Duration)
 		? FMath::Max(Duration, CWHUDCompassDetail::MinNotificationDurationSec)
 		: 3.0f;
+
+	// 同文案去重就地刷新，防止连续出招/提示堆叠遮挡顶部罗盘
+	for (FCWHUDNotification& Existing : HUD->ActiveNotifications)
+	{
+		if (Existing.Message == Message)
+		{
+			Existing.Color = Color;
+			Existing.RemainingTime = SafeDuration;
+			Existing.TotalDuration = SafeDuration;
+			return;
+		}
+	}
 
 	FCWHUDNotification Notif;
 	Notif.Message = Message;

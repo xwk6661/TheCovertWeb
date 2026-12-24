@@ -127,6 +127,7 @@ void UCWQuestArbiterService::ResetStateForTest()
 	TotalLLMCallsThisSession = 0;
 	FallbackExecutionCount = 0;
 	InFlightRequests.Empty();
+	QueuedEscalations.Empty();
 	LastQuestDispatchTime.Empty();
 	PerQuestCorrectionRejects.Empty();
 	RecordedReplayCache.Empty();
@@ -225,7 +226,12 @@ int32 UCWQuestArbiterService::ProcessPendingEscalations()
 	}
 
 	bProcessingEscalations = true;
-	const TArray<FCWQuestArbiterEscalation> Escalations = QuestWeb->ConsumePendingEscalations();
+	TArray<FCWQuestArbiterEscalation> Escalations = QuestWeb->ConsumePendingEscalations();
+	// 优先派发目标失效与直接命中的任务，避免无关任务抢占并发槽位
+	Escalations.Sort([this, QuestWeb](const FCWQuestArbiterEscalation& A, const FCWQuestArbiterEscalation& B)
+	{
+		return ScoreEscalationPriority(A, QuestWeb) > ScoreEscalationPriority(B, QuestWeb);
+	});
 	int32 Dispatched = 0;
 	for (const FCWQuestArbiterEscalation& Esc : Escalations)
 	{
@@ -236,6 +242,72 @@ int32 UCWQuestArbiterService::ProcessPendingEscalations()
 	}
 	bProcessingEscalations = false;
 	return Dispatched;
+}
+
+int32 UCWQuestArbiterService::ScoreEscalationPriority(
+	const FCWQuestArbiterEscalation& Escalation,
+	const UCWQuestWebSubsystem* QuestWeb) const
+{
+	int32 Score = 0;
+	if (Escalation.TriggerReason == FName(TEXT("Invalidated")))
+	{
+		Score += 100;
+	}
+	else if (Escalation.TriggerReason == FName(TEXT("CrossQuestResonance")))
+	{
+		Score += 10;
+	}
+	if (CWQuestArbiterDetail::IsHighPriorityEscalation(Escalation))
+	{
+		Score += 40;
+	}
+	if (QuestWeb)
+	{
+		if (const FCWContentQuestFrameSpec* Frame = QuestWeb->FindQuestFrameSpec(Escalation.QuestID))
+		{
+			const FString TargetStr = Escalation.TriggeringEvent.TargetID.ToString();
+			const FString PayloadStr = Escalation.TriggeringEvent.PayloadJSON;
+			for (const FName& FactKey : Frame->WatchedFacts)
+			{
+				const FString KeyStr = FactKey.ToString();
+				if ((!TargetStr.IsEmpty() && TargetStr.Contains(KeyStr)) || (!PayloadStr.IsEmpty() && PayloadStr.Contains(KeyStr)))
+				{
+					Score += 60;
+					break;
+				}
+			}
+			for (const FName& ItemKey : Frame->KeyItemTags)
+			{
+				const FString KeyStr = ItemKey.ToString();
+				if ((!TargetStr.IsEmpty() && TargetStr.Equals(KeyStr, ESearchCase::IgnoreCase)) || (!PayloadStr.IsEmpty() && PayloadStr.Contains(KeyStr)))
+				{
+					Score += 30;
+					break;
+				}
+			}
+		}
+	}
+	return Score;
+}
+
+void UCWQuestArbiterService::DrainQueuedEscalations()
+{
+	if (QueuedEscalations.Num() == 0 || InFlightRequests.Num() >= CWQuestArbiterDetail::MaxInFlightConcurrent)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	const UCWQuestWebSubsystem* QuestWeb = World ? World->GetSubsystem<UCWQuestWebSubsystem>() : nullptr;
+	QueuedEscalations.Sort([this, QuestWeb](const FCWQuestArbiterEscalation& A, const FCWQuestArbiterEscalation& B)
+	{
+		return ScoreEscalationPriority(A, QuestWeb) > ScoreEscalationPriority(B, QuestWeb);
+	});
+	while (QueuedEscalations.Num() > 0 && InFlightRequests.Num() < CWQuestArbiterDetail::MaxInFlightConcurrent)
+	{
+		FCWQuestArbiterEscalation NextEsc = QueuedEscalations[0];
+		QueuedEscalations.RemoveAt(0);
+		DispatchEscalation(NextEsc);
+	}
 }
 
 bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation& Escalation)
@@ -272,7 +344,6 @@ bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation&
 	const FCWQuestRuntimeState* Runtime = WS->FindQuestState(Escalation.QuestID);
 	const int32 CapturedEpoch = Runtime ? Runtime->QuestEpoch : 1;
 	const int64 CapturedSeqID = WS->GetCurrentSeqID();
-	LastQuestDispatchTime.Add(Escalation.QuestID, NowTime);
 
 	const ECWCognitiveMode Mode = UCWNPCStrategyService::GetCognitiveMode();
 	if (Mode == ECWCognitiveMode::RecordedReplay)
@@ -281,6 +352,7 @@ bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation&
 			*Escalation.QuestID.ToString(), *Escalation.TriggeringEvent.EventTag.ToString());
 		if (const FString* Replayed = RecordedReplayCache.Find(CacheKey))
 		{
+			LastQuestDispatchTime.Add(Escalation.QuestID, NowTime);
 			ProcessResponseInternal(Escalation, CapturedSeqID, CapturedEpoch, true, 1, *Replayed, 0, true);
 			return true;
 		}
@@ -298,11 +370,30 @@ bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation&
 	const bool bHardBudgetExhausted = CombinedCalls >= (BudgetCap * 2);
 	const bool bConcurrencyCapped = (InFlightRequests.Num() >= CWQuestArbiterDetail::MaxInFlightConcurrent);
 
+	// 并发满槽时在 LiveLLM 模式下先排队等候空槽，避免直接掉入硬编码保底分支
+	if (Mode == ECWCognitiveMode::LiveLLM && !bCircuitOpen && bHasApiKey &&
+		!bPriorityDropFallback && !bHardBudgetExhausted && bConcurrencyCapped)
+	{
+		const bool bAlreadyQueued = QueuedEscalations.ContainsByPredicate([&](const FCWQuestArbiterEscalation& Item)
+		{
+			return Item.QuestID == Escalation.QuestID;
+		});
+		if (!bAlreadyQueued && QueuedEscalations.Num() < 8)
+		{
+			QueuedEscalations.Add(Escalation);
+			UE_LOG(LogCW, Log, TEXT("[QuestArbiter] 并发槽位已满 (%d/%d)，任务 %s 排队等待 LLM 仲裁。"),
+				InFlightRequests.Num(), CWQuestArbiterDetail::MaxInFlightConcurrent, *Escalation.QuestID.ToString());
+		}
+		return true;
+	}
+
+	LastQuestDispatchTime.Add(Escalation.QuestID, NowTime);
+
 	// [P0-1] 关键修复：条件中不得再出现裸 bBudgetTight——
 	// 否则预算一紧就恒真短路，bPriorityDropFallback 的「仅降级非高优」语义永远不生效，
 	// 高优事件会被一并拦入兜底分支，违背「预算内优先保高优」的设计意图。
 	if (Mode == ECWCognitiveMode::DeterministicUtility || bCircuitOpen || !bHasApiKey ||
-		bPriorityDropFallback || bHardBudgetExhausted || bConcurrencyCapped)
+		bPriorityDropFallback || bHardBudgetExhausted)
 	{
 		const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
 			Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
@@ -383,6 +474,7 @@ void UCWQuestArbiterService::LaunchAsyncArbiterRequest(
 					Escalation, CapturedSeqID, CapturedEpoch,
 					bHttpOk, ElapsedMs, Content, RetryCount, true);
 			}
+			WeakThis->DrainQueuedEscalations();
 		});
 	*bDispatchReturned = true;
 
@@ -455,6 +547,14 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 
 		if (bAllowRetryAndFallback)
 		{
+			if (!Runtime || Runtime->QuestEpoch != CapturedQuestEpoch ||
+				Runtime->Lifecycle == ECWQuestLifecycle::Resolved || Runtime->Lifecycle == ECWQuestLifecycle::Failed)
+			{
+				Verdict.RejectReason = ECWCognitiveRejectReason::StaleEpochDropped;
+				Verdict.RejectDetail = TEXT("Pipeline A 超时保底放弃：任务纪元已变化或已终结");
+				EmitTelemetryRecord(Escalation.QuestID, CurrentEpoch, ElapsedMs, Verdict.RejectReason, RetryCount, false, Verdict.ParsedBatch, Verdict.RejectDetail);
+				return Verdict;
+			}
 			const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
 				Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
 			FCWQuestArbiterVerdict SalvageVerdict = UCWActionValidator::ValidateQuestArbiterProposal(
@@ -498,6 +598,13 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 					*UCWNPCCognitiveComponent::RejectReasonToCode(Verdict.RejectReason),
 					*Verdict.RejectDetail);
 				LaunchAsyncArbiterRequest(Escalation, WS->GetCurrentSeqID(), CurrentEpoch, RetryCount + 1, Hint);
+				return Verdict;
+			}
+
+			if (Verdict.RejectReason == ECWCognitiveRejectReason::StaleEpochDropped ||
+				Verdict.RejectReason == ECWCognitiveRejectReason::StaleWorldDrift ||
+				!Runtime || Runtime->Lifecycle == ECWQuestLifecycle::Resolved || Runtime->Lifecycle == ECWQuestLifecycle::Failed)
+			{
 				return Verdict;
 			}
 
@@ -587,12 +694,29 @@ FCWQuestMutationBatch UCWQuestArbiterService::BuildDeterministicSalvageBatch(
 		}
 	}
 
+	const FString DisplayTarget = (!AliveHookTarget.IsNone() && Registry)
+		? Registry->ResolveEntityDisplayName(AliveHookTarget)
+		: (AliveHookTarget.IsNone() ? TEXT("知情者") : AliveHookTarget.ToString());
+
+	FString HumanSummary;
+	if (Escalation.TriggerReason == FName(TEXT("Invalidated")))
+	{
+		HumanSummary = FString::Printf(TEXT("原有线索已中断，去问问%s还有没有别的门路"), *DisplayTarget);
+	}
+	else if (Escalation.TriggerReason == FName(TEXT("CrossQuestResonance")))
+	{
+		HumanSummary = FString::Printf(TEXT("局势波及多方，向%s打听各方最新动向"), *DisplayTarget);
+	}
+	else
+	{
+		HumanSummary = FString::Printf(TEXT("近来风声有变，向%s了解情况并确认下一步"), *DisplayTarget);
+	}
+
 	FCWQuestMutationAction AddDyn;
 	AddDyn.ActionType = ECWQuestMutationActionType::AddDynamicObjective;
 	AddDyn.QuestID = Escalation.QuestID;
 	AddDyn.ObjectiveID = SalvageObjID;
-	AddDyn.ReasonOrSummary = FString::Printf(TEXT("局势突变（%s），寻访知情者重新评估去留与后手。"),
-		Escalation.TriggerReason.IsNone() ? TEXT("CriticalWorldChange") : *Escalation.TriggerReason.ToString());
+	AddDyn.ReasonOrSummary = HumanSummary;
 	AddDyn.NewObjective.ObjectiveID = SalvageObjID;
 	AddDyn.NewObjective.bIsDynamic = true;
 	AddDyn.NewObjective.JumpablePolicy = ECWJumpablePolicy::Partial;
@@ -613,8 +737,8 @@ FCWQuestMutationBatch UCWQuestArbiterService::BuildDeterministicSalvageBatch(
 		Hook.HookID = FName(*FString::Printf(TEXT("Hook_Salvage_%s_%lld"), *Escalation.QuestID.ToString(), Seq));
 		Hook.QuestID = Escalation.QuestID;
 		Hook.TargetNPCOrPropID = AliveHookTarget;
-		const FString DisplayTarget = Registry ? Registry->ResolveEntityDisplayName(AliveHookTarget) : AliveHookTarget.ToString();
-		Hook.PlayerOptionLabel = FText::FromString(FString::Printf(TEXT("[突发应对] 向 %s 通报变故并核验善后去向"), *DisplayTarget));
+		Hook.PlayerOptionLabel = FText::FromString(FString::Printf(TEXT("向%s打听刚刚的变故与后续打算"), *DisplayTarget));
+		Hook.ImmediateNPCReaction = FText::FromString(TEXT("「这事我也有所耳闻……眼下局面变了，原来的路子未必走得通，你最好再多问问旁人。」"));
 		Hook.OnSelectEffectPredicate = CompPred;
 
 		FCWPredicateGroup InvGrp;
@@ -653,7 +777,9 @@ FString UCWQuestArbiterService::BuildQuestArbiterSystemPrompt() const
 			"2. NEVER write IsolatedNPCBeliefs or Belief.* keys (use VisibilityHooks only for exposure).\n"
 			"3. NEVER attach InteractionHooks to dead NPCs or non-existent props.\n"
 			"4. Use ONLY the 13 closed ECWPredicateOp values and obey Quest HardInvariants.\n"
-			"5. LANGUAGE RULE (STRICT): All player-facing text fields (\"LogSummary\", \"PlayerOptionLabel\", \"ImmediateNPCReaction\", \"ReasonOrSummary\") MUST be written in natural Simplified Chinese (简体中文). NEVER output English sentences for player-facing options or dialogue; keep only JSON keys, entity IDs, and PredicateOp names in English."),
+			"5. LANGUAGE RULE (STRICT): All player-facing text fields (\"LogSummary\", \"PlayerOptionLabel\", \"ImmediateNPCReaction\", \"ReasonOrSummary\") MUST be written purely in natural Simplified Chinese (简体中文). NEVER include English entity IDs, English NPC short names (e.g. \"Rolf\", \"Orin\", \"Vance\", \"Sera\", \"Maren\", \"Hale\"), or internal tags (\"NPC_*\", \"Item_*\", \"Fact.*\", \"AnomalyHighSalience\"). Always use the exact Chinese display names from NPCProfiles.\n"
+			"6. KNOWLEDGE ISOLATION (STRICT): Respect \"EventVisibility\". When EventVisibility is \"PrivatePlayerAction_UnknownToNPCsUnlessTold\", NPCs do NOT know the event happened yet unless listed in their KnownBeliefs! PlayerOptionLabel MUST represent the player actively revealing/telling the NPC (or asking neutrally without assuming they know), and ImmediateNPCReaction MUST portray the NPC learning about it for the first time, staying strictly faithful to their RoleTags, Faction, StakeHint, and KnownBeliefs (e.g. someone who needs the destroyed item reacts with shock/concern and asks about alternatives, NOT as a suspect denying involvement).\n"
+			"7. NO FABRICATION (STRICT): Never invent props/scenes not present at the NPC's location (no imaginary ashes, charcoal, or bloody blades). Never assign wrong titles or roles to an NPC (use exact DisplayName and Faction from NPCProfiles)."),
 		*RoleBrief);
 }
 
@@ -671,11 +797,20 @@ FString UCWQuestArbiterService::BuildQuestArbiterUserPrompt(
 	if (const FCWQuestRuntimeState* RT = State ? State->FindQuestState(Escalation.QuestID) : nullptr)
 	{
 		Root->SetNumberField(TEXT("QuestEpoch"), RT->QuestEpoch);
+		const FString LifecycleStr = (RT->Lifecycle == ECWQuestLifecycle::Resolved) ? TEXT("Resolved")
+			: ((RT->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("Failed")
+			: ((RT->Lifecycle == ECWQuestLifecycle::Active) ? TEXT("Active") : TEXT("Latent")));
+		Root->SetStringField(TEXT("QuestLifecycle"), LifecycleStr);
+
 		TArray<TSharedPtr<FJsonValue>> ObjArr;
 		for (const FCWQuestObjectiveRecord& Obj : RT->Objectives)
 		{
 			TSharedRef<FJsonObject> OObj = MakeShared<FJsonObject>();
 			OObj->SetStringField(TEXT("ObjectiveID"), Obj.ObjectiveID.ToString());
+			const FString StateStr = (Obj.State == ECWQuestObjectiveState::Completed) ? TEXT("Completed")
+				: ((Obj.State == ECWQuestObjectiveState::Invalidated) ? TEXT("Invalidated")
+				: ((Obj.State == ECWQuestObjectiveState::SkippedResolved) ? TEXT("SkippedResolved") : TEXT("Active")));
+			OObj->SetStringField(TEXT("State"), StateStr);
 			OObj->SetStringField(TEXT("JumpablePolicy"),
 				Obj.JumpablePolicy == ECWJumpablePolicy::Forbidden ? TEXT("Forbidden") :
 				(Obj.JumpablePolicy == ECWJumpablePolicy::Partial ? TEXT("Partial") : TEXT("Full")));
@@ -687,22 +822,117 @@ FString UCWQuestArbiterService::BuildQuestArbiterUserPrompt(
 
 	if (const FCWContentQuestFrameSpec* Frame = QuestWeb ? QuestWeb->FindQuestFrameSpec(Escalation.QuestID) : nullptr)
 	{
+		const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get();
+		Root->SetStringField(TEXT("QuestTitle"), Frame->Title);
+		const FString EvTagStr = Escalation.TriggeringEvent.EventTag.ToString();
+		Root->SetStringField(TEXT("TriggerEventTag"), EvTagStr);
+		if (!Escalation.TriggeringEvent.TargetID.IsNone())
+		{
+			const FString TargetDisplay = Reg
+				? Reg->ResolveEntityDisplayName(Escalation.TriggeringEvent.TargetID)
+				: Escalation.TriggeringEvent.TargetID.ToString();
+			const FString InstigatorDisplay = Escalation.TriggeringEvent.InstigatorID.IsNone()
+				? TEXT("未知")
+				: (Reg ? Reg->ResolveEntityDisplayName(Escalation.TriggeringEvent.InstigatorID) : Escalation.TriggeringEvent.InstigatorID.ToString());
+			Root->SetStringField(TEXT("TriggerEventSummary"), FString::Printf(TEXT("行为方：%s | 对象：%s (%s)"),
+				*InstigatorDisplay, *TargetDisplay, *Escalation.TriggeringEvent.TargetID.ToString()));
+		}
+
+		// 检查是否有参与本任务的存活 NPC 实际目击了本次事件；若无人目击，则显式标为玩家私下行为
+		const FString WitnessSuffix = FString::Printf(TEXT("Witnessed_%s"), *EvTagStr.Replace(TEXT("."), TEXT("_")));
+		bool bAnyNPCWitnessed = false;
+		TArray<TSharedPtr<FJsonValue>> NPCProfiles;
+		TArray<TSharedPtr<FJsonValue>> AliveNpcArr;
+		TSharedRef<FJsonObject> NpcDisplayNames = MakeShared<FJsonObject>();
+		for (const FName& NpcId : Frame->InvolvedNPCs)
+		{
+			if (!State || !State->IsEntityDead(NpcId))
+			{
+				AliveNpcArr.Add(MakeShared<FJsonValueString>(NpcId.ToString()));
+				const FString DisplayName = Reg ? Reg->ResolveEntityDisplayName(NpcId) : NpcId.ToString();
+				NpcDisplayNames->SetStringField(NpcId.ToString(), DisplayName);
+
+				TSharedRef<FJsonObject> Prof = MakeShared<FJsonObject>();
+				Prof->SetStringField(TEXT("ID"), NpcId.ToString());
+				Prof->SetStringField(TEXT("DisplayName"), DisplayName);
+
+				if (const FCWSceneNPCSpec* NSpec = Reg ? Reg->FindNPCSpec(NpcId) : nullptr)
+				{
+					Prof->SetStringField(TEXT("Faction"), NSpec->FactionTag.ToString());
+					TArray<TSharedPtr<FJsonValue>> RoleArr;
+					for (const FName& RTag : NSpec->RoleTags)
+					{
+						RoleArr.Add(MakeShared<FJsonValueString>(RTag.ToString()));
+					}
+					Prof->SetArrayField(TEXT("RoleTags"), RoleArr);
+					if (const FString* DirectStake = Frame->NPCStakeHints.Find(NpcId))
+					{
+						Prof->SetStringField(TEXT("StakeHint"), *DirectStake);
+					}
+					else if (const FString* FacStake = Frame->NPCStakeHints.Find(NSpec->FactionTag))
+					{
+						Prof->SetStringField(TEXT("StakeHint"), *FacStake);
+					}
+					if (NSpec->RelationNotes.Num() > 0)
+					{
+						TSharedRef<FJsonObject> RelNotesObj = MakeShared<FJsonObject>();
+						for (const TPair<FName, FString>& NP : NSpec->RelationNotes)
+						{
+							const FString PeerName = Reg ? Reg->ResolveEntityDisplayName(NP.Key) : NP.Key.ToString();
+							RelNotesObj->SetStringField(PeerName, NP.Value);
+						}
+						Prof->SetObjectField(TEXT("RelationNotes"), RelNotesObj);
+					}
+				}
+				else if (const FString* DirectStake = Frame->NPCStakeHints.Find(NpcId))
+				{
+					Prof->SetStringField(TEXT("StakeHint"), *DirectStake);
+				}
+
+				TArray<TSharedPtr<FJsonValue>> BeliefsArr;
+				if (State)
+				{
+					if (const FCWBeliefSlice* Slice = State->FindNPCBeliefSlice(NpcId))
+					{
+						for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
+						{
+							if (BP.Key.ToString().Contains(WitnessSuffix) &&
+								BP.Value.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+							{
+								bAnyNPCWitnessed = true;
+							}
+							if (BeliefsArr.Num() < 6)
+							{
+								BeliefsArr.Add(MakeShared<FJsonValueString>(
+									FString::Printf(TEXT("%s=%s"), *BP.Key.ToString(), *BP.Value.Value)));
+							}
+						}
+					}
+				}
+				Prof->SetArrayField(TEXT("KnownBeliefs"), BeliefsArr);
+				NPCProfiles.Add(MakeShared<FJsonValueObject>(Prof));
+			}
+		}
+
+		const bool bIsPrivatePlayerAction =
+			!bAnyNPCWitnessed &&
+			Escalation.TriggeringEvent.InstigatorID == FName(TEXT("Player")) &&
+			(EvTagStr.StartsWith(TEXT("Act.Item.Destroyed")) || EvTagStr.StartsWith(TEXT("Act.Item.Planted")) ||
+			 EvTagStr.StartsWith(TEXT("Act.Item.Transferred")));
+		Root->SetStringField(TEXT("EventVisibility"),
+			bIsPrivatePlayerAction
+				? TEXT("PrivatePlayerAction_UnknownToNPCsUnlessTold")
+				: (bAnyNPCWitnessed ? TEXT("WitnessedBySomeNPC") : TEXT("UnknownToNPCsUnlessTold")));
+
 		TArray<TSharedPtr<FJsonValue>> InvArr;
 		for (const FString& Inv : Frame->HardInvariants)
 		{
 			InvArr.Add(MakeShared<FJsonValueString>(Inv));
 		}
 		Root->SetArrayField(TEXT("HardInvariants"), InvArr);
-
-		TArray<TSharedPtr<FJsonValue>> AliveNpcArr;
-		for (const FName& NpcId : Frame->InvolvedNPCs)
-		{
-			if (!State || !State->IsEntityDead(NpcId))
-			{
-				AliveNpcArr.Add(MakeShared<FJsonValueString>(NpcId.ToString()));
-			}
-		}
 		Root->SetArrayField(TEXT("AliveInvolvedNPCs"), AliveNpcArr);
+		Root->SetObjectField(TEXT("NPCDisplayNames"), NpcDisplayNames);
+		Root->SetArrayField(TEXT("NPCProfiles"), NPCProfiles);
 	}
 
 	if (!CorrectionHint.IsEmpty())
@@ -842,6 +1072,7 @@ void UCWQuestArbiterService::CancelAllInFlightForLoad()
 		}
 	}
 	InFlightRequests.Empty();
+	QueuedEscalations.Empty();
 	LastQuestDispatchTime.Empty();
 	bProcessingEscalations = false;
 }

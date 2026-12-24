@@ -37,7 +37,8 @@ void UCWNPCCognitiveComponent::CacheCognitiveLines(
 	const FString& InBarkLine,
 	const FString& InGreetingBrief,
 	uint32 ForEpoch,
-	const FString& InSituationComment)
+	const FString& InSituationComment,
+	uint32 InQuestSignature)
 {
 	if (ForEpoch != CognitiveEpoch)
 	{
@@ -46,6 +47,7 @@ void UCWNPCCognitiveComponent::CacheCognitiveLines(
 	CachedBarkLine = InBarkLine;
 	CachedGreetingBrief = InGreetingBrief;
 	CachedSituationComment = InSituationComment;
+	CachedQuestStateSignature = InQuestSignature;
 	CachedBriefEpoch = static_cast<int32>(ForEpoch);
 	bHasValidGreetingBrief = !CachedGreetingBrief.IsEmpty();
 }
@@ -59,6 +61,19 @@ FString UCWNPCCognitiveComponent::GetValidGreetingBrief() const
 	return FString();
 }
 
+FString UCWNPCCognitiveComponent::GetValidGreetingBriefForState(uint32 CurrentQuestSignature) const
+{
+	if (!bHasValidGreetingBrief || static_cast<uint32>(CachedBriefEpoch) != CognitiveEpoch || CachedGreetingBrief.IsEmpty())
+	{
+		return FString();
+	}
+	if (CurrentQuestSignature != 0 && CachedQuestStateSignature != CurrentQuestSignature)
+	{
+		return FString();
+	}
+	return CachedGreetingBrief;
+}
+
 FString UCWNPCCognitiveComponent::GetValidSituationComment() const
 {
 	if (static_cast<uint32>(CachedBriefEpoch) == CognitiveEpoch && !CachedSituationComment.IsEmpty())
@@ -68,11 +83,106 @@ FString UCWNPCCognitiveComponent::GetValidSituationComment() const
 	return FString();
 }
 
+FString UCWNPCCognitiveComponent::GetValidSituationCommentForState(uint32 CurrentQuestSignature) const
+{
+	if (static_cast<uint32>(CachedBriefEpoch) != CognitiveEpoch || CachedSituationComment.IsEmpty())
+	{
+		return FString();
+	}
+	if (CurrentQuestSignature != 0 && CachedQuestStateSignature != CurrentQuestSignature)
+	{
+		return FString();
+	}
+	return CachedSituationComment;
+}
+
+void UCWNPCCognitiveComponent::CacheDynamicDialogue(
+	const FString& InGreeting,
+	const TArray<FString>& InOptions,
+	uint32 ForEpoch,
+	FName ForVisibleItemID,
+	const FString& InSituationComment,
+	uint32 InQuestSignature)
+{
+	if (ForEpoch != CognitiveEpoch)
+	{
+		return;
+	}
+	if (!ForVisibleItemID.IsNone())
+	{
+		CachedVisibleItemID = ForVisibleItemID;
+		CachedVisibleItemGreeting = InGreeting;
+		CachedVisibleItemOptions = InOptions;
+		CachedVisibleItemEpoch = ForEpoch;
+		return;
+	}
+	if (!InGreeting.IsEmpty())
+	{
+		CachedGreetingBrief = InGreeting;
+		bHasValidGreetingBrief = true;
+	}
+	if (!InSituationComment.IsEmpty())
+	{
+		CachedSituationComment = InSituationComment;
+	}
+	CachedQuestStateSignature = InQuestSignature;
+	CachedDynamicOptions = InOptions;
+	CachedBriefEpoch = static_cast<int32>(ForEpoch);
+}
+
+TArray<FString> UCWNPCCognitiveComponent::GetValidDynamicOptions() const
+{
+	if (static_cast<uint32>(CachedBriefEpoch) == CognitiveEpoch)
+	{
+		return CachedDynamicOptions;
+	}
+	return TArray<FString>();
+}
+
+TArray<FString> UCWNPCCognitiveComponent::GetValidDynamicOptionsForState(uint32 CurrentQuestSignature) const
+{
+	if (static_cast<uint32>(CachedBriefEpoch) != CognitiveEpoch)
+	{
+		return TArray<FString>();
+	}
+	if (CurrentQuestSignature != 0 && CachedQuestStateSignature != CurrentQuestSignature)
+	{
+		return TArray<FString>();
+	}
+	return CachedDynamicOptions;
+}
+
+bool UCWNPCCognitiveComponent::GetValidVisibleItemDialogue(
+	FName ItemID,
+	FString& OutGreeting,
+	TArray<FString>& OutOptions) const
+{
+	OutGreeting.Empty();
+	OutOptions.Reset();
+	if (ItemID.IsNone() || CachedVisibleItemID != ItemID || CachedVisibleItemEpoch != CognitiveEpoch)
+	{
+		return false;
+	}
+	if (CachedVisibleItemGreeting.IsEmpty() && CachedVisibleItemOptions.Num() == 0)
+	{
+		return false;
+	}
+	OutGreeting = CachedVisibleItemGreeting;
+	OutOptions = CachedVisibleItemOptions;
+	return true;
+}
+
 void UCWNPCCognitiveComponent::InvalidateCachedBrief()
 {
 	bHasValidGreetingBrief = false;
 	CachedGreetingBrief.Empty();
 	CachedSituationComment.Empty();
+	CachedQuestStateSignature = 0;
+	CachedDynamicOptions.Reset();
+	CachedVisibleItemID = NAME_None;
+	CachedVisibleItemGreeting.Empty();
+	CachedVisibleItemOptions.Reset();
+	CachedVisibleItemEpoch = 0;
 }
 
 void UCWNPCCognitiveComponent::ResetRuntimeStateForLoad()

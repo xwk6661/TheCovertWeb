@@ -833,7 +833,13 @@
           ],
           "bOneShot": true
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_MerchantOrin": "怀疑其借商队夹带违禁货",
+        "NPC_ClerkHale": "下属税关书吏，平日信赖其文书核账",
+        "NPC_GuardBram": "得力巡兵，共同守卫北岸哨卡",
+        "NPC_DockBossMaren": "长期清剿对象，严防暗渡走私"
+      }
     },
     {
       "NPCID": "NPC_MerchantOrin",
@@ -1118,7 +1124,13 @@
           ],
           "bOneShot": true
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_SmugglerRolf": "心腹暗桩，替营地照看暗账与私货",
+        "NPC_CaptainVance": "卡住货车的官府队长，双方剑拔弩张",
+        "NPC_DockBossMaren": "水路合作对象，必要时可走南岸暗渡",
+        "NPC_CaravanPorter": "雇佣脚夫，负责搬运货物"
+      }
     },
     {
       "NPCID": "NPC_HerbalistSera",
@@ -1354,7 +1366,24 @@
       "KeyAnchors": [
         {
           "AnchorID": "Anchor_Sera_AskShortage",
-          "ConditionGroups": [],
+          "ConditionGroups": [
+            {
+              "Predicates": [
+                {
+                  "Op": "GlobalFactPresent",
+                  "TagOrKey": "Fact.BlackRiver.HerbsSecured",
+                  "bNegate": true
+                },
+                {
+                  "Op": "ZoneFlagEquals",
+                  "SubjectID": "Zone_HerbalistShed",
+                  "TagOrKey": "SupplyStatus",
+                  "ExpectedValue": "Restored",
+                  "bNegate": true
+                }
+              ]
+            }
+          ],
           "PlayerOptionLabel": "打听河湾急症与草药短缺详情",
           "NPCLine": "下游几户染了急热，配药台上的清热草药已经见底。我听说商队营地的封扣货箱里正压着一批清热草药，南岸渡帮手里似乎也有成色次些的替代货……拜托你，无论哪一条路，只要能把药送到，我立刻配出退热合剂。",
           "OnSelectPredicates": [
@@ -1393,7 +1422,12 @@
           ],
           "bOneShot": true
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_ApprenticeLina": "亲传学徒，在药棚外打听消息并协助熬药",
+        "NPC_InnkeeperToma": "驿集邻里，常互通往来消息",
+        "NPC_DockBossMaren": "警惕其趁药荒高价倒卖受潮替代药"
+      }
     },
     {
       "NPCID": "NPC_SmugglerRolf",
@@ -1668,7 +1702,12 @@
           ],
           "bOneShot": true
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_MerchantOrin": "东家，替他看管暗账和货台",
+        "NPC_DockBossMaren": "南岸接头人，熟悉暗渡栈道",
+        "NPC_CaptainVance": "极度忌惮的守备队长，生怕被查出把柄"
+      }
     },
     {
       "NPCID": "NPC_DockBossMaren",
@@ -2004,7 +2043,12 @@
           ],
           "bOneShot": true
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_ClerkHale": "私下收过好处的税关书吏，替水路行方便",
+        "NPC_DockLookout": "手下望风，盯紧北岸动静",
+        "NPC_CaptainVance": "官府对头，一旦抓住证据就会查封码头"
+      }
     },
     {
       "NPCID": "NPC_GuardBram",
@@ -2231,7 +2275,10 @@
           ],
           "bOneShot": false
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_CaptainVance": "直属队长，听令巡守哨卡"
+      }
     },
     {
       "NPCID": "NPC_ClerkHale",
@@ -2499,7 +2546,11 @@
       "NegotiableGrants": [
         "Item_TradeCharter",
         "Gate_RiverBridge"
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_CaptainVance": "顶头上司，绝不能让暗账和副印鉴落入其手",
+        "NPC_DockBossMaren": "暗中往来对象，私下收钱行过方便"
+      }
     },
     {
       "NPCID": "NPC_CaravanPorter",
@@ -2724,7 +2775,10 @@
           ],
           "bOneShot": false
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_MerchantOrin": "雇主，盼着商队早点解封放行"
+      }
     },
     {
       "NPCID": "NPC_CaravanGuard",
@@ -2904,7 +2958,7 @@
           96
         ],
         "LeashDistance": 700,
-        "WarningGraceSeconds": 4.0
+        "WarningGraceSeconds": 8.0
       },
       "HTNMethods": [
         {
@@ -2941,7 +2995,10 @@
           ],
           "bOneShot": false
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_MerchantOrin": "雇主，受命看死营地货箱"
+      }
     },
     {
       "NPCID": "NPC_ApprenticeLina",
@@ -3154,7 +3211,38 @@
       "KeyAnchors": [
         {
           "AnchorID": "Anchor_Lina_AskHerbs",
-          "ConditionGroups": [],
+          "ConditionGroups": [
+            {
+              "Predicates": [
+                {
+                  "Op": "GlobalFactPresent",
+                  "TagOrKey": "Fact.BlackRiver.HerbsSecured",
+                  "bNegate": true
+                },
+                {
+                  "Op": "ZoneFlagEquals",
+                  "SubjectID": "Zone_HerbalistShed",
+                  "TagOrKey": "SupplyStatus",
+                  "ExpectedValue": "Restored",
+                  "bNegate": true
+                },
+                {
+                  "Op": "ContainerHasItem",
+                  "SubjectID": "Player_Inventory",
+                  "TagOrKey": "Item_SmuggledHerbs",
+                  "Threshold": 1,
+                  "bNegate": true
+                },
+                {
+                  "Op": "ContainerHasItem",
+                  "SubjectID": "Player_Inventory",
+                  "TagOrKey": "Item_BlackMarketHerbs",
+                  "Threshold": 1,
+                  "bNegate": true
+                }
+              ]
+            }
+          ],
           "PlayerOptionLabel": "询问哪里还能筹到退热草药",
           "NPCLine": "我去驿集转了一圈，摊贩都说货被封在商队营地了。倒是听掌柜托马提了一嘴，南岸码头的渡帮好像私下囤着一批替代草药，只是要价狠得很。",
           "OnSelectPredicates": [
@@ -3165,7 +3253,11 @@
           ],
           "bOneShot": false
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_HerbalistSera": "师父，一直替她奔走筹措救命草药",
+        "NPC_InnkeeperToma": "常去其驿栈打听过往客商风声"
+      }
     },
     {
       "NPCID": "NPC_DockLookout",
@@ -3389,7 +3481,10 @@
           ],
           "bOneShot": false
         }
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_DockBossMaren": "头目，替他盯梢水面和官兵"
+      }
     },
     {
       "NPCID": "NPC_InnkeeperToma",
@@ -3615,7 +3710,10 @@
       },
       "NegotiableGrants": [
         "Item_LockpickSet"
-      ]
+      ],
+      "RelationNotes": {
+        "NPC_HerbalistSera": "熟识的河湾药师，愿意帮她留心药材风声"
+      }
     }
   ],
   "Props": [
@@ -3979,7 +4077,7 @@
     {
       "QuestID": "Q1_TradeDispute",
       "Title": "商路风波",
-      "Summary": "解决北岸哨卡与黑河行商盟的封锁僵局：核查走私、迫使执事就范、接管营地或取得商路特许状。",
+      "Summary": "北岸哨卡封了黑河渡口，商队的货车全被拦在营地里。查清账目和货箱里的猫腻，再想办法让渡口重新通商。",
       "InitialLifecycle": "Active",
       "InvolvedNPCs": [
         "NPC_CaptainVance",
@@ -3993,9 +4091,7 @@
       ],
       "KeyItemTags": [
         "Item_CaravanLedger",
-        "Item_TradeCharter",
-        "Item_SmuggledHerbs",
-        "Item_TaxSealCopy"
+        "Item_TradeCharter"
       ],
       "KeyZones": [
         "Zone_CaravanCamp",
@@ -4054,7 +4150,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q1_Obj_InspectCaravan",
-          "LogSummary": "查明黑河商队滞留与逃税风波的实据",
+          "LogSummary": "查验营地里的封扣货箱和暗桩货台，找出商队私扣货物的线索",
           "JumpablePolicy": "Full",
           "CompletionPredicateGroups": [
             {
@@ -4124,7 +4220,7 @@
         },
         {
           "ObjectiveID": "Q1_Obj_ResolveBlockade",
-          "LogSummary": "通过逮捕执事、营地易主、取得商路特许状或贿赂书吏打破封锁",
+          "LogSummary": "打破封锁：向万斯队长举证、劝奥林补税，或找书吏黑尔弄张特许状",
           "JumpablePolicy": "Partial",
           "CompletionPredicateGroups": [
             {
@@ -4249,12 +4345,32 @@
         "NPC_MerchantOrin": "商队滞留北岸每天都在亏钱，必须尽快拿到通行特许状或摆脱搜查危机。",
         "NPC_ClerkHale": "桥头封锁引发各方追查，必须保住税关职位并防止私下收钱的事败露。",
         "NPC_SmugglerRolf": "东岸查得越来越紧，一旦账本露馅自己必须早留后路。"
-      }
+      },
+      "ResolvedNPCStakeHints": {
+        "NPC_CaptainVance": "北岸商路风波已平息，哨卡按既定规矩维持桥头秩序。",
+        "NPC_MerchantOrin": "货车与通道的争端已经了结，眼下转而筹划恢复日常行商。",
+        "NPC_ClerkHale": "商队滞留的争端已经了结，税关回到核册办文书的日常。",
+        "NPC_SmugglerRolf": "营地盘查的风头暂缓，已趁势把紧要痕迹收拢，静待河湾下一步动向。"
+      },
+      "BeliefUpdatesOnResolve": [
+        {
+          "NPCID": "NPC_CaptainVance",
+          "BeliefKey": "Belief.Vance.SuspiciousOfCaravan",
+          "Value": "false",
+          "bPropagateToFaction": false
+        },
+        {
+          "NPCID": "NPC_MerchantOrin",
+          "BeliefKey": "Belief.Orin.ProtectsSmuggling",
+          "Value": "false",
+          "bPropagateToFaction": false
+        }
+      ]
     },
     {
       "QuestID": "Q2_HerbShortage",
       "Title": "药材短缺",
-      "Summary": "河湾药师会急需被商队私扣的清热草药来抑制下游急症蔓延，灰市药源亦是一条险路。",
+      "Summary": "下游急症闹得凶，药师棚的退热草药快断供了。替塞拉弄到商队押着的那批药材，或者另寻灰市门路应急。",
       "InitialLifecycle": "Active",
       "InvolvedNPCs": [
         "NPC_HerbalistSera",
@@ -4320,7 +4436,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q2_Obj_RecoverHerbs",
-          "LogSummary": "寻找并取回被扣押或走私的清热草药箱",
+          "LogSummary": "找到一批救命的草药——无论是商队扣下的箱子，还是南岸流出的替代货",
           "JumpablePolicy": "Full",
           "CompletionPredicateGroups": [
             {
@@ -4370,7 +4486,7 @@
         },
         {
           "ObjectiveID": "Q2_Obj_DeliverToSera",
-          "LogSummary": "将清热草药或灰市替代药送交草药师·塞拉以平息河湾疫情",
+          "LogSummary": "把草药交给河湾药师棚的塞拉，解燃眉之急",
           "JumpablePolicy": "Partial",
           "CompletionPredicateGroups": [
             {
@@ -4486,12 +4602,39 @@
         "NPC_HerbalistSera": "病棚药材即将断供，急需从商队或任何可靠渠道补足草药。",
         "NPC_ApprenticeLina": "师父急需救命草药，外面商队和码头都在传货源出了问题。",
         "NPC_DockBossMaren": "药棚缺药正是南岸高价出手替代药材的好时机。"
-      }
+      },
+      "ResolvedNPCStakeHints": {
+        "NPC_HerbalistSera": "清热草药已经入棚配成退热合剂，病棚里的发热病患已稳住，只需照看休养。",
+        "NPC_ApprenticeLina": "师父已经备齐草药并稳住药棚状况，如今安心协助煎药看火。",
+        "NPC_MerchantOrin": "药材之事已告一段落，商队不再因扣押药箱背负舆论压力。",
+        "NPC_SmugglerRolf": "货垛里的草药已有了去处，不再担心私藏药箱引来额外追查。",
+        "NPC_DockBossMaren": "药棚已补足草药，南岸不再指望靠高价药材赚取暴利，注意力转回水路生意。"
+      },
+      "BeliefUpdatesOnResolve": [
+        {
+          "NPCID": "NPC_HerbalistSera",
+          "BeliefKey": "Belief.Sera.NeedsHerbs",
+          "Value": "false",
+          "bPropagateToFaction": true
+        },
+        {
+          "NPCID": "NPC_HerbalistSera",
+          "BeliefKey": "Belief.Sera.SupplyCritical",
+          "Value": "false",
+          "bPropagateToFaction": true
+        },
+        {
+          "NPCID": "NPC_ApprenticeLina",
+          "BeliefKey": "Belief.Lina.MarketPricesRising",
+          "Value": "false",
+          "bPropagateToFaction": false
+        }
+      ]
     },
     {
       "QuestID": "Q3_SmugglerUndercurrent",
       "Title": "黑水暗流",
-      "Summary": "追查渡帮与税关书吏的暗渡勾连，在灰市结盟、官府清剿与反腐破局之间选择河湾的下一任秩序。",
+      "Summary": "官道一堵，南岸渡口的水路生意却热了起来。查清渡帮和税关书吏之间的暗中勾当，决定你要帮哪一边。",
       "InitialLifecycle": "Active",
       "InvolvedNPCs": [
         "NPC_DockBossMaren",
@@ -4508,8 +4651,7 @@
       "KeyItemTags": [
         "Item_DockBribeNote",
         "Item_TaxSealCopy",
-        "Item_SmuggleToken",
-        "Item_BlackMarketHerbs"
+        "Item_SmuggleToken"
       ],
       "KeyZones": [
         "Zone_RiverSmugglerDock",
@@ -4585,7 +4727,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q3_Obj_TraceDockConnection",
-          "LogSummary": "查明渡帮与税关书吏之间的行贿暗线",
+          "LogSummary": "找出渡帮贿赂税关书吏的往来字据或副印鉴",
           "JumpablePolicy": "Full",
           "CompletionPredicateGroups": [
             {
@@ -4625,7 +4767,7 @@
         },
         {
           "ObjectiveID": "Q3_Obj_ChooseUndercurrentSide",
-          "LogSummary": "选择与渡帮交易、借官府清剿，或以证据揭发税关书吏",
+          "LogSummary": "花钱买铜牌走水路、配合官府清剿渡帮，或拿证据去告发黑尔",
           "JumpablePolicy": "Partial",
           "CompletionPredicateGroups": [
             {
@@ -4776,12 +4918,33 @@
         "NPC_DockBossMaren": "只要北岸维持封锁，南岸渡口就能持续套利，但绝不能让官府抓住把柄。",
         "NPC_ClerkHale": "给南岸渡口行方便留下的字条和副印鉴绝对不能落入万斯队长手中。",
         "NPC_CaptainVance": "河湾走私暗流涌动，怀疑北岸内部有人与南岸渡帮暗中勾结。"
-      }
+      },
+      "ResolvedNPCStakeHints": {
+        "NPC_DockBossMaren": "南岸暗渡的这一局已尘埃落定，眼下只看如何保住渡口人马与后续水路生计。",
+        "NPC_DockLookout": "夜船与北岸的暗中较量已暂歇，继续按新规矩盯守码头水面动静。",
+        "NPC_SmugglerRolf": "渡口暗流已有了结果，行事越发低调，只求安稳过日子。",
+        "NPC_ClerkHale": "与渡帮牵连的暗线已告一段落，只顾收尾税关文书。",
+        "NPC_CaptainVance": "南岸暗渡风波已有定论，守备队据结果调整河岸巡防与后续处置。"
+      },
+      "BeliefUpdatesOnResolve": [
+        {
+          "NPCID": "NPC_CaptainVance",
+          "BeliefKey": "Belief.Vance.DockSmugglingAlert",
+          "Value": "false",
+          "bPropagateToFaction": false
+        },
+        {
+          "NPCID": "NPC_DockLookout",
+          "BeliefKey": "Belief.Lookout.WitnessedDockActivity",
+          "Value": "false",
+          "bPropagateToFaction": false
+        }
+      ]
     },
     {
       "QuestID": "Q4_BlackRiverUpheaval",
       "Title": "黑河变局",
-      "Summary": "当四岸的旧秩序被彻底撕开，河湾将迎来新的掌控者，或一场无人能收拾的混战。",
+      "Summary": "渡口的旧规矩已经松动。等一切尘埃落定，你可以从水陆任一出口离开黑河，也可以让四岸重新稳下来。",
       "InitialLifecycle": "Latent",
       "InvolvedNPCs": [
         "NPC_CaptainVance",
@@ -4798,8 +4961,7 @@
       ],
       "KeyItemTags": [
         "Item_TradeCharter",
-        "Item_SmuggleToken",
-        "Item_BlackMarketHerbs"
+        "Item_SmuggleToken"
       ],
       "KeyZones": [
         "Zone_LordCheckpoint",
@@ -4844,7 +5006,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q4_Obj_LeaveOrStabilize",
-          "LogSummary": "从任一水陆出口离开河湾，或让营地与药棚同时恢复秩序",
+          "LogSummary": "从水门或陆路离开河湾，或让商队营地与药师棚恢复秩序",
           "JumpablePolicy": "Forbidden",
           "CompletionPredicateGroups": [
             {
@@ -4879,7 +5041,21 @@
         "Faction.Lordship": "河湾局势动荡，必须迅速稳住哨卡与商路控制权。",
         "Faction.Caravan": "各方关系破裂，商队首要目标是保全货物与人员脱身。",
         "Faction.RiverGuild": "趁乱稳固南岸渡口利益，绝不向敌对势力低头。"
-      }
+      },
+      "ResolvedNPCStakeHints": {
+        "Faction.Lordship": "河湾格局已定，领主守备队转入日常驻防与商路维稳。",
+        "Faction.Caravan": "风波暂歇，行商盟重新清点货册，筹备恢复正常往来。",
+        "Faction.Herbalist": "药师棚秩序稳定，继续照料四岸百姓的日常诊治与煎药。",
+        "Faction.RiverGuild": "黑水渡帮接受河湾新局，重新调整南岸水路的停靠与买卖规矩。"
+      },
+      "BeliefUpdatesOnResolve": [
+        {
+          "NPCID": "NPC_InnkeeperToma",
+          "BeliefKey": "Belief.Toma.RumorsActive",
+          "Value": "false",
+          "bPropagateToFaction": false
+        }
+      ]
     }
   ],
   "DialogueRules": [
@@ -5014,6 +5190,1143 @@
       "Text": "四岸封锁之后，来驿栈打听消息的人比喝酒的还多——北岸查税、东岸压货、西岸缺药、南岸跑私船。||你要想破开黑河的僵局，光靠嘴皮子不行，得去各处翻出真凭实据。"
     },
     {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_HerbalistSera",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HerbsSecured"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_FeverRemedy",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneFlagEquals",
+              "SubjectID": "Zone_HerbalistShed",
+              "TagOrKey": "SupplyStatus",
+              "ExpectedValue": "Restored"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「多亏你送来草药，退热合剂已经配出来了，病棚总算稳住了。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_HerbalistSera",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HerbsSecured"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_FeverRemedy",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneFlagEquals",
+              "SubjectID": "Zone_HerbalistShed",
+              "TagOrKey": "SupplyStatus",
+              "ExpectedValue": "Restored"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "药材已经入棚熬成退热合剂，发热的病人都稳住了，不用再提心吊胆。||药棚里的清热药够应付眼前这阵子了，接下来只要照看着大伙儿慢慢休养。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_ApprenticeLina",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HerbsSecured"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_FeverRemedy",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneFlagEquals",
+              "SubjectID": "Zone_HerbalistShed",
+              "TagOrKey": "SupplyStatus",
+              "ExpectedValue": "Restored"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「师父已经备齐草药了，这下病棚不用再慌着断药啦！」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_ApprenticeLina",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HerbsSecured"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_FeverRemedy",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneFlagEquals",
+              "SubjectID": "Zone_HerbalistShed",
+              "TagOrKey": "SupplyStatus",
+              "ExpectedValue": "Restored"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "师父把送来的药材熬成了合剂，药棚里总算缓过一口气，我也放心守着炉子了。||驿集那边不再传药棚告急的消息了，大伙儿都说这回总算熬过去了。"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_CaravanPorter",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "GlobalFactPresent",
+              "TagOrKey": "Fact.BlackRiver.HerbsSecured"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_FeverRemedy",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneFlagEquals",
+              "SubjectID": "Zone_HerbalistShed",
+              "TagOrKey": "SupplyStatus",
+              "ExpectedValue": "Restored"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "听说药师棚已经收到救命的草药，总算少了件揪心事；可营地这边还是得等上头话音。||药棚那边是稳住了，至于咱们这批货箱何时挪窝，还得看管事和哨卡怎么定。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_CaptainVance",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「北岸商路风波已经有了交代，哨卡照旧守着规矩办事。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_CaptainVance",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "商队滞留与北岸通行的争端已经了结，桥头只需照常值守维持秩序。||商路这一关算翻篇了，接下来守备队要盯紧的，是河湾其余几岸别再起波澜。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_MerchantOrin",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「滞留风波总算有了结果，眼下该算算后续行商的账了。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_MerchantOrin",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "卡在北岸的僵局已经打破，货队总算能往下一步盘算了。||商队折腾了这几天，如今风波了结，只盼往后走河路少些节外生枝。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_ClerkHale",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「桥头这桩风波算收尾了，案头的文书总算能归档。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_ClerkHale",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "商队滞留的事已经有了定论，税关这边恢复核册归档的日常。||风波过去就好，我只管把印鉴和账簿收拾利落，省得再生闲话。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_SmugglerRolf",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「风头缓下来了，眼下大家都各回各的营生。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_SmugglerRolf",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "北岸那阵盘查总算告一段落，营地里紧绷的弦也松了不少。||商路的事尘埃落定，我也把杂事收拢干净，省得惹人注意。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_GuardBram",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「北岸这桩风波刚平，照常巡逻，别生事端。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_GuardBram",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "商队的风波已经了结，哨卡回到平日的换岗巡查。||桥头规矩照旧，只不过气氛比前几天松快多了。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_CaravanGuard",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「封锁的事总算有了眉目，不过货箱还得照常看紧。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_CaravanGuard",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "营地外头的风波总算平息，守备队也不再天天盯着货垛转了。||大伙儿情绪缓下来了，我依旧守着营门，等着启程的吩咐。"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_CaravanPorter",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "商路封锁的事总算有了了断，弟兄们都在等发令清点车马，准备重新上路。||营地里紧绷了这几天，总算能喘口气歇歇脚了。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_InnkeeperToma",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「商路风波总算有了交代，快坐下喝口热的吧。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_InnkeeperToma",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_CaravanCamp",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "EntityStateEquals",
+              "SubjectID": "NPC_MerchantOrin",
+              "TagOrKey": "Arrested",
+              "ExpectedValue": "true"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ContainerHasItem",
+              "SubjectID": "Player_Inventory",
+              "TagOrKey": "Item_TradeCharter",
+              "Threshold": 1
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_ClerkHale",
+              "TargetID": "Item_TradeCharter",
+              "TagOrKey": "Deal_BribeCharter"
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "北岸商路的事有了结果，驿栈里聊新行情的人比打听坏消息的多了。||这阵僵局既已打破，四岸总算又能做回安稳买卖，想听什么风声尽管问。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_DockBossMaren",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_DockBossMaren",
+              "TargetID": "Gate_SmugglerPier",
+              "TagOrKey": "Deal_SmugglePassage"
+            },
+            {
+              "Op": "FactionRelationGE",
+              "SubjectID": "Player",
+              "TargetID": "Faction.RiverGuild",
+              "Threshold": 20
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_RiverSmugglerDock",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHale"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHaleSeal"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「南岸这一局已经分出高下，水路往后照新规矩走。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_DockBossMaren",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_DockBossMaren",
+              "TargetID": "Gate_SmugglerPier",
+              "TagOrKey": "Deal_SmugglePassage"
+            },
+            {
+              "Op": "FactionRelationGE",
+              "SubjectID": "Player",
+              "TargetID": "Faction.RiverGuild",
+              "Threshold": 20
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_RiverSmugglerDock",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHale"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHaleSeal"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "渡口与税关那点暗线已经了结，往后黑水码头只顾打理水路买卖。||风波尘埃落定，码头这边也该收拾人马、重新算盘账了。"
+    },
+    {
+      "RuleKey": "Greeting_Default",
+      "SpeakerID": "NPC_DockLookout",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_DockBossMaren",
+              "TargetID": "Gate_SmugglerPier",
+              "TagOrKey": "Deal_SmugglePassage"
+            },
+            {
+              "Op": "FactionRelationGE",
+              "SubjectID": "Player",
+              "TargetID": "Faction.RiverGuild",
+              "Threshold": 20
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_RiverSmugglerDock",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHale"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHaleSeal"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "「水面上的风声稳下来了，但哨还是得照常盯。」"
+    },
+    {
+      "RuleKey": "AskStatus",
+      "SpeakerID": "NPC_DockLookout",
+      "ConditionGroups": [
+        {
+          "Predicates": [
+            {
+              "Op": "DealCompleted",
+              "SubjectID": "NPC_DockBossMaren",
+              "TargetID": "Gate_SmugglerPier",
+              "TagOrKey": "Deal_SmugglePassage"
+            },
+            {
+              "Op": "FactionRelationGE",
+              "SubjectID": "Player",
+              "TargetID": "Faction.RiverGuild",
+              "Threshold": 20
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "ZoneControlledBy",
+              "SubjectID": "Zone_RiverSmugglerDock",
+              "TargetID": "Faction.Lordship"
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHale"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        },
+        {
+          "Predicates": [
+            {
+              "Op": "SkillCheckPassed",
+              "SubjectID": "Player",
+              "TagOrKey": "Hook_Vance_ExposeHaleSeal"
+            },
+            {
+              "Op": "EntityRelationGE",
+              "SubjectID": "NPC_CaptainVance",
+              "TargetID": "Player",
+              "Threshold": 25
+            }
+          ]
+        }
+      ],
+      "Priority": 120,
+      "Text": "南岸暗渡这桩事算有了定论，夜船也不必像前阵子那样提心吊胆。||码头重新照新规矩值守，我也按时看灯报信就是了。"
+    },
+    {
       "RuleKey": "Greeting_Suspicious",
       "SpeakerID": "",
       "Text": "眼下黑河四岸戒严，你这般打听来打听去，究竟替哪一方办事？||河湾风声正紧，有实据就拿出来谈，别在这儿兜圈子。"
@@ -5031,7 +6344,7 @@
     {
       "RuleKey": "Action_EvidenceReceived",
       "SpeakerID": "",
-      "Text": "把东西递过来我仔细验验，看看这凭据能值多少分量。||不错，这件物证确实能改写河湾眼下的局势。"
+      "Text": "把东西递过来我仔细瞧瞧，看看是什么来头。||不错，这件物证确实能改写河湾眼下的局势。"
     },
     {
       "RuleKey": "Trade_BuyLockpick",
@@ -5046,7 +6359,8 @@
   ],
   "LLMSystemPrompts": {
     "QuestArbiterRoleBrief": "你是边境商站《黑河商路》的因果任务仲裁官：维护 HardInvariants，基于玩家越界行为输出可执行、可验证的动态任务目标与交互钩子。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。",
-    "NPCStrategyRoleBrief": "你只能基于该 NPC 自身三层记忆与局部关系进行社会策略判断，严禁引用未见过的世界真值。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。"
+    "NPCStrategyRoleBrief": "你只能基于该 NPC 自身三层记忆与局部关系进行社会策略判断，严禁引用未见过的世界真值。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。",
+    "NPCDialogueRoleBrief": "你是边境商站《黑河商路》中的在场角色，仅能依据自身已知信息、人物关系、当前任务状态与玩家可见随身物品作答，严禁提及未目击或未被告知的私密事件。所有台词与对话选项必须严格使用自然简体中文输出，严禁出现英文句子或内部代号。"
   },
   "SaveLandmarks": [
     {
@@ -5227,6 +6541,116 @@
         {
           "EffectType": "AddItem",
           "TargetID": "Item_SmuggleToken",
+          "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Sera_DeliverHerbs",
+      "TriggerAction": "Hook_Sera_DeliverHerbs",
+      "ActorNPCID": "NPC_HerbalistSera",
+      "TargetID": "Item_SmuggledHerbs",
+      "RequiredItemOrFactID": "Item_SmuggledHerbs",
+      "FeedbackRuleKey": "Action_EvidenceReceived",
+      "NotificationMessage": "【草药交付】已将走私清热草药箱交予草药师·塞拉。",
+      "NotificationColor": [
+        0.35,
+        0.9,
+        0.55,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_SmuggledHerbs",
+          "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Sera_DeliverAltHerbs",
+      "TriggerAction": "Hook_Sera_DeliverAltHerbs",
+      "ActorNPCID": "NPC_HerbalistSera",
+      "TargetID": "Item_BlackMarketHerbs",
+      "RequiredItemOrFactID": "Item_BlackMarketHerbs",
+      "FeedbackRuleKey": "Action_EvidenceReceived",
+      "NotificationMessage": "【草药交付】已将灰市替代草药包交予草药师·塞拉。",
+      "NotificationColor": [
+        0.35,
+        0.9,
+        0.55,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_BlackMarketHerbs",
+          "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Vance_AccuseOrin",
+      "TriggerAction": "Hook_Vance_AccuseOrin",
+      "ActorNPCID": "NPC_CaptainVance",
+      "TargetID": "Item_CaravanLedger",
+      "RequiredItemOrFactID": "Item_CaravanLedger",
+      "FeedbackRuleKey": "Action_EvidenceReceived",
+      "NotificationMessage": "【证物呈交】已将黑河税关暗账交予守备队长·万斯。",
+      "NotificationColor": [
+        0.86,
+        0.7,
+        0.24,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_CaravanLedger",
+          "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Vance_ExposeHale",
+      "TriggerAction": "Hook_Vance_ExposeHale",
+      "ActorNPCID": "NPC_CaptainVance",
+      "TargetID": "Item_DockBribeNote",
+      "RequiredItemOrFactID": "Item_DockBribeNote",
+      "FeedbackRuleKey": "Action_EvidenceReceived",
+      "NotificationMessage": "【证物呈交】已将渡帮行贿密信交予守备队长·万斯。",
+      "NotificationColor": [
+        0.86,
+        0.7,
+        0.24,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_DockBribeNote",
+          "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Vance_ExposeHaleSeal",
+      "TriggerAction": "Hook_Vance_ExposeHaleSeal",
+      "ActorNPCID": "NPC_CaptainVance",
+      "TargetID": "Item_TaxSealCopy",
+      "RequiredItemOrFactID": "Item_TaxSealCopy",
+      "FeedbackRuleKey": "Action_EvidenceReceived",
+      "NotificationMessage": "【证物呈交】已将税关副印鉴交予守备队长·万斯。",
+      "NotificationColor": [
+        0.86,
+        0.7,
+        0.24,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_TaxSealCopy",
           "IntValue": 1
         }
       ]

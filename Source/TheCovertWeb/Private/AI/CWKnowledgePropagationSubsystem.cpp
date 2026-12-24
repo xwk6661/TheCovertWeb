@@ -465,6 +465,7 @@ bool UCWKnowledgePropagationSubsystem::RecordWitnessedStimulus(
 	if (UCWNPCMemoryComponent* WitnessMem = Witness->GetMemoryComponent())
 	{
 		FCWNPCMemoryRecord Ep;
+		Ep.MemoryID = FName(*FString::Printf(TEXT("Mem_Wit_%s_%s"), *WitnessNPCID.ToString(), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
 		Ep.Predicate = Mem.WitnessPredicate;
 		Ep.Summary = FString::Printf(TEXT("Witnessed %s: %s -> %s"),
 			*EventTag.ToString(), *InstigatorID.ToString(), *TargetID.ToString());

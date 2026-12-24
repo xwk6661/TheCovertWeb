@@ -6,7 +6,10 @@
 #include "UObject/NoExportTypes.h"
 #include "Engine/DataTable.h"
 #include "Core/CWTypes.h"
+#include "Core/Types/CWQuestAndMemoryTypes.h"
 #include "CWTextAssembler.generated.h"
+
+class UCWWorldState;
 
 /**
  * @struct FCWEntityDisplayNameRow
@@ -109,6 +112,18 @@ struct THECOVERTWEB_API FCWDialogueRuleRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DialogueData")
 	FString LineVariants;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DialogueData")
+	FName RequiredTruthKey = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DialogueData")
+	FName SpeakerRoleTag = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DialogueData")
+	TArray<FCWPredicateGroup> ConditionGroups;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DialogueData")
+	bool bHasCondition = false;
 };
 
 /**
@@ -164,14 +179,15 @@ public:
 		FName TargetID,
 		UPARAM(ref) FCWNPCDialogueState& InOutState);
 
-	/** @brief 扁平加权规则库查询（0ms 即时反应 + 内容包优先 + LRU 去重） */
-	UFUNCTION(BlueprintCallable, Category = "Dialogue|RuleDB")
+	/** @brief 扁平加权规则库查询（0ms 即时反应 + 内容包优先 + 条件匹配 + LRU 去重） */
 	FString QueryContextualRuleLine(
 		FName NPCID,
 		const FString& ContextTag,
 		int32 RelationScore,
-		UPARAM(ref) FCWNPCDialogueState& InOutState,
-		bool bAllowFallbackDefault = true);
+		FCWNPCDialogueState& InOutState,
+		bool bAllowFallbackDefault = true,
+		bool* bOutMatchedConditional = nullptr,
+		const UCWWorldState* ExplicitWS = nullptr);
 
 	/** @brief 从 Content/Data/Narrative/CWDialogueRuleDB.csv 加载扁平规则库 */
 	void LoadRuleDBFromCSV();
