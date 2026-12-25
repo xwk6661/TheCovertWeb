@@ -9,3 +9,4 @@ Executable code, generated artifacts, and tests are the repository's contracts.
 - If behavior and prose disagree, fix the executable contract and regenerate or delete the text.
 - Keep changes narrow; preserve unrelated contracts, data, and user work.
 - Work directly on `master`; do not create `ai/*` side branches such as `ai/cw-standardization-refactor`.
+- Run only traditional gatekeeping tests by default; run `docs/BLACKBOX_SIM_TEST_GUIDE.md` only when explicitly requested.

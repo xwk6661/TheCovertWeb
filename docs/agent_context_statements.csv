@@ -1,4 +1,20 @@
 ﻿OriginalPath,Line,Class,Mechanism,Action,Statement
+.workbuddy/memory/2026-12-03.md,1,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,# 2026-12-03
+.workbuddy/memory/2026-12-03.md,3,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,## 文档体系全量校准（三态口径改造）
+.workbuddy/memory/2026-12-03.md,5,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,触发：审计发现 README / 求职指南 / B 类规约仍在宣传 v3.0 已明确放弃的旧定位与旧链路，与代码实况矛盾。
+.workbuddy/memory/2026-12-03.md,7,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,确立的三态口径（唯一定义处：docs/B_工程规约/01_研发状态与交接看板.md 第一章）：
+.workbuddy/memory/2026-12-03.md,8,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,现行：动态语境选项生成器（SetDynamicContextMode）+ GreetingBrief 0ms 预烘焙 + UCWCognitiveScheduler 全链路 + 三层门禁 + 单写者 + Telemetry。
+.workbuddy/memory/2026-12-03.md,9,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,遗留在线：7-Slot [T][M][E][F][R][A][X] 语义路由、Stage 2 后置润色（cw.Semantic.PostGatePolish 默认 1）、UCWOfferTrayWidget 筹码盘、.dialogue 分支树、Mirehaven_Topics.csv。均仍编译在线，L_Town 与 step2_mirehaven 覆盖，修道院顶栏仍有筹码盘入口（CWHUDDialogueOverlay.cpp:658、CWDialogueSession.cpp:885）。
+.workbuddy/memory/2026-12-03.md,10,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,未实装：网络复制/RPC（0 行）、AsyncTask/FRunnable（0 处）、打包产物/CI、音频（0 文件）。
+.workbuddy/memory/2026-12-03.md,12,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,关键事实修正：
+.workbuddy/memory/2026-12-03.md,13,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,"定位收敛为「封闭危机场景 NPC 认知交互垂直切片」，废弃""开放世界通用运行时 / B2B SDK / DS 无缝下沉""。"
+.workbuddy/memory/2026-12-03.md,14,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,RequestCognitivePlanAsync 的 prompt 干净（纯 schema），硬编码 NPC 名的是遗留的 BuildSystemPrompt（7-Slot）。
+.workbuddy/memory/2026-12-03.md,15,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,"EvaluateDeterministicUtilityPlan 用 Contains(""Dorn"") 字符串匹配兜底（D4）。"
+.workbuddy/memory/2026-12-03.md,16,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",removed_from_active_context,EventLog 无上限 + GetEventsSinceSeqID 全表拷贝（CWWorldState.cpp:119）。
+.workbuddy/memory/2026-12-03.md,18,mechanism,"encode as parser rule, validator case, lint check, or contract test",removed_from_active_context,"改写文件：README.md、docs/README.md、A 类 2 篇、00（新增三态强制+废弃措辞清单）、01（重写，新增 §5.5 待裁定 8 项）、02、03（§十拆为现行 10.A / 遗留 10.B）、04（标题改为""沙盒与对话管线规约""，§1.1/§1.2/§2.1 重写，新增 §2.1L 遗留契约）、05、07、专项/测试场景委托规约（v3 重写 AI 契约）。"
+.workbuddy/memory/2026-12-03.md,20,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,"验证：0 BOM、0 失效相对链接、废弃措辞仅存于""否定语境/废弃清单/修订记录""。"
+.workbuddy/memory/2026-12-03.md,22,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,未做（用户明确要求）：减法本身不执行，全部登记为 01 §5.5 D1~D8 待裁定，含裁定前置 P1~P3、判据、影响面、建议选项与执行纪律。
+.workbuddy/memory/2026-12-03.md,24,judgment,retain only if blind ablation shows value; use minimal wording,removed_from_active_context,"遗留建议：文件名 04_Step2_黑盐修道院与7Slot规约.md 仍含 ""7Slot""，建议单独 commit 重命名（当前所有内链已可控）。"
 AGENTS.md,1,judgment,retain only if blind ablation shows value; use minimal wording,retained_in_active_context,# Agent Judgment Calls
 AGENTS.md,3,duplicate_code,"symbol/path/schema fact is owned by source, type, or validator",retained_in_active_context,这本质不是一个开源项目：放在 GitHub 只是为了让 Gemini 网页版能够访问并协助完成任务，无须按开源项目的标准来规范。
 AGENTS.md,5,judgment,retain only if blind ablation shows value; use minimal wording,retained_in_active_context,"Executable code, generated artifacts, and tests are the repository's contracts."

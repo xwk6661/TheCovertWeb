@@ -1,16 +1,16 @@
 {
   "files_in_scope": 44,
   "original_bytes": 833920,
-  "current_active_bytes": 5695,
-  "statements": 6453,
+  "current_active_bytes": 6251,
+  "statements": 6469,
   "classes": {
-    "judgment": 3375,
-    "duplicate_code": 2800,
-    "mechanism": 278
+    "judgment": 3384,
+    "duplicate_code": 2806,
+    "mechanism": 279
   },
   "actions": {
-    "retained_in_active_context": 8,
-    "removed_from_active_context": 6445
+    "removed_from_active_context": 6461,
+    "retained_in_active_context": 8
   },
   "skills": 0,
   "cursor_rule_files": 0

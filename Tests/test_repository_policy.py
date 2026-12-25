@@ -196,6 +196,7 @@ def test_active_tree_has_only_executable_contract_pointers() -> None:
         "README.md",
         "docs/ABLATION_PREREGISTRATION.md",
         "docs/AGENT_CONTEXT_AUDIT.md",
+        "docs/BLACKBOX_SIM_TEST_GUIDE.md",
     ]
 
 
@@ -244,7 +245,7 @@ def test_blackriver_benchmark_and_probe_contracts() -> None:
     suite = text(
         ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Benchmark" / "CWBenchmarkBlackRiverSuite.cpp"
     )
-    assert suite.count("OutReport.RunCase(") == 7
+    assert suite.count("OutReport.RunCase(") == 8
     assert "Truth.Herbs.Destroyed" in suite
     assert "BR-07_Q2_TotalDestructionFail" in suite
 
