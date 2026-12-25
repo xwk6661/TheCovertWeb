@@ -66,10 +66,10 @@ bool UCWDialogueSession::ExecuteAskStatus(
 	if (!OutLine.IsEmpty() && GM && NPC)
 	{
 		// 追加实时悬赏或动态谈判条款，兼顾角色人设台词与世界动态态势
-		const int32 LiveBounty = GM->WorldState ? GM->WorldState->GetBounty(FName(TEXT("Player"))) : 0;
-		if (LiveBounty > 0)
+		const FString BountySuffix = CWDialogueHelper::FormatBountyStatusSuffix(GM->WorldState, Reg, NPC);
+		if (!BountySuffix.IsEmpty())
 		{
-			OutLine += FString::Printf(TEXT(" 另外，听说官府正挂着你的悬赏（%d 银币），自己小心些。"), LiveBounty);
+			OutLine += BountySuffix;
 			OutMood = ECWEmotion::Suspicious;
 		}
 		if (!SessionDealTerms.IsEmpty())
@@ -105,12 +105,10 @@ bool UCWDialogueSession::ExecuteAskStatus(
 				: FString::Printf(TEXT("%s这边表面看着平静，私底下各方人马都在互相提防。"), *ZoneLabel));
 		}
 
-		const int32 PlayerBounty = (GM && GM->WorldState)
-			? GM->WorldState->GetBounty(FName(TEXT("Player")))
-			: 0;
-		if (PlayerBounty > 0)
+		const FString BountySuffix = CWDialogueHelper::FormatBountyStatusSuffix(GM ? GM->WorldState : nullptr, Reg, NPC);
+		if (!BountySuffix.IsEmpty())
 		{
-			Segments.Add(FString::Printf(TEXT("听说官府正挂着你的悬赏（%d 银币），说话办事最好留个心眼。"), PlayerBounty));
+			Segments.Add(BountySuffix.TrimStart());
 			OutMood = ECWEmotion::Suspicious;
 		}
 		else if (RelScore >= 20)
@@ -675,6 +673,7 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 		return true;
 	}
 
+	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_PayBounty"))) { return CWDialogueHelper::TryExecutePayBountyAction(GM, Reg, NPC, OutLine, OutMood); }
 	if (ChoiceIDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) && GM && GM->WorldSimulation && Reg)
 	{
 		const FName OfferItemID(*ChoiceIDStr.RightChop(FString(TEXT("Dyn_Action_BuyItem_")).Len()));

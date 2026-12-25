@@ -414,6 +414,7 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 
 	bool bAnyMutation = false;
 	TArray<FName> MultiQuestImpacted;
+	TArray<FCWQuestMutationBatch> PendingBatches;
 	for (const FName& QID : QuestIDs)
 	{
 		const FCWQuestRuntimeState* RuntimePtr = WS->FindQuestState(QID);
@@ -438,14 +439,13 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 		for (int32 Idx = 0; Idx < RuntimePtr->Objectives.Num(); ++Idx)
 		{
 			const FCWQuestObjectiveRecord& Obj = RuntimePtr->Objectives[Idx];
-			if (Obj.State != ECWQuestObjectiveState::Active &&
-				Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+			const bool bEvaluateLatentCompletionOnly = (RuntimePtr->Lifecycle == ECWQuestLifecycle::Latent && Obj.State == ECWQuestObjectiveState::Inactive);
+			if (!bEvaluateLatentCompletionOnly && Obj.State != ECWQuestObjectiveState::Active && Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
 			{
 				continue;
 			}
 
-			if (Obj.InvalidationPredicateGroups.Num() > 0 &&
-				EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, WS, QID, Reg))
+			if (!bEvaluateLatentCompletionOnly && Obj.InvalidationPredicateGroups.Num() > 0 && EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, WS, QID, Reg))
 			{
 				FCWQuestMutationAction Act;
 				Act.ActionType = ECWQuestMutationActionType::InvalidateObjective;
@@ -633,10 +633,7 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 				}
 			}
 
-			if (BoundSimulation->CommitQuestMutationBatch(Batch))
-			{
-				bAnyMutation = true;
-			}
+			PendingBatches.Add(MoveTemp(Batch));
 		}
 
 		// 4. 检测条件破坏或越界冲击：终结任务不再仲裁；物品损毁若仍有现成替代路（无目标失效）交由因果扩散处理，不刷救场钩子
@@ -668,6 +665,8 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 		CrossEsc.ImpactedQuestIDs = MultiQuestImpacted;
 		PendingEscalations.Add(CrossEsc);
 	}
+
+	if (PendingBatches.Num() > 0 && BoundSimulation->CommitQuestMutationBatches(PendingBatches)) { bAnyMutation = true; }
 
 	bIsEvaluatingImpact = false;
 	if (bAnyMutation)

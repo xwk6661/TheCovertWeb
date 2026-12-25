@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/Scene/CWArenaSceneBuilder.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWBenchmarkRunner.h"
 #include "Combat/CWCombatComponent.h"
@@ -141,7 +142,7 @@ void UCWArenaSceneBuilder::BuildArenaScene(ACWGameModeBase* GM)
 			{
 				if (const UCWCharacterAnimSetDataAsset* AnimSet = Cfg->ResolveCharacterAnimSet())
 				{
-					if (UCWWeaponDataAsset* DefaultWeaponDA = AnimSet->DefaultMoveset.LoadSynchronous())
+					if (UCWWeaponDataAsset* DefaultWeaponDA = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(AnimSet->DefaultMoveset, TEXT("Arena.DefaultMoveset"), World))
 					{
 						CombatComp->DefaultWeapon = DefaultWeaponDA;
 						CombatComp->EquipWeapon(DefaultWeaponDA);

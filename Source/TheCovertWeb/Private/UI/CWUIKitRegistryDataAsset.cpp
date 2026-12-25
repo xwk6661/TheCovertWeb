@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "UI/CWUIKitRegistryDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWLog.h"
 
 const UDataTable* UCWUIKitRegistryDataAsset::GetAliasTable() const
@@ -13,7 +14,7 @@ const UDataTable* UCWUIKitRegistryDataAsset::GetAliasTable() const
 	{
 		return nullptr;
 	}
-	UDataTable* Loaded = AliasTable.LoadSynchronous();
+	UDataTable* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(AliasTable, TEXT("DataAsset.UIKitAliases"));
 	if (Loaded)
 	{
 		const_cast<UCWUIKitRegistryDataAsset*>(this)->CachedAliasTable = Loaded;

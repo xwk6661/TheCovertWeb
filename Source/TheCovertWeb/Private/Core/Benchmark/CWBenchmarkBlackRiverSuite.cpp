@@ -269,6 +269,8 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		const bool bFlagOk = H.WS()->GetZoneFlag(FName(TEXT("Zone_HerbalistShed")), FName(TEXT("SupplyStatus"))) == TEXT("Restored");
 		const FCWQuestRuntimeState* Q2 = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
 		const bool bQ2Resolved = Q2 && Q2->Lifecycle == ECWQuestLifecycle::Resolved;
+		const FCWQuestRuntimeState* Q4 = H.WS()->FindQuestState(FName(TEXT("Q4_BlackRiverUpheaval")));
+		const bool bQ4Resolved = Q4 && Q4->Lifecycle == ECWQuestLifecycle::Resolved;
 
 		auto IsBeliefFalse = [&](FName NPCID, FName Key) -> bool
 		{
@@ -360,10 +362,10 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			TomaNPC->DialogueSession->EndSession();
 		}
 
-		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d BeliefsCleared=%d StatusFresh=%d AnchorsHidden=%d Ripple=%d TomaHeard=%d BramIsolated=%d TomaRumor=%d SeraGift=%d"),
-			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0, bBeliefsCleared ? 1 : 0, bStatusFresh ? 1 : 0, bResolvedAnchorsHidden ? 1 : 0,
+		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d Q4Resolved=%d BeliefsCleared=%d StatusFresh=%d AnchorsHidden=%d Ripple=%d TomaHeard=%d BramIsolated=%d TomaRumor=%d SeraGift=%d"),
+			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0, bQ4Resolved ? 1 : 0, bBeliefsCleared ? 1 : 0, bStatusFresh ? 1 : 0, bResolvedAnchorsHidden ? 1 : 0,
 			bRippleFired ? 1 : 0, bTomaHeard ? 1 : 0, bBramIsolated ? 1 : 0, bTomaOpeningHasRumor ? 1 : 0, bSeraGratitudeClaimed ? 1 : 0);
-		return bZoneCtrl && bFlagOk && bQ2Resolved && bBeliefsCleared && bStatusFresh && bResolvedAnchorsHidden
+		return bZoneCtrl && bFlagOk && bQ2Resolved && bQ4Resolved && bBeliefsCleared && bStatusFresh && bResolvedAnchorsHidden
 			&& bRippleFired && bTomaHeard && bBramIsolated && bTomaOpeningHasRumor && bSeraGratitudeClaimed;
 	});
 
@@ -445,6 +447,114 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		Detail = FString::Printf(TEXT("Q2Failed=%d FailRipple=%d TomaHeardBad=%d BramIsolated=%d SeraNoGiftClean=%d"),
 			bQ2Failed ? 1 : 0, bFailRipple ? 1 : 0, bTomaHeardBad ? 1 : 0, bBramIsolated ? 1 : 0, bSeraNoGiftAndClean ? 1 : 0);
 		return bQ2Failed && bFailRipple && bTomaHeardBad && bBramIsolated && bSeraNoGiftAndClean;
+	});
+
+	OutReport.RunCase(TEXT("BR-08_ExploitAndCrimeContracts"), [&](FString& Detail) -> bool
+	{
+		if (!H.SetupPack(Runner->GetWorld(), Runner->GetOwnerGameMode(), TEXT("Data/ContentPacks/BlackRiverTrade.json")))
+		{
+			Detail = TEXT("重置黑河内容包失败");
+			return false;
+		}
+
+		// 1. 购买/持有急症退热合剂绝不可直接绕过 Q2_HerbShortage
+		H.GivePlayerItem(FName(TEXT("Item_FeverRemedy")), 1);
+		if (UCWQuestWebSubsystem* QW = H.QuestWeb())
+		{
+			QW->EvaluateAllActiveQuests();
+		}
+		const FCWQuestRuntimeState* Q2AfterBuy = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
+		const bool bNoRemedyExploit = Q2AfterBuy && Q2AfterBuy->Lifecycle == ECWQuestLifecycle::Active;
+
+		// 2. 隐蔽密件（黑河税关暗账）不触发 NPC 隔空点破开场白，但保留接收方归属
+		H.GivePlayerItem(FName(TEXT("Item_CaravanLedger")), 1);
+		const CWDialogueHelper::FCWItemHandoffInfo LedgerInfo = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), FName(TEXT("NPC_CaptainVance")), FName(TEXT("Faction.Lordship")), FName(TEXT("Item_CaravanLedger")));
+		bool bConcealedOk = (LedgerInfo.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient) && LedgerInfo.bConcealed;
+		if (ACWNPCCharacter* Vance = H.FindNPC(FName(TEXT("NPC_CaptainVance"))))
+		{
+			if (!Vance->DialogueSession) { Vance->InitializeDialogue(); }
+			Vance->DialogueSession->StartSession(Vance, H.PlayerChar);
+			const FString VanceOpen = Vance->DialogueSession->GetCurrentDialogueFullText();
+			Vance->DialogueSession->EndSession();
+			bConcealedOk = bConcealedOk && !VanceOpen.Contains(TEXT("黑河税关暗账"));
+		}
+
+		// 3. 把柄要挟黑尔可消除 0 银币经济死锁（拿特许状 + 20 银币）
+		H.GivePlayerItem(FName(TEXT("Item_DockBribeNote")), 1);
+		const int32 CoinsBeforeExtort = H.WS()->GetItemCount(BRPlayerInv, BRCoinsItem);
+		H.TriggerWorldAction(FName(TEXT("Hook_Hale_ExtortCharter")), H.FindNPC(FName(TEXT("NPC_ClerkHale"))));
+		const bool bExtortOk = H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_TradeCharter")))
+			&& (H.WS()->GetItemCount(BRPlayerInv, BRCoinsItem) == CoinsBeforeExtort + 20)
+			&& !H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_DockBribeNote")));
+
+		// 4. 烧毁草药的因果扩散应过滤敌对关系（移至塞拉旁以确认塞拉为第一目击者；玛伦与塞拉初始关系 -10，不应被塞拉主动告知）
+		bool bHostileFiltered = false;
+		if (ACWNPCCharacter* SeraWitness = H.FindNPC(FName(TEXT("NPC_HerbalistSera"))))
+		{
+			const FVector OrigPlayerLoc = H.PlayerChar ? H.PlayerChar->GetActorLocation() : FVector::ZeroVector;
+			if (H.PlayerChar)
+			{
+				H.PlayerChar->SetActorLocation(SeraWitness->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
+			H.Sim()->DestroyItemWithTruth(BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")), 1, FName(TEXT("Truth.Herbs.Destroyed")));
+			if (H.PlayerChar)
+			{
+				H.PlayerChar->SetActorLocation(OrigPlayerLoc, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			const FName DestroyKey(TEXT("Belief.Ripple.Destroyed_Item_SmuggledHerbs"));
+			const bool bSeraWitnessed = H.WS()->HasIsolatedBelief(FName(TEXT("NPC_HerbalistSera")), DestroyKey);
+			const bool bTomaHeard = H.WS()->HasIsolatedBelief(FName(TEXT("NPC_InnkeeperToma")), DestroyKey);
+			const bool bMarenExcluded = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_DockBossMaren")), DestroyKey);
+			bHostileFiltered = bSeraWitnessed && bTomaHeard && bMarenExcluded;
+		}
+
+		// 5. 框架加固：暗渡铜牌隐蔽、非保护帮派内部目击不触发官方通缉、通缉拒门与销案清空犯罪事实闭环
+		const CWDialogueHelper::FCWItemHandoffInfo TokenInfo = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), FName(TEXT("NPC_CaptainVance")), FName(TEXT("Faction.Lordship")), FName(TEXT("Item_SmuggleToken")));
+		const bool bTokenConcealed = TokenInfo.bConcealed;
+
+		H.Sim()->EmitEvent(
+			FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Combat.Death")), false),
+			FName(TEXT("Player")),
+			FName(TEXT("NPC_DockBossMaren")),
+			TEXT("{\"Source\":\"BR-08\"}"));
+		const bool bLookoutSawDeath = H.WS()->HasIsolatedBelief(
+			FName(TEXT("NPC_DockLookout")), FName(TEXT("Belief.Ripple.Killed_NPC_DockBossMaren")));
+		const bool bOutlawNoBounty = bLookoutSawDeath
+			&& !H.WS()->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed")))
+			&& H.WS()->GetBounty(FName(TEXT("Player"))) == 0;
+
+		bool bBountyClearCycle = false;
+		if (ACWNPCCharacter* VanceAuth = H.FindNPC(FName(TEXT("NPC_CaptainVance"))))
+		{
+			FCWSemanticEntry CrimeFact;
+			CrimeFact.EntryID = FName(TEXT("Fact.Crime.MurderWitnessed"));
+			CrimeFact.PayloadType = ECWPayloadType::WorldFact;
+			H.Sim()->AddGlobalFact(CrimeFact);
+			H.Sim()->AddBounty(FName(TEXT("Player")), 60);
+			if (!VanceAuth->DialogueSession) { VanceAuth->InitializeDialogue(); }
+			VanceAuth->DialogueSession->StartSession(VanceAuth, H.PlayerChar);
+			const FString WantedOpen = VanceAuth->DialogueSession->GetCurrentDialogueFullText();
+			const TArray<FCWDialogueChoice> AuthSec = VanceAuth->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
+			VanceAuth->DialogueSession->EndSession();
+			const bool bHasPayChoice = AuthSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Dyn_Action_PayBounty")) && C.EffectiveCoinCost == 60;
+			});
+			H.Sim()->ClearBounty(FName(TEXT("Player")));
+			bBountyClearCycle = WantedOpen.Contains(TEXT("通缉"))
+				&& bHasPayChoice
+				&& H.WS()->GetBounty(FName(TEXT("Player"))) == 0
+				&& !H.WS()->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed")));
+		}
+
+		Detail = FString::Printf(TEXT("NoRemedyExploit=%d ConcealedOk=%d ExtortOk=%d HostileFiltered=%d TokenConcealed=%d OutlawNoBounty=%d BountyClear=%d"),
+			bNoRemedyExploit ? 1 : 0, bConcealedOk ? 1 : 0, bExtortOk ? 1 : 0, bHostileFiltered ? 1 : 0,
+			bTokenConcealed ? 1 : 0, bOutlawNoBounty ? 1 : 0, bBountyClearCycle ? 1 : 0);
+		return bNoRemedyExploit && bConcealedOk && bExtortOk && bHostileFiltered
+			&& bTokenConcealed && bOutlawNoBounty && bBountyClearCycle;
 	});
 
 	return OutReport.AllPassed();

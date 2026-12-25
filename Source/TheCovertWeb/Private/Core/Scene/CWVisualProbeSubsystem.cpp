@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/Scene/CWVisualProbeSubsystem.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWBenchmarkRunner.h"
 #include "Combat/CWCombatComponent.h"
@@ -910,7 +911,7 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 		WeakPC->SetViewTarget(WeakChar.Get());
 		for (TActorIterator<ACWNPCCharacter> It(WeakThis->GetWorld()); It; ++It)
 		{
-			if (It->NPCID == FName(TEXT("NPC_GuardBram")) || It->NPCID == FName(TEXT("NPC_CaptainVance")))
+			if (!It->IsDead() && It->RoleTags.Contains(FName(TEXT("Role.Authority"))))
 			{
 				*ProbeGuard = *It;
 				const FVector GuardLoc = It->GetActorLocation();
@@ -973,12 +974,6 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 		if (WeakCam.IsValid()) { WeakCam->Destroy(); }
 		if (UWorld* LiveWorld = WeakWorld.Get())
 		{
-			static const TCHAR* ExpectedNPCs[] = {
-				TEXT("NPC_CaptainVance"), TEXT("NPC_MerchantOrin"), TEXT("NPC_HerbalistSera"),
-				TEXT("NPC_SmugglerRolf"), TEXT("NPC_DockBossMaren"), TEXT("NPC_GuardBram"),
-				TEXT("NPC_ClerkHale"), TEXT("NPC_CaravanPorter"), TEXT("NPC_CaravanGuard"),
-				TEXT("NPC_ApprenticeLina"), TEXT("NPC_DockLookout"), TEXT("NPC_InnkeeperToma")
-			};
 			TSet<FName> FoundNPCs;
 			int32 FallenNPCs = 0;
 			for (TActorIterator<ACWNPCCharacter> It(LiveWorld); It; ++It)
@@ -987,9 +982,12 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 				if ((*It)->GetActorLocation().Z < -500.0f) { ++FallenNPCs; }
 			}
 			int32 MissingNPCs = 0;
-			for (const TCHAR* Name : ExpectedNPCs)
+			if (const UCWContentRegistrySubsystem* ProbeReg = UCWContentRegistrySubsystem::Get(LiveWorld))
 			{
-				if (!FoundNPCs.Contains(FName(Name))) { ++MissingNPCs; }
+				for (const TPair<FName, FCWSceneNPCSpec>& NPCPair : ProbeReg->GetNPCSpecMap())
+				{
+					if (!FoundNPCs.Contains(NPCPair.Key)) { ++MissingNPCs; }
+				}
 			}
 			const bool bProbePass = (MissingNPCs == 0 && FallenNPCs == 0);
 			const FString SavedDir = FPaths::ProjectSavedDir() / TEXT("TheCovertWeb");
@@ -1004,7 +1002,7 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 			UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 场景检查 %s (FoundNPCs=%d, Missing=%d, Fallen=%d)"),
 				bProbePass ? TEXT("PASS") : TEXT("FAIL"), FoundNPCs.Num(), MissingNPCs, FallenNPCs);
 		}
-		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 13 机位校准截图抓取完毕 (Saved/Screenshots/WindowsEditor/BlackRiver_*.png)。"));
+		UE_LOG(LogCW, Warning, TEXT("[BlackRiverProbe] 14 机位校准截图抓取完毕 (Saved/Screenshots/WindowsEditor/BlackRiver_*.png)。"));
 		if (FParse::Param(FCommandLine::Get(), TEXT("cwsceneprobeexit")))
 		{
 			FGenericPlatformMisc::RequestExit(false);

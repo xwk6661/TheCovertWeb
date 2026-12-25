@@ -48,7 +48,11 @@ public:
 		uint32 ForEpoch,
 		FName ForVisibleItemID = NAME_None,
 		const FString& InSituationComment = FString(),
-		uint32 InQuestSignature = 0);
+		uint32 InQuestSignature = 0,
+		bool bIsHighPriorityEvent = false);
+
+	/** @brief 预烘焙开场白是否来自高危因果事件（NPCKilled/QuestFailed/KeyItemDestroyed），优先于普通物品引导 */
+	bool IsHighPriorityEventGreeting() const { return bCachedBriefIsHighPriorityEvent && bHasValidGreetingBrief && static_cast<uint32>(CachedBriefEpoch) == CognitiveEpoch; }
 
 	/** @brief 0ms 获取未过期的预烘焙动态选项 */
 	TArray<FString> GetValidDynamicOptions() const;
@@ -159,6 +163,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	bool bHasValidGreetingBrief = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	bool bCachedBriefIsHighPriorityEvent = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
 	TArray<FString> CachedDynamicOptions;

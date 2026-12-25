@@ -160,7 +160,12 @@ public:
 		FName PrimaryNPCID,
 		const TArray<FName>& HintInvolvedNPCs,
 		FName RelatedQuestID = NAME_None,
-		bool bImmediateSync = false);
+		bool bImmediateSync = false,
+		bool bAllowPositiveRewards = true,
+		const FString& ResolutionMethod = FString(),
+		const FString& CulpritVisibility = FString(),
+		bool bHasEventLocation = false,
+		const FVector& EventLocation = FVector::ZeroVector);
 
 	/** @brief 场景装配/初始化播种期暂停事件驱动 LLM 预烘焙与策略重规划（引用计数，支持嵌套） */
 	void PushEventSuppression() { ++EventSuppressDepth; }
@@ -221,6 +226,11 @@ private:
 		FName PrimaryNPCID = NAME_None;
 		TArray<FName> HintInvolvedNPCs;
 		FName RelatedQuestID = NAME_None;
+		bool bAllowPositiveRewards = true;
+		FString ResolutionMethod;
+		FString CulpritVisibility;
+		bool bHasEventLocation = false;
+		FVector EventLocation = FVector::ZeroVector;
 	};
 
 	struct FCWRippleTarget

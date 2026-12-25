@@ -102,7 +102,8 @@ void UCWNPCCognitiveComponent::CacheDynamicDialogue(
 	uint32 ForEpoch,
 	FName ForVisibleItemID,
 	const FString& InSituationComment,
-	uint32 InQuestSignature)
+	uint32 InQuestSignature,
+	bool bIsHighPriorityEvent)
 {
 	if (ForEpoch != CognitiveEpoch)
 	{
@@ -120,6 +121,7 @@ void UCWNPCCognitiveComponent::CacheDynamicDialogue(
 	{
 		CachedGreetingBrief = InGreeting;
 		bHasValidGreetingBrief = true;
+		bCachedBriefIsHighPriorityEvent = bIsHighPriorityEvent;
 	}
 	if (!InSituationComment.IsEmpty())
 	{
@@ -175,6 +177,7 @@ bool UCWNPCCognitiveComponent::GetValidVisibleItemDialogue(
 void UCWNPCCognitiveComponent::InvalidateCachedBrief()
 {
 	bHasValidGreetingBrief = false;
+	bCachedBriefIsHighPriorityEvent = false;
 	CachedGreetingBrief.Empty();
 	CachedSituationComment.Empty();
 	CachedQuestStateSignature = 0;

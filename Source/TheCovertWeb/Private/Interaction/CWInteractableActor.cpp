@@ -887,6 +887,22 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 	case ECWInteractableType::WoodDoor:
 	case ECWInteractableType::VentHatch:
 	{
+		// 通缉拦截：背负目击命案或高额赏金时，官方正门（Gate）拒绝礼貌放行，迫使玩家改走暗道（WoodDoor/VentHatch）或解决通缉
+		if (InteractableType == ECWInteractableType::Gate && Sim && Sim->AuthoritativeState &&
+			(Sim->AuthoritativeState->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed"))) ||
+			 Sim->AuthoritativeState->GetBounty(FName(TEXT("Player"))) >= 50))
+		{
+			if (AIHUD)
+			{
+				AIHUD->ShowNotification(
+					UCWContentRegistrySubsystem::ResolveMetadataString(
+						this, FName(TEXT("Interact.Gate.WantedBlocked")),
+						TEXT("城防通缉生效中，正门哨卡已拒绝放行！请另寻暗道或解决通缉。")),
+					FLinearColor(0.95f, 0.25f, 0.2f), 4.5f);
+			}
+			return false;
+		}
+
 		bool bUnlockedByKey = false;
 		bool bUnlockedByStealth = false;
 		if (bIsLocked && Sim && !HasRequiredFact(Sim))

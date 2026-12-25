@@ -270,98 +270,121 @@ void UCWWorldSimulation::UpsertQuestRuntimeState(const FCWQuestRuntimeState& Que
 
 bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& ApprovedBatch)
 {
-	if (!AuthoritativeState || ApprovedBatch.PrimaryQuestID.IsNone())
+	TArray<FCWQuestMutationBatch> SingleBatch;
+	SingleBatch.Add(ApprovedBatch);
+	return CommitQuestMutationBatches(SingleBatch);
+}
+
+bool UCWWorldSimulation::CommitQuestMutationBatches(const TArray<FCWQuestMutationBatch>& ApprovedBatches)
+{
+	if (!AuthoritativeState || ApprovedBatches.Num() == 0)
 	{
 		return false;
 	}
 
-	if (ApprovedBatch.ExpectedQuestEpoch > 0)
+	// Phase 1：先完成全部批次的 QuestWebLedger 状态写入，保证后续广播时所有监听器看到一致终态
+	TArray<FCWSemanticEntry> DeferredFacts;
+	TSet<FName> MutatedQuestIDs;
+	TArray<TPair<FName, int32>> CommittedEvents;
+
+	for (const FCWQuestMutationBatch& ApprovedBatch : ApprovedBatches)
 	{
-		if (const FCWQuestRuntimeState* Existing = AuthoritativeState->QuestWebLedger.Find(ApprovedBatch.PrimaryQuestID))
+		if (ApprovedBatch.PrimaryQuestID.IsNone())
 		{
-			if (Existing->QuestEpoch != ApprovedBatch.ExpectedQuestEpoch)
+			continue;
+		}
+		if (ApprovedBatch.ExpectedQuestEpoch > 0)
+		{
+			if (const FCWQuestRuntimeState* Existing = AuthoritativeState->QuestWebLedger.Find(ApprovedBatch.PrimaryQuestID))
 			{
-				UE_LOG(LogCW, Warning, TEXT("[CommitQuestMutationBatch] QuestEpoch 失配 (%d != %d), 放弃提交 %s"),
-					Existing->QuestEpoch, ApprovedBatch.ExpectedQuestEpoch, *ApprovedBatch.PrimaryQuestID.ToString());
-				return false;
+				if (Existing->QuestEpoch != ApprovedBatch.ExpectedQuestEpoch)
+				{
+					UE_LOG(LogCW, Warning, TEXT("[CommitQuestMutationBatch] QuestEpoch 失配 (%d != %d), 放弃提交 %s"),
+						Existing->QuestEpoch, ApprovedBatch.ExpectedQuestEpoch, *ApprovedBatch.PrimaryQuestID.ToString());
+					continue;
+				}
 			}
 		}
-	}
 
-	// 先完成全部 QuestWebLedger 写状态，再统一递增 QuestEpoch 并广播，避免回调重入导致 QState 引用悬空或半成品状态可见
-	TArray<FCWSemanticEntry> DeferredFacts = ApprovedBatch.FactsToCommit;
-	TSet<FName> MutatedQuestIDs;
-
-	for (const FCWQuestMutationAction& Act : ApprovedBatch.Actions)
-	{
-		const FName QID = Act.QuestID.IsNone() ? ApprovedBatch.PrimaryQuestID : Act.QuestID;
-		FCWQuestRuntimeState& QState = AuthoritativeState->QuestWebLedger.FindOrAdd(QID);
-		QState.QuestID = QID;
-		bool bApplied = false;
-
-		switch (Act.ActionType)
+		DeferredFacts.Append(ApprovedBatch.FactsToCommit);
+		for (const FCWQuestMutationAction& Act : ApprovedBatch.Actions)
 		{
-		case ECWQuestMutationActionType::ActivateQuest:
-			QState.Lifecycle = ECWQuestLifecycle::Active;
-			bApplied = true;
-			break;
-		case ECWQuestMutationActionType::ResolveQuest:
-			QState.Lifecycle = ECWQuestLifecycle::Resolved;
-			if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
-			bApplied = true;
-			break;
-		case ECWQuestMutationActionType::FailQuest:
-			QState.Lifecycle = ECWQuestLifecycle::Failed;
-			if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
-			bApplied = true;
-			break;
-		case ECWQuestMutationActionType::SatisfyObjective:
-		case ECWQuestMutationActionType::InvalidateObjective:
-		case ECWQuestMutationActionType::SkipObjective:
-			for (FCWQuestObjectiveRecord& Obj : QState.Objectives)
+			const FName QID = Act.QuestID.IsNone() ? ApprovedBatch.PrimaryQuestID : Act.QuestID;
+			FCWQuestRuntimeState& QState = AuthoritativeState->QuestWebLedger.FindOrAdd(QID);
+			QState.QuestID = QID;
+			bool bApplied = false;
+
+			switch (Act.ActionType)
 			{
-				if (Obj.ObjectiveID != Act.ObjectiveID) { continue; }
-				Obj.State = (Act.ActionType == ECWQuestMutationActionType::SatisfyObjective) ? ECWQuestObjectiveState::Completed
-					: (Act.ActionType == ECWQuestMutationActionType::SkipObjective ? ECWQuestObjectiveState::SkippedResolved : ECWQuestObjectiveState::Invalidated);
-				if (Act.ActionType == ECWQuestMutationActionType::SkipObjective)
+			case ECWQuestMutationActionType::ActivateQuest:
+				QState.Lifecycle = ECWQuestLifecycle::Active;
+				bApplied = true;
+				break;
+			case ECWQuestMutationActionType::ResolveQuest:
+				QState.Lifecycle = ECWQuestLifecycle::Resolved;
+				if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
+				bApplied = true;
+				break;
+			case ECWQuestMutationActionType::FailQuest:
+				QState.Lifecycle = ECWQuestLifecycle::Failed;
+				if (!Act.ResolutionOutcomeTag.IsNone()) { QState.ResolutionOutcomeTag = Act.ResolutionOutcomeTag; }
+				bApplied = true;
+				break;
+			case ECWQuestMutationActionType::SatisfyObjective:
+			case ECWQuestMutationActionType::InvalidateObjective:
+			case ECWQuestMutationActionType::SkipObjective:
+				for (FCWQuestObjectiveRecord& Obj : QState.Objectives)
 				{
-					for (const FCWSemanticEntry& DefaultFact : Obj.OnSkippedDefaultFacts) { DeferredFacts.Add(DefaultFact); }
+					if (Obj.ObjectiveID != Act.ObjectiveID) { continue; }
+					Obj.State = (Act.ActionType == ECWQuestMutationActionType::SatisfyObjective) ? ECWQuestObjectiveState::Completed
+						: (Act.ActionType == ECWQuestMutationActionType::SkipObjective ? ECWQuestObjectiveState::SkippedResolved : ECWQuestObjectiveState::Invalidated);
+					if (Act.ActionType == ECWQuestMutationActionType::SkipObjective)
+					{
+						for (const FCWSemanticEntry& DefaultFact : Obj.OnSkippedDefaultFacts) { DeferredFacts.Add(DefaultFact); }
+					}
+					bApplied = true;
+					break;
 				}
+				break;
+			case ECWQuestMutationActionType::AddDynamicObjective:
+			{
+				FCWQuestObjectiveRecord NewObj = Act.NewObjective;
+				NewObj.bIsDynamic = true;
+				if (NewObj.ObjectiveID.IsNone()) { NewObj.ObjectiveID = Act.ObjectiveID; }
+				const int32 ExistingIdx = QState.Objectives.IndexOfByPredicate([&](const FCWQuestObjectiveRecord& R) { return R.ObjectiveID == NewObj.ObjectiveID; });
+				if (ExistingIdx != INDEX_NONE) { QState.Objectives[ExistingIdx] = NewObj; } else { QState.Objectives.Add(NewObj); }
 				bApplied = true;
 				break;
 			}
-			break;
-		case ECWQuestMutationActionType::AddDynamicObjective:
-		{
-			FCWQuestObjectiveRecord NewObj = Act.NewObjective;
-			NewObj.bIsDynamic = true;
-			if (NewObj.ObjectiveID.IsNone()) { NewObj.ObjectiveID = Act.ObjectiveID; }
-			const int32 ExistingIdx = QState.Objectives.IndexOfByPredicate([&](const FCWQuestObjectiveRecord& R) { return R.ObjectiveID == NewObj.ObjectiveID; });
-			if (ExistingIdx != INDEX_NONE) { QState.Objectives[ExistingIdx] = NewObj; } else { QState.Objectives.Add(NewObj); }
-			bApplied = true;
-			break;
-		}
-		case ECWQuestMutationActionType::ConsumeHook:
-			for (FCWQuestObjectiveRecord& Obj : QState.Objectives)
-			{
-				for (FCWDynamicInteractionHook& Hook : Obj.InteractionHooks)
+			case ECWQuestMutationActionType::ConsumeHook:
+				for (FCWQuestObjectiveRecord& Obj : QState.Objectives)
 				{
-					if (Hook.HookID == Act.HookID && Hook.bOneShot && !Hook.bConsumed)
+					for (FCWDynamicInteractionHook& Hook : Obj.InteractionHooks)
 					{
-						Hook.bConsumed = true;
-						bApplied = true;
+						if (Hook.HookID == Act.HookID && Hook.bOneShot && !Hook.bConsumed)
+						{
+							Hook.bConsumed = true;
+							bApplied = true;
+						}
 					}
 				}
+				break;
 			}
-			break;
+			if (bApplied)
+			{
+				MutatedQuestIDs.Add(QID);
+				if (!Act.ReasonOrSummary.IsEmpty()) { QState.DecisionHistory.Add(Act.ReasonOrSummary); }
+			}
 		}
-		if (bApplied)
-		{
-			MutatedQuestIDs.Add(QID);
-			if (!Act.ReasonOrSummary.IsEmpty()) { QState.DecisionHistory.Add(Act.ReasonOrSummary); }
-		}
+		CommittedEvents.Emplace(ApprovedBatch.PrimaryQuestID, ApprovedBatch.Actions.Num());
 	}
 
+	if (CommittedEvents.Num() == 0)
+	{
+		return false;
+	}
+
+	// Phase 2：统一递增 QuestEpoch
 	for (const FName& QID : MutatedQuestIDs)
 	{
 		if (FCWQuestRuntimeState* QState = AuthoritativeState->QuestWebLedger.Find(QID))
@@ -370,10 +393,14 @@ bool UCWWorldSimulation::CommitQuestMutationBatch(const FCWQuestMutationBatch& A
 		}
 	}
 
-	const FString Payload = FString::Printf(TEXT("{\"QuestID\":\"%s\",\"ActionCount\":%d}"),
-		*ApprovedBatch.PrimaryQuestID.ToString(), ApprovedBatch.Actions.Num());
+	// Phase 3：全部状态落定后逐条广播 Act.Quest.Mutated 与附带事实
 	static const FGameplayTag TagQuestMutated = FGameplayTag::RequestGameplayTag(TEXT("Act.Quest.Mutated"), false);
-	EmitEvent(TagQuestMutated, FName(TEXT("QuestWeb")), ApprovedBatch.PrimaryQuestID, Payload);
+	for (const TPair<FName, int32>& Ev : CommittedEvents)
+	{
+		const FString Payload = FString::Printf(TEXT("{\"QuestID\":\"%s\",\"ActionCount\":%d}"),
+			*Ev.Key.ToString(), Ev.Value);
+		EmitEvent(TagQuestMutated, FName(TEXT("QuestWeb")), Ev.Key, Payload);
+	}
 
 	for (const FCWSemanticEntry& Fact : DeferredFacts)
 	{
@@ -603,8 +630,11 @@ FCWWorldEvent UCWWorldSimulation::EmitEvent(
 
 void UCWWorldSimulation::ClearBounty(FName EntityID)
 {
-	if (!AuthoritativeState || !AuthoritativeState->BountyLedger.Contains(EntityID)) { return; }
-	AuthoritativeState->BountyLedger.Remove(EntityID);
+	if (!AuthoritativeState) { return; }
+	const bool bHadBounty = AuthoritativeState->BountyLedger.Remove(EntityID) > 0;
+	const bool bClearedMurderFact = (EntityID == FName(TEXT("Player")))
+		&& (AuthoritativeState->GlobalFacts.Remove(FName(TEXT("Fact.Crime.MurderWitnessed"))) > 0);
+	if (!bHadBounty && !bClearedMurderFact) { return; }
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Crime.Pardoned"), false), EntityID, NAME_None, TEXT("{\"Reason\":\"PaidFine\"}"));
 	UE_LOG(LogCW, Log, TEXT("通缉悬赏已赦免撤销 [%s] (Pardoned)."), *EntityID.ToString());
 }

@@ -366,8 +366,7 @@ bool UCWSceneSetupSubsystem::SetupFromDefinition(ACWGameModeBase* GM, const UCWS
 				if (!Definition->FloorMaterialPath.IsEmpty())
 				{
 					const FSoftObjectPath FloorMatPath(Definition->FloorMaterialPath);
-					UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(World);
-					UMaterialInterface* Mat = Cast<UMaterialInterface>(Streaming ? Streaming->ResolvePathWithTrackedFallback(FloorMatPath, TEXT("SceneSetup.FloorMat")) : FloorMatPath.TryLoad());
+					UMaterialInterface* Mat = Cast<UMaterialInterface>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(FloorMatPath, TEXT("SceneSetup.FloorMat"), World));
 					if (Mat)
 					{
 						Floor->GetStaticMeshComponent()->SetMaterial(0, Mat);

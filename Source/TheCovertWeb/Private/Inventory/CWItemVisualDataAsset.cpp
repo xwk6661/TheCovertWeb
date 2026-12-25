@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Inventory/CWItemVisualDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 const UDataTable* UCWItemVisualDataAsset::GetTable() const
 {
@@ -12,7 +13,7 @@ const UDataTable* UCWItemVisualDataAsset::GetTable() const
 	{
 		return nullptr;
 	}
-	UDataTable* Loaded = VisualTable.LoadSynchronous();
+	UDataTable* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(VisualTable, TEXT("DataAsset.ItemVisuals"));
 	if (Loaded)
 	{
 		const_cast<UCWItemVisualDataAsset*>(this)->CachedTable = Loaded;

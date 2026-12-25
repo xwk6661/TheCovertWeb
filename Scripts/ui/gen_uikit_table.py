@@ -33,10 +33,17 @@ def main() -> int:
     with open(CATALOG, "r", encoding="utf-8") as f:
         catalog = json.load(f)
 
+    # 关卡专属目录由 UCWUIKitSubsystem 按前缀动态解析，不再硬编译进 C++ 常量表
+    dynamic_pack_folders = {
+        "Documents", "Factions", "Items", "Landmarks", "Logo", "POI", "Portraits", "Quests"
+    }
+    generic_exempt_ids = {"UI_Compass_Rose", "UI_Icon_EmptyPouch"}
     rows = []
     for a in catalog["assets"]:
         if a["folder"] == "Textures":
             continue  # 材质贴图不进 HUD 表
+        if a["folder"] in dynamic_pack_folders and a["id"] not in generic_exempt_ids:
+            continue
         m = a.get("nine_slice")
         px = m["px"] if m else [0, 0, 0, 0]
         if a["id"] in MARGIN_OVERRIDES:

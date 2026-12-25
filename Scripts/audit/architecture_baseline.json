@@ -1,6 +1,6 @@
 {
   "note": "P0 架构护栏棘轮基线。只允许下降，不允许反弹；下降后运行 --update-baseline 主动收紧。",
-  "generated_at": "2026-12-22",
+  "generated_at": "2026-12-25",
   "gates": {
     "hardcoded_asset_paths": {
       "count": 0,
@@ -13,7 +13,7 @@
       "phase": "P1"
     },
     "soft_sync_loads": {
-      "count": 50,
+      "count": 1,
       "target": 0,
       "phase": "P2"
     },

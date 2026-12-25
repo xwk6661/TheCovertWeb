@@ -30,6 +30,8 @@
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -79,9 +81,10 @@ namespace CWCausalRippleDetail
 		const FCWDealProposal& Deal,
 		const ACWNPCCharacter* NPC,
 		const UCWWorldState* WS,
-		const UCWContentRegistrySubsystem* Reg)
+		const UCWContentRegistrySubsystem* Reg,
+		bool bAllowPositiveOutcome = true)
 	{
-		if (!Deal.IsValidProposal() || !NPC || NPC->IsDead() || !WS || !Reg)
+		if (!bAllowPositiveOutcome || !Deal.IsValidProposal() || !NPC || NPC->IsDead() || !WS || !Reg)
 		{
 			return false;
 		}
@@ -117,9 +120,20 @@ namespace CWCausalRippleDetail
 			{
 				return false;
 			}
-			if (bItemOp && !Reg->FindItemSpec(GrantKey))
+			if (bItemOp)
 			{
-				return false;
+				const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(GrantKey);
+				if (!ItemSpec)
+				{
+					return false;
+				}
+				const bool bUniqueOwned = (ItemSpec->Category != ECWItemCategory::Consumable)
+					&& !ItemSpec->CausalProperties.Contains(FName(TEXT("Currency")))
+					&& WS->HasItem(FName(TEXT("Player_Inventory")), GrantKey, 1);
+				if (bUniqueOwned)
+				{
+					return false; // 拒绝重复赠予玩家已持有的唯一道具（如已购特许状）
+				}
 			}
 		}
 
@@ -191,7 +205,12 @@ bool UCWNPCStrategyService::ScheduleOrDispatchCausalRipple(
 	FName PrimaryNPCID,
 	const TArray<FName>& HintInvolvedNPCs,
 	FName RelatedQuestID,
-	bool bImmediateSync)
+	bool bImmediateSync,
+	bool bAllowPositiveRewards,
+	const FString& ResolutionMethod,
+	const FString& CulpritVisibility,
+	bool bHasEventLocation,
+	const FVector& EventLocation)
 {
 	if (EventKey.IsNone() || ProcessedRippleKeys.Contains(EventKey))
 	{
@@ -214,6 +233,11 @@ bool UCWNPCStrategyService::ScheduleOrDispatchCausalRipple(
 	Ripple.PrimaryNPCID = PrimaryNPCID;
 	Ripple.HintInvolvedNPCs = HintInvolvedNPCs;
 	Ripple.RelatedQuestID = RelatedQuestID;
+	Ripple.bAllowPositiveRewards = bAllowPositiveRewards;
+	Ripple.ResolutionMethod = ResolutionMethod;
+	Ripple.CulpritVisibility = CulpritVisibility;
+	Ripple.bHasEventLocation = bHasEventLocation;
+	Ripple.EventLocation = EventLocation;
 
 	UCWLLMTransportClient* Transport = GM->SemanticProvider ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
 	const bool bCanUseLiveLLM = (GetCognitiveMode() == ECWCognitiveMode::LiveLLM)
@@ -329,7 +353,11 @@ void UCWNPCStrategyService::CollectRippleAudience(
 				Colleague.NPCID = RelPair.Key;
 				Colleague.bIsDirect = true;
 				Colleague.HeardFromNPCID = DirectPrimary;
-				Colleague.RelationNote = RelPair.Value;
+				// 视角隔离：仅传入接收方自己对消息源的备注，绝不泄露消息源对接收方的私密戒心/把柄
+				if (const FString* RecipNote = PeerSpec->RelationNotes.Find(DirectPrimary))
+				{
+					Colleague.RelationNote = *RecipNote;
+				}
 				OutTargets.Add(Colleague);
 				break;
 			}
@@ -351,8 +379,31 @@ void UCWNPCStrategyService::CollectRippleAudience(
 				Colleague.NPCID = HintID;
 				Colleague.bIsDirect = true;
 				Colleague.HeardFromNPCID = DirectPrimary;
+				if (const FString* RecipNote = PeerSpec->RelationNotes.Find(DirectPrimary))
+				{
+					Colleague.RelationNote = *RecipNote;
+				}
 				OutTargets.Add(Colleague);
 				break;
+			}
+		}
+	}
+	// 物理现场目击补充：对于销毁/命案类事件，确保距事发点 18m 内的关联 NPC 直接归入 DirectWitness 而非被迫“听说”
+	if (Ripple.bHasEventLocation && (Ripple.EventCategory.Equals(TEXT("KeyItemDestroyed"), ESearchCase::IgnoreCase) || Ripple.EventCategory.Equals(TEXT("NPCKilled"), ESearchCase::IgnoreCase)))
+	{
+		for (const FName& HintID : Ripple.HintInvolvedNPCs)
+		{
+			if (OutTargets.Num() >= CWCausalRippleDetail::MaxRippleTargets) { break; }
+			if (AlreadyPicked(HintID) || !IsAliveValidNPC(HintID)) { continue; }
+			if (const ACWNPCCharacter* NearNPC = FindNPCByID(HintID))
+			{
+				if (FVector::DistSquared2D(NearNPC->GetActorLocation(), Ripple.EventLocation) <= FMath::Square(1800.0f))
+				{
+					FCWRippleTarget Witness;
+					Witness.NPCID = HintID;
+					Witness.bIsDirect = true;
+					OutTargets.Add(Witness);
+				}
 			}
 		}
 	}
@@ -374,6 +425,11 @@ void UCWNPCStrategyService::CollectRippleAudience(
 		}
 		const FCWSceneNPCSpec* CandSpec = Reg->FindNPCSpec(CandID);
 		const int32 RelVal = WS->GetRelation(SourceID, CandID, 0);
+		const int32 RevRelVal = WS->GetRelation(CandID, SourceID, 0);
+		if (RelVal < 0 || RevRelVal < 0)
+		{
+			return; // 过滤敌对/负向关系，避免对头莫名“刚听当事方透了话”
+		}
 		int32 Score = BaseScore;
 		if (CandSpec && !PrimaryFaction.IsNone() && CandSpec->FactionTag != PrimaryFaction)
 		{
@@ -392,6 +448,10 @@ void UCWNPCStrategyService::CollectRippleAudience(
 			Score += 10;
 		}
 
+		// 视角隔离：使用接收方自己对 SourceID 的备注，避免把 SourceID 的私密备注倒灌给接收方
+		const FString SafeRecipNote = (CandSpec && CandSpec->RelationNotes.Contains(SourceID))
+			? CandSpec->RelationNotes.FindRef(SourceID)
+			: FString();
 		for (FNeighborCand& Existing : Candidates)
 		{
 			if (Existing.NPCID == CandID)
@@ -400,12 +460,12 @@ void UCWNPCStrategyService::CollectRippleAudience(
 				{
 					Existing.Score = Score;
 					Existing.HeardFrom = SourceID;
-					if (!Note.IsEmpty()) { Existing.Note = Note; }
+					Existing.Note = SafeRecipNote;
 				}
 				return;
 			}
 		}
-		Candidates.Add({ CandID, SourceID, Note, Score });
+		Candidates.Add({ CandID, SourceID, SafeRecipNote, Score });
 	};
 
 	if (PrimarySpec)
@@ -496,8 +556,13 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 	Root->SetStringField(TEXT("EventKey"), Ripple.EventKey.ToString());
 	Root->SetStringField(TEXT("EventCategory"), Ripple.EventCategory);
 	Root->SetStringField(TEXT("EventSummary"), Ripple.EventSummary);
-	const bool bPositiveOutcome = Ripple.EventCategory.Equals(TEXT("QuestResolved"), ESearchCase::IgnoreCase);
+	const bool bPositiveOutcome = Ripple.EventCategory.Equals(TEXT("QuestResolved"), ESearchCase::IgnoreCase) && Ripple.bAllowPositiveRewards;
 	Root->SetBoolField(TEXT("IsPositiveOutcomeForPrimary"), bPositiveOutcome);
+	if (!Ripple.ResolutionMethod.IsEmpty()) { Root->SetStringField(TEXT("resolution_method"), Ripple.ResolutionMethod); }
+	if (!Ripple.CulpritVisibility.IsEmpty()) { Root->SetStringField(TEXT("culprit_visibility"), Ripple.CulpritVisibility); }
+	const UCWQuestWebSubsystem* RippleQW = UCWQuestWebSubsystem::Get(World);
+	const FCWContentQuestFrameSpec* RelatedQSpec = (!Ripple.RelatedQuestID.IsNone() && RippleQW)
+		? RippleQW->FindQuestFrameSpec(Ripple.RelatedQuestID) : nullptr;
 
 	TMap<FName, uint32> CapturedEpochs;
 	TArray<TSharedPtr<FJsonValue>> TargetArr;
@@ -517,8 +582,26 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 		TSharedRef<FJsonObject> TObj = MakeShared<FJsonObject>();
 		TObj->SetStringField(TEXT("npc_id"), T.NPCID.ToString());
 		TObj->SetStringField(TEXT("display_name"), NPC->DisplayName.IsEmpty() ? T.NPCID.ToString() : NPC->DisplayName.ToString());
-		TObj->SetStringField(TEXT("exposure"), T.bIsDirect ? TEXT("DirectWitness") : TEXT("HeardFromNPC"));
-		if (!T.HeardFromNPCID.IsNone())
+		const bool bDistanceSensitive = Ripple.EventCategory.Equals(TEXT("KeyItemDestroyed"), ESearchCase::IgnoreCase)
+			|| Ripple.EventCategory.Equals(TEXT("QuestFailed"), ESearchCase::IgnoreCase)
+			|| Ripple.EventCategory.Equals(TEXT("NPCKilled"), ESearchCase::IgnoreCase);
+		bool bPhysicallyNearEvent = !bDistanceSensitive;
+		if (bDistanceSensitive)
+		{
+			FVector EventPos = Ripple.EventLocation;
+			bool bHavePos = Ripple.bHasEventLocation;
+			if (!bHavePos && World->GetFirstPlayerController() && World->GetFirstPlayerController()->GetPawn())
+			{
+				EventPos = World->GetFirstPlayerController()->GetPawn()->GetActorLocation();
+				bHavePos = true;
+			}
+			bPhysicallyNearEvent = bHavePos && (FVector::DistSquared2D(NPC->GetActorLocation(), EventPos) <= FMath::Square(1800.0f));
+		}
+		const TCHAR* ExposureStr = T.bIsDirect
+			? (bPhysicallyNearEvent ? TEXT("DirectWitness") : TEXT("AffectedParty"))
+			: TEXT("HeardFromNPC");
+		TObj->SetStringField(TEXT("exposure"), ExposureStr);
+		if (!T.HeardFromNPCID.IsNone() && (!T.bIsDirect || !bPhysicallyNearEvent))
 		{
 			TObj->SetStringField(TEXT("heard_from_name"), Reg->ResolveEntityDisplayName(T.HeardFromNPCID));
 		}
@@ -536,12 +619,18 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 		if (Spec)
 		{
 			TObj->SetStringField(TEXT("faction"), Spec->FactionTag.ToString());
-			// 仅透传该 NPC 真实可支配的标的与基准标价，供 AI 决定是否主动赠礼/让利
-			if (Spec->NegotiableGrants.Num() > 0)
+			// 仅当公开正向解决且玩家尚未持有非消耗唯一标的时，透传可用回馈列表
+			if (bPositiveOutcome && T.bIsDirect && Spec->NegotiableGrants.Num() > 0)
 			{
 				TArray<TSharedPtr<FJsonValue>> GrantsArr;
 				for (const FName& GrantID : Spec->NegotiableGrants)
 				{
+					const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(GrantID);
+					const bool bAlreadyOwnedUnique = ItemSpec
+						&& ItemSpec->Category != ECWItemCategory::Consumable
+						&& !ItemSpec->CausalProperties.Contains(FName(TEXT("Currency")))
+						&& WS->HasItem(FName(TEXT("Player_Inventory")), GrantID, 1);
+					if (bAlreadyOwnedUnique) { continue; }
 					TSharedRef<FJsonObject> GObj = MakeShared<FJsonObject>();
 					GObj->SetStringField(TEXT("id"), GrantID.ToString());
 					GObj->SetStringField(TEXT("name"), Reg->ResolveEntityDisplayName(GrantID));
@@ -551,16 +640,26 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 					}
 					GrantsArr.Add(MakeShared<FJsonValueObject>(GObj));
 				}
-				TObj->SetArrayField(TEXT("negotiable_grants"), GrantsArr);
+				if (GrantsArr.Num() > 0) { TObj->SetArrayField(TEXT("negotiable_grants"), GrantsArr); }
 			}
 		}
 
-		// 当前旧信念，供 AI 决定哪些因本事件而过时需清理
+		// 仅暴露与本事件关联任务登记在 BeliefUpdatesOnResolve 内的信念，防止无关秘密信念泄漏或被误清
 		TArray<TSharedPtr<FJsonValue>> BeliefArr;
 		if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(T.NPCID))
 		{
+			TSet<FName> ScopedKeys;
+			if (RelatedQSpec)
+			{
+				for (const FCWContentBeliefUpdate& Upd : RelatedQSpec->BeliefUpdatesOnResolve)
+				{
+					if (Upd.NPCID == T.NPCID || Upd.bPropagateToFaction) { ScopedKeys.Add(Upd.BeliefKey); }
+				}
+			}
 			for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
 			{
+				if (RelatedQSpec && !ScopedKeys.Contains(BP.Key)) { continue; }
+				if (!RelatedQSpec && !Ripple.RelatedQuestID.IsNone()) { continue; }
 				if (BP.Value.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase) && BeliefArr.Num() < 8)
 				{
 					BeliefArr.Add(MakeShared<FJsonValueString>(BP.Key.ToString()));
@@ -579,7 +678,7 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 
 	const FString SysPrompt = TEXT(
 		"You are the single-hop causal ripple narrator for a third-person RPG.\n"
-		"Given ONE milestone event and 2-4 connected NPCs (DirectWitness or HeardFromNPC via social RelationNotes), "
+		"Given ONE milestone event and 2-4 connected NPCs (DirectWitness, AffectedParty, or HeardFromNPC via social RelationNotes), "
 		"output ONLY valid JSON:\n"
 		"{\"npc_updates\":[{\"npc_id\":\"<ExactID>\",\"clear_beliefs\":[\"<ObsoleteKey>\"],"
 		"\"rumor_summary\":\"<简体中文一句事实摘要<=32字>\","
@@ -592,10 +691,10 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 		"\"player_gives\":[]}}]}\n"
 		"Rules:\n"
 		"1. Output updates ONLY for npc_id listed in Targets.\n"
-		"2. DirectWitness NPCs speak from firsthand experience. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name/relation_note (e.g., '听说……'), never pretending they were physically present and never omnisciently accusing the player if they did not witness it.\n"
-		"3. In clear_beliefs, list keys from current_true_beliefs that are now resolved/outdated due to this event.\n"
-		"4. EventCategory guidance: 'QuestResolved' = positive resolution; 'KeyItemDestroyed' = critical item/path destroyed while alternative routes still exist; 'QuestFailed' = all routes dead-ended or key person lost; 'NPCKilled' = a named local figure was killed (shock/fear/hostility/opportunity based on relation_note); 'GateOpened' = a locked passage/gate opened; 'ZoneControlChanged' = a zone changed controlling faction.\n"
-		"5. deal_proposal is OPTIONAL (omit or set null if unfitting). ONLY when IsPositiveOutcomeForPrimary==true ('QuestResolved') and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{\"EffectType\":\"RemoveItem\",\"KeyOrItemID\":\"Item_PlayerCoins\",\"IntValue\":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts for non-QuestResolved events.\n"
+		"2. Exposure & culprit_visibility: DirectWitness NPCs speak from firsthand experience; accuse the player ONLY when culprit_visibility==\"witnessed_player\" (when culprit_visibility==\"unknown\", treat the culprit as unknown). AffectedParty NPCs were NOT physically at the scene of destruction/crime—they react to the fallout without claiming they watched it happen with their own eyes. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name and their own relation_note (e.g., '听说……'), never pretending they were physically present.\n"
+		"3. In clear_beliefs, list ONLY keys explicitly present in that target's current_true_beliefs that are directly resolved/outdated due to this event. Never invent or include unrelated beliefs.\n"
+		"4. EventCategory & resolution_method guidance: 'QuestResolved' with resolution_method==\"public_resolved\" = positive public resolution; 'QuestResolved' with resolution_method==\"covert_deal\" = resolved via private bargain/bribery/extortion (IsPositiveOutcomeForPrimary is false—do NOT praise it as heroic public justice or offer public rewards); 'KeyItemDestroyed' = critical item/path destroyed while alternative routes still exist; 'QuestFailed' = all routes dead-ended or key person lost; 'NPCKilled' = a named local figure was killed (shock/fear/hostility/opportunity based on the target's own relation_note); 'GateOpened' = a locked passage/gate opened; 'ZoneControlChanged' = a zone changed controlling faction.\n"
+		"5. deal_proposal is OPTIONAL (omit or set null if unfitting). ONLY when IsPositiveOutcomeForPrimary==true ('QuestResolved' and NOT covert_deal) and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{\"EffectType\":\"RemoveItem\",\"KeyOrItemID\":\"Item_PlayerCoins\",\"IntValue\":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts when IsPositiveOutcomeForPrimary==false or resolution_method==\"covert_deal\".\n"
 		"6. Pure natural Simplified Chinese for all player-facing text. NEVER include English IDs (NPC_*, Item_*, Fact.*, Belief.*, Quest_*) or markdown.");
 
 	++TotalLLMCallsThisSession;
@@ -713,7 +812,18 @@ bool UCWNPCStrategyService::ApplyCausalRippleJson(
 
 		bSuppressEventReentrancy = true;
 
-		// 1. 清理被本事件终结的过期旧认知（替代策划手写清理）
+		// 1. 仅清理被本事件作用域允许且确实过时的旧认知（严禁误清无关私密信念）
+		TSet<FName> AllowedClearKeys;
+		const UCWQuestWebSubsystem* ClearQW = UCWQuestWebSubsystem::Get(World);
+		const FCWContentQuestFrameSpec* ClearQSpec = (!Ripple.RelatedQuestID.IsNone() && ClearQW)
+			? ClearQW->FindQuestFrameSpec(Ripple.RelatedQuestID) : nullptr;
+		if (ClearQSpec)
+		{
+			for (const FCWContentBeliefUpdate& Upd : ClearQSpec->BeliefUpdatesOnResolve)
+			{
+				if (Upd.NPCID == NPCID || Upd.bPropagateToFaction) { AllowedClearKeys.Add(Upd.BeliefKey); }
+			}
+		}
 		const TArray<TSharedPtr<FJsonValue>>* ClearArr = nullptr;
 		if (Entry->TryGetArrayField(TEXT("clear_beliefs"), ClearArr) && ClearArr)
 		{
@@ -721,7 +831,8 @@ bool UCWNPCStrategyService::ApplyCausalRippleJson(
 			{
 				const FString KeyStr = BVal.IsValid() ? BVal->AsString().TrimStartAndEnd() : FString();
 				const FName BeliefKey(*KeyStr);
-				if (!BeliefKey.IsNone() && GM->WorldState->HasIsolatedBelief(NPCID, BeliefKey))
+				const bool bAllowedByScope = !ClearQSpec || AllowedClearKeys.Contains(BeliefKey);
+				if (bAllowedByScope && !BeliefKey.IsNone() && GM->WorldState->HasIsolatedBelief(NPCID, BeliefKey))
 				{
 					GM->WorldSimulation->SetIsolatedNPCBelief(
 						NPCID, BeliefKey, TEXT("false"), 1.0f,
@@ -795,9 +906,12 @@ bool UCWNPCStrategyService::ApplyCausalRippleJson(
 		const FName MyFaction = CWCausalRippleDetail::ResolveFactionTag(NPC, Reg);
 		const uint32 FreshSig = CWDialogueHelper::BuildQuestStateSignature(GM->WorldState, Reg, NPCID, MyFaction);
 		const uint32 LiveEpoch = Cog->GetCognitiveEpochUnsigned();
+		const bool bHighPriorityEvt = Ripple.EventCategory.Equals(TEXT("NPCKilled"), ESearchCase::IgnoreCase)
+			|| Ripple.EventCategory.Equals(TEXT("QuestFailed"), ESearchCase::IgnoreCase)
+			|| Ripple.EventCategory.Equals(TEXT("KeyItemDestroyed"), ESearchCase::IgnoreCase);
 		if (!GreetingStr.IsEmpty() || !SituationStr.IsEmpty() || SafeOpts.Num() > 0)
 		{
-			Cog->CacheDynamicDialogue(GreetingStr, SafeOpts, LiveEpoch, NAME_None, SituationStr, FreshSig);
+			Cog->CacheDynamicDialogue(GreetingStr, SafeOpts, LiveEpoch, NAME_None, SituationStr, FreshSig, bHighPriorityEvt);
 		}
 		if (!BarkStr.IsEmpty())
 		{
@@ -855,7 +969,18 @@ bool UCWNPCStrategyService::ApplyCausalRippleJson(
 			ParseEffects(*DealObjPtr, TEXT("npc_offers"), Deal.NPCOffers);
 			ParseEffects(*DealObjPtr, TEXT("player_gives"), Deal.PlayerGives);
 
-			if (CWCausalRippleDetail::ValidateRippleDealProposal(Deal, NPC, GM->WorldState, Reg))
+			// 容错：若真实 LLM 返回了合法 npc_offers 却漏写 summary，自动按标的显示名补全摘要，避免主动赠礼被静默丢弃
+			if (Deal.Summary.IsEmpty() && Deal.NPCOffers.Num() > 0)
+			{
+				const FName FirstKey = Deal.NPCOffers[0].KeyOrItemID.IsNone() ? Deal.NPCOffers[0].TargetID : Deal.NPCOffers[0].KeyOrItemID;
+				const FString OfferName = Reg->ResolveEntityDisplayName(FirstKey);
+				Deal.Summary = Deal.PlayerGives.Num() == 0
+					? FString::Printf(TEXT("感念相助，赠你一份%s"), *OfferName)
+					: FString::Printf(TEXT("特别通融，与你交易%s"), *OfferName);
+			}
+
+			const bool bRippleAllowRewards = Ripple.EventCategory.Equals(TEXT("QuestResolved"), ESearchCase::IgnoreCase) && Ripple.bAllowPositiveRewards;
+			if (CWCausalRippleDetail::ValidateRippleDealProposal(Deal, NPC, GM->WorldState, Reg, bRippleAllowRewards))
 			{
 				Cog->ActiveDealTerms = Deal.Summary;
 				Cog->ActiveDealProposal = Deal;
@@ -962,7 +1087,9 @@ void UCWNPCStrategyService::ApplyDeterministicCausalRipple(
 			{
 				if (bPositive)
 				{
-					SituationLine = TEXT("多亏你把这事办妥了，眼下这边总算稳住阵脚了。");
+					SituationLine = Ripple.bAllowPositiveRewards
+						? TEXT("多亏你把这事办妥了，眼下这边总算稳住阵脚了。")
+						: TEXT("眼下这桩事总算私下有了了结，外头风声还得留神。");
 				}
 				else if (bItemDestroyed)
 				{
@@ -987,7 +1114,9 @@ void UCWNPCStrategyService::ApplyDeterministicCausalRipple(
 		{
 			if (bPositive)
 			{
-				GreetingLine = FString::Printf(TEXT("听说%s那边「%s」，这消息一传开，大伙儿心里都踏实了不少。"), *HeardFromName, *ShortFact);
+				GreetingLine = Ripple.bAllowPositiveRewards
+					? FString::Printf(TEXT("听说%s那边「%s」，这消息一传开，大伙儿心里都踏实了不少。"), *HeardFromName, *ShortFact)
+					: FString::Printf(TEXT("听说%s那边「%s」，具体怎么谈拢的外人倒不清楚，眼下先安稳些了。"), *HeardFromName, *ShortFact);
 			}
 			else if (bItemDestroyed)
 			{
@@ -1008,7 +1137,7 @@ void UCWNPCStrategyService::ApplyDeterministicCausalRipple(
 			SituationLine = GreetingLine;
 		}
 
-		Cog->CacheDynamicDialogue(GreetingLine, TArray<FString>(), LiveEpoch, NAME_None, SituationLine, FreshSig);
+		Cog->CacheDynamicDialogue(GreetingLine, TArray<FString>(), LiveEpoch, NAME_None, SituationLine, FreshSig, bNPCKilled || bItemDestroyed || (!bPositive && !bWorldShift));
 
 		// 真实游玩时若 LLM 离线/超额失败，绝不伪造硬编码奖励冒充 AI 涌现；仅无头自动化基准验证回馈交割通路本身
 		const bool bAllowBenchSyntheticGift = FParse::Param(FCommandLine::Get(), TEXT("aiwbench"))
@@ -1054,7 +1183,7 @@ void UCWNPCStrategyService::ApplyDeterministicCausalRipple(
 					Offer.KeyOrItemID = GrantID;
 					Offer.IntValue = 1;
 					Deal.NPCOffers.Add(Offer);
-					if (CWCausalRippleDetail::ValidateRippleDealProposal(Deal, NPC, GM->WorldState, Reg))
+					if (CWCausalRippleDetail::ValidateRippleDealProposal(Deal, NPC, GM->WorldState, Reg, bPositive && Ripple.bAllowPositiveRewards))
 					{
 						Cog->ActiveDealTerms = Deal.Summary;
 						Cog->ActiveDealProposal = Deal;

@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Interaction/CWInteractableVisualDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 const UDataTable* UCWInteractableVisualDataAsset::GetTable() const
 {
@@ -12,7 +13,7 @@ const UDataTable* UCWInteractableVisualDataAsset::GetTable() const
 	{
 		return nullptr;
 	}
-	UDataTable* Loaded = VisualTable.LoadSynchronous();
+	UDataTable* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(VisualTable, TEXT("DataAsset.InteractableVisuals"));
 	if (Loaded)
 	{
 		const_cast<UCWInteractableVisualDataAsset*>(this)->CachedTable = Loaded;

@@ -30,6 +30,7 @@ namespace CWDialogueHelper
 		FString RecipientDisplayName;
 		bool bRecipientSameFaction = false;
 		bool bSpeakerInSameQuest = false;
+		bool bConcealed = false;
 	};
 
 	inline const TCHAR* FormatItemHandoffRoleCode(ECWItemHandoffRole Role)
@@ -66,6 +67,19 @@ namespace CWDialogueHelper
 			{
 				return Spec->CausalProperties.Contains(FName(TEXT("Currency")));
 			}
+		}
+		return false;
+	}
+
+	inline bool IsConcealedItem(const UCWContentRegistrySubsystem* Reg, FName ItemID)
+	{
+		if (ItemID.IsNone() || !Reg)
+		{
+			return false;
+		}
+		if (const FCWContentItemSpec* Spec = Reg->FindItemSpec(ItemID))
+		{
+			return Spec->CausalProperties.Contains(FName(TEXT("Concealed")));
 		}
 		return false;
 	}
@@ -204,6 +218,7 @@ namespace CWDialogueHelper
 						Info.RecipientDisplayName = Reg->ResolveEntityDisplayName(Info.RecipientNPCID);
 						Info.bRecipientSameFaction = bSameFaction;
 						Info.bSpeakerInSameQuest = bSpeakerRelated;
+						Info.bConcealed = IsConcealedItem(Reg, Info.ItemID);
 
 						BestScoreByItem.Add(Info.ItemID, Score);
 						BestByItem.Add(Info.ItemID, MoveTemp(Info));
@@ -238,6 +253,7 @@ namespace CWDialogueHelper
 					Info.ItemDisplayName = Reg->ResolveEntityDisplayName(ItemID);
 					Info.QuestID = QSpec.QuestID;
 					Info.bSpeakerInSameQuest = true;
+					Info.bConcealed = IsConcealedItem(Reg, Info.ItemID);
 
 					BestScoreByItem.Add(ItemID, 100);
 					BestByItem.Add(ItemID, MoveTemp(Info));
@@ -373,6 +389,23 @@ namespace CWDialogueHelper
 		return false;
 	}
 
+	inline bool IsPlayerWanted(const UCWWorldState* WS)
+	{
+		return WS && (WS->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed"))) || WS->GetBounty(FName(TEXT("Player"))) >= 50);
+	}
+
+	inline bool IsNPCAuthorityRole(const UCWContentRegistrySubsystem* Reg, const TArray<FName>& RoleTags)
+	{
+		for (const FName& Tag : RoleTags)
+		{
+			if (Tag == FName(TEXT("Role.Authority")) || (Reg && Reg->IsAuthorityRole(Tag)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	inline uint32 BuildQuestStateSignature(
 		const UCWWorldState* WS,
 		const UCWContentRegistrySubsystem* Reg,
@@ -395,11 +428,15 @@ namespace CWDialogueHelper
 				}
 				Hash = HashCombine(Hash, GetTypeHash(QSpec.QuestID));
 				Hash = HashCombine(Hash, static_cast<uint32>(QState->Lifecycle));
-				Hash = HashCombine(Hash, static_cast<uint32>(QState->QuestEpoch));
-				for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+				// 仅直接参与 NPC 追踪子目标与 Epoch；仅因派系关联的旁观 NPC 只随终局 Lifecycle 变动刷新，防止拾物推进子目标作废目击记忆
+				if (QSpec.InvolvedNPCs.Contains(NPCID))
 				{
-					Hash = HashCombine(Hash, GetTypeHash(Obj.ObjectiveID));
-					Hash = HashCombine(Hash, static_cast<uint32>(Obj.State));
+					Hash = HashCombine(Hash, static_cast<uint32>(QState->QuestEpoch));
+					for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+					{
+						Hash = HashCombine(Hash, GetTypeHash(Obj.ObjectiveID));
+						Hash = HashCombine(Hash, static_cast<uint32>(Obj.State));
+					}
 				}
 			}
 		}

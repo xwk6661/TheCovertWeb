@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/CWAssetStreamingSubsystem.h"
+#include "Engine/Engine.h"
 #include "Core/CWLog.h"
 #include "Core/CWProfiling.h"
 #include "Core/CWProjectSettings.h"
@@ -435,6 +436,8 @@ void UCWAssetStreamingSubsystem::PreloadNPCVisualProfileAsync(
 		FStreamableManager::AsyncLoadHighPriority);
 }
 
+static UObject* LoadPathViaSingleGatewayImpl(FStreamableManager& Mgr, const FSoftObjectPath& AssetPath);
+
 UObject* UCWAssetStreamingSubsystem::ResolvePathWithTrackedFallback(
 	const FSoftObjectPath& AssetPath,
 	const TCHAR* ContextTag)
@@ -457,7 +460,45 @@ UObject* UCWAssetStreamingSubsystem::ResolvePathWithTrackedFallback(
 		ContextTag ? ContextTag : TEXT("Unknown"),
 		*AssetPath.ToString());
 
-	return GetStreamableManager().LoadSynchronous(AssetPath, /*bManageActiveHandle*/ false);
+	return LoadPathViaSingleGatewayImpl(GetStreamableManager(), AssetPath);
+}
+
+static UObject* LoadPathViaSingleGatewayImpl(FStreamableManager& Mgr, const FSoftObjectPath& AssetPath)
+{
+	return Mgr.LoadSynchronous(AssetPath, /*bManageActiveHandle*/ false);
+}
+
+UObject* UCWAssetStreamingSubsystem::ResolvePathStaticTracked(const FSoftObjectPath& AssetPath, const TCHAR* ContextTag, const UObject* WorldContext)
+{
+	if (AssetPath.IsNull())
+	{
+		return nullptr;
+	}
+	if (UObject* Existing = AssetPath.ResolveObject())
+	{
+		return Existing;
+	}
+	if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(WorldContext))
+	{
+		return Streaming->ResolvePathWithTrackedFallback(AssetPath, ContextTag);
+	}
+	if (GEngine)
+	{
+		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+		{
+			if (const UWorld* W = Ctx.World())
+			{
+				if (UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(W))
+				{
+					return Streaming->ResolvePathWithTrackedFallback(AssetPath, ContextTag);
+				}
+			}
+		}
+	}
+	static FStreamableManager* BootFallbackManager = new FStreamableManager();
+	FStreamableManager& Mgr = UAssetManager::IsInitialized() ? UAssetManager::GetStreamableManager() : *BootFallbackManager;
+	UE_LOG(LogCW, Verbose, TEXT("[AssetStreaming] 启动期受控兜底加载 (%s): %s"), ContextTag ? ContextTag : TEXT("Boot"), *AssetPath.ToString());
+	return LoadPathViaSingleGatewayImpl(Mgr, AssetPath);
 }
 
 void UCWAssetStreamingSubsystem::ReleaseGroup(FName GroupTag)

@@ -486,6 +486,11 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				{
 					continue;
 				}
+				const bool bWantedForMurder = CWDialogueHelper::IsPlayerWanted(WS);
+				if (bWantedForMurder && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags))
+				{
+					continue;
+				}
 				const bool bIsConsumable = (ItemSpec->Category == ECWItemCategory::Consumable);
 				if (!bIsConsumable && WS->HasItem(PlayerInv, OfferItemID, 1))
 				{
@@ -499,6 +504,26 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				BuyChoice.EffectiveCoinCost = BaseCost;
 				Secondary.Add(BuyChoice);
 			}
+		}
+	}
+
+	if (WS && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags))
+	{
+		const int32 Bounty = WS->GetBounty(FName(TEXT("Player")));
+		if (Bounty > 0)
+		{
+			FCWDialogueChoice PayChoice;
+			PayChoice.ChoiceID = FName(TEXT("Dyn_Action_PayBounty"));
+			const FString PayFmt = Reg
+				? Reg->GetMetadataString(FName(TEXT("Dialogue.Wanted.PayBounty")), TEXT("[销案：缴纳 %d 枚银币消除通缉]"))
+				: TEXT("[销案：缴纳 %d 枚银币消除通缉]");
+			const FString BountyStr = FString::FromInt(Bounty);
+			PayChoice.ChoiceText = FText::FromString(PayFmt.Contains(TEXT("%d"))
+				? PayFmt.Replace(TEXT("%d"), *BountyStr)
+				: FString::Printf(TEXT("%s (%s)"), *PayFmt, *BountyStr));
+			PayChoice.RequiredMinCoins = Bounty;
+			PayChoice.EffectiveCoinCost = Bounty;
+			Secondary.Add(PayChoice);
 		}
 	}
 
@@ -573,18 +598,18 @@ bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallb
 
 	const CWDialogueHelper::FCWItemHandoffInfo Handoff =
 		CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPC->NPCID, MyFaction);
-	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
+	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName);
 		return true;
 	}
-	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
+	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"),
 			*Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
 		return true;
 	}
-	if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook)
+	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName);
 		return true;

@@ -298,19 +298,19 @@ void ACWCharacter::ApplyProjectAnimSet()
 	{
 		UnarmedAnimBPClass = Streaming
 			? Streaming->ResolveClassWithTrackedFallback(AnimSet->UnarmedAnimBPClass, TEXT("CWCharacter.UnarmedAnimBP"))
-			: TSubclassOf<UAnimInstance>(AnimSet->UnarmedAnimBPClass.Get() ? AnimSet->UnarmedAnimBPClass.Get() : Cast<UClass>(AnimSet->UnarmedAnimBPClass.ToSoftObjectPath().TryLoad()));
+			: TSubclassOf<UAnimInstance>(AnimSet->UnarmedAnimBPClass.Get() ? AnimSet->UnarmedAnimBPClass.Get() : Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(AnimSet->UnarmedAnimBPClass.ToSoftObjectPath(), TEXT("Character.Fallback"), this)));
 	}
 	if (!CrouchAnimBPClass && !AnimSet->CrouchAnimBPClass.IsNull())
 	{
 		CrouchAnimBPClass = Streaming
 			? Streaming->ResolveClassWithTrackedFallback(AnimSet->CrouchAnimBPClass, TEXT("CWCharacter.CrouchAnimBP"))
-			: TSubclassOf<UAnimInstance>(AnimSet->CrouchAnimBPClass.Get() ? AnimSet->CrouchAnimBPClass.Get() : Cast<UClass>(AnimSet->CrouchAnimBPClass.ToSoftObjectPath().TryLoad()));
+			: TSubclassOf<UAnimInstance>(AnimSet->CrouchAnimBPClass.Get() ? AnimSet->CrouchAnimBPClass.Get() : Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(AnimSet->CrouchAnimBPClass.ToSoftObjectPath(), TEXT("Character.Fallback"), this)));
 	}
 	if (!DefaultMovesetAsset && !AnimSet->DefaultMoveset.IsNull())
 	{
 		DefaultMovesetAsset = Streaming
 			? Streaming->ResolveWithTrackedFallback(AnimSet->DefaultMoveset, TEXT("CWCharacter.DefaultMoveset"))
-			: (AnimSet->DefaultMoveset.Get() ? AnimSet->DefaultMoveset.Get() : Cast<UCWWeaponDataAsset>(AnimSet->DefaultMoveset.ToSoftObjectPath().TryLoad()));
+			: (AnimSet->DefaultMoveset.Get() ? AnimSet->DefaultMoveset.Get() : Cast<UCWWeaponDataAsset>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(AnimSet->DefaultMoveset.ToSoftObjectPath(), TEXT("Character.Fallback"), this)));
 	}
 	if (!DeathAnimSequence && !AnimSet->DeathAnim.IsNull())
 	{

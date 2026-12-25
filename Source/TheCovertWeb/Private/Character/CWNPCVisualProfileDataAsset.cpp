@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Character/CWNPCVisualProfileDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 const UDataTable* UCWNPCVisualProfileDataAsset::GetTable() const
 {
@@ -12,7 +13,7 @@ const UDataTable* UCWNPCVisualProfileDataAsset::GetTable() const
 	{
 		return nullptr;
 	}
-	UDataTable* Loaded = ProfileTable.LoadSynchronous();
+	UDataTable* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(ProfileTable, TEXT("DataAsset.NPCVisualProfiles"));
 	if (Loaded)
 	{
 		const_cast<UCWNPCVisualProfileDataAsset*>(this)->CachedTable = Loaded;

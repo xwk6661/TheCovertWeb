@@ -640,7 +640,7 @@ void UCWCombatComponent::ApplyAnimSetDefaults(const UCWCharacterAnimSetDataAsset
 		{
 			return Loaded;
 		}
-		return Streaming ? Streaming->ResolveWithTrackedFallback(SoftPtr, Tag) : SoftPtr.LoadSynchronous();
+		return Streaming ? Streaming->ResolveWithTrackedFallback(SoftPtr, Tag) : UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(SoftPtr, Tag);
 	};
 
 	// 只填充"当前为空"的槽位：蓝图为单个角色显式指派的动作优先于动作集默认值

@@ -11,6 +11,7 @@ python -m pip install -r Scripts/requirements-test.txt
 python Scripts/audit/audit_content_policy.py
 python Scripts/audit/validate_content_packs.py
 python Scripts/audit/audit_scene_assets.py --strict
+python Scripts/audit/eval_live_llm_contracts.py
 python -m pytest -c Scripts/pytest.ini -q Tests
 ```
 
@@ -19,8 +20,8 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 ## 自动化测试与探针
 
 - `Tests/test_content_contracts.py` 锁定黑河商路数据契约（12 NPC / 10 道具 / 5 区域 / 4 主线 / 80 银币 / 6 个初始真相开关、三条买卖规则、对话覆盖）；`Scripts/audit/validate_content_packs.py` 交叉校验说话人、任务物品、`WatchedFacts`、`RelatedQuestID` 与效果道具引用；`Tests/test_source_contracts.py` 锁定运行时零关卡硬编码、零区域物价倍率及 `DefaultGameplayTags.ini` `+GameplayTagList=` 契约。
-- `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 七组用例（含半破坏转替代药、正向因果扩散与主动赠礼、全破坏自动失败与负向扩散），输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`。
-- `Scripts/launch/Run_BlackRiver_Probe.bat`：抓取 11 机位截图（01–07 场景、08–11 UI），写出 `Saved/TheCovertWeb/Probe_BlackRiver_Summary.json`，并校验 12 名 NPC 无缺位、无掉出地面。
+- `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 八组用例（含半破坏转替代药、正向因果扩散与主动赠礼、全破坏自动失败与负向扩散，以及反漏洞/隐蔽密件/把柄要挟/敌对过滤 `BR-08`），输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`。
+- `Scripts/launch/Run_BlackRiver_Probe.bat`：抓取 14 机位截图（01–07 场景、08–13 UI、14 贴地战斗校验），写出 `Saved/TheCovertWeb/Probe_BlackRiver_Summary.json`，并按当前内容包动态校验全部 NPC 无缺位、无掉出地面。
 
 ## 关卡归档
 

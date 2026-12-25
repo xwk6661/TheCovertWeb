@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Character/CWGestureLibraryDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 
 const UDataTable* UCWGestureLibraryDataAsset::GetTable() const
 {
@@ -12,7 +13,7 @@ const UDataTable* UCWGestureLibraryDataAsset::GetTable() const
 	{
 		return nullptr;
 	}
-	UDataTable* Loaded = GestureTable.LoadSynchronous();
+	UDataTable* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(GestureTable, TEXT("DataAsset.Gestures"));
 	if (Loaded)
 	{
 		const_cast<UCWGestureLibraryDataAsset*>(this)->CachedTable = Loaded;

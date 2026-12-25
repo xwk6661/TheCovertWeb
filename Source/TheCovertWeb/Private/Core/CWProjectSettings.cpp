@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/CWProjectSettings.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWLog.h"
 #include "Character/CWCharacterAnimSetDataAsset.h"
 #include "UI/CWUIKitRegistryDataAsset.h"
@@ -68,7 +69,7 @@ TSubclassOf<APawn> UCWProjectSettings::ResolveDefaultPawnClass(TSubclassOf<APawn
 		return Fallback;
 	}
 
-	if (UClass* LoadedClass = DefaultPawnClass.LoadSynchronous())
+	if (UClass* LoadedClass = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(DefaultPawnClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (LoadedClass->IsChildOf(APawn::StaticClass()))
 		{
@@ -93,7 +94,7 @@ TSubclassOf<AHUD> UCWProjectSettings::ResolveDefaultHUDClass(TSubclassOf<AHUD> F
 		return Fallback;
 	}
 
-	if (UClass* LoadedClass = DefaultHUDClass.LoadSynchronous())
+	if (UClass* LoadedClass = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(DefaultHUDClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (LoadedClass->IsChildOf(AHUD::StaticClass()))
 		{
@@ -118,7 +119,7 @@ UDataAsset* UCWProjectSettings::ResolveDataAsset(const TSoftObjectPtr<UDataAsset
 		return nullptr;
 	}
 
-	if (UDataAsset* Asset = Slot.LoadSynchronous())
+	if (UDataAsset* Asset = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(Slot, TEXT("ProjectSettings.Asset")))
 	{
 		return Asset;
 	}
@@ -137,7 +138,7 @@ const UCWCharacterAnimSetDataAsset* UCWProjectSettings::ResolveCharacterAnimSet(
 		return nullptr;
 	}
 
-	if (const UCWCharacterAnimSetDataAsset* Loaded = CharacterAnimSet.LoadSynchronous())
+	if (const UCWCharacterAnimSetDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(CharacterAnimSet, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -165,7 +166,7 @@ UStaticMesh* UCWProjectSettings::ResolveWhiteboxMesh(ECWWhiteboxShape Shape) con
 		return nullptr;
 	}
 
-	if (UStaticMesh* Mesh = Slot->LoadSynchronous())
+	if (UStaticMesh* Mesh = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(*Slot, TEXT("ProjectSettings.Mesh")))
 	{
 		return Mesh;
 	}
@@ -180,7 +181,7 @@ UMaterialInterface* UCWProjectSettings::ResolveWhiteboxBaseMaterial() const
 	{
 		return nullptr;
 	}
-	if (UMaterialInterface* Mat = WhiteboxBaseMaterial.LoadSynchronous())
+	if (UMaterialInterface* Mat = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(WhiteboxBaseMaterial, TEXT("ProjectSettings.Asset")))
 	{
 		return Mat;
 	}
@@ -195,7 +196,7 @@ const UCWUIKitRegistryDataAsset* UCWProjectSettings::ResolveUIKitRegistry() cons
 	{
 		return nullptr;
 	}
-	if (const UCWUIKitRegistryDataAsset* Loaded = UIKitRegistry.LoadSynchronous())
+	if (const UCWUIKitRegistryDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(UIKitRegistry, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -241,7 +242,7 @@ const UCWInteractableVisualDataAsset* UCWProjectSettings::ResolveInteractableVis
 	{
 		return nullptr;
 	}
-	if (const UCWInteractableVisualDataAsset* Loaded = InteractableVisualRegistry.LoadSynchronous())
+	if (const UCWInteractableVisualDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(InteractableVisualRegistry, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -256,7 +257,7 @@ const UCWItemVisualDataAsset* UCWProjectSettings::ResolveItemVisual() const
 	{
 		return nullptr;
 	}
-	if (const UCWItemVisualDataAsset* Loaded = ItemVisualRegistry.LoadSynchronous())
+	if (const UCWItemVisualDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(ItemVisualRegistry, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -271,7 +272,7 @@ const UCWGestureLibraryDataAsset* UCWProjectSettings::ResolveGestureLibrary() co
 	{
 		return nullptr;
 	}
-	if (const UCWGestureLibraryDataAsset* Loaded = GestureLibrary.LoadSynchronous())
+	if (const UCWGestureLibraryDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(GestureLibrary, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -286,7 +287,7 @@ const UCWNPCVisualProfileDataAsset* UCWProjectSettings::ResolveNPCVisualProfile(
 	{
 		return nullptr;
 	}
-	if (const UCWNPCVisualProfileDataAsset* Loaded = NPCVisualProfile.LoadSynchronous())
+	if (const UCWNPCVisualProfileDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(NPCVisualProfile, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -301,7 +302,7 @@ TSubclassOf<UCWHUDRootWidget> UCWProjectSettings::ResolveHUDRootWidgetClass(TSub
 	{
 		return Fallback;
 	}
-	if (UClass* Loaded = HUDRootWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(HUDRootWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWHUDRootWidget::StaticClass()))
 		{
@@ -319,7 +320,7 @@ TSubclassOf<UCWDialogueWidget> UCWProjectSettings::ResolveDialogueWidgetClass() 
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = DialogueWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(DialogueWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWDialogueWidget::StaticClass()))
 		{
@@ -337,7 +338,7 @@ TSubclassOf<UCWOverheadBarkWidget> UCWProjectSettings::ResolveOverheadBarkWidget
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = OverheadBarkWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(OverheadBarkWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWOverheadBarkWidget::StaticClass()))
 		{
@@ -355,7 +356,7 @@ TSubclassOf<UCWInventoryScreenWidget> UCWProjectSettings::ResolveInventoryScreen
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = InventoryScreenClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(InventoryScreenClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWInventoryScreenWidget::StaticClass()))
 		{
@@ -373,7 +374,7 @@ TSubclassOf<UCWDocumentReaderWidget> UCWProjectSettings::ResolveDocumentReaderWi
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = DocumentReaderClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(DocumentReaderClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWDocumentReaderWidget::StaticClass()))
 		{
@@ -391,7 +392,7 @@ TSubclassOf<UCWCausalTelemetryWidget> UCWProjectSettings::ResolveCausalTelemetry
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = CausalTelemetryWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(CausalTelemetryWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWCausalTelemetryWidget::StaticClass()))
 		{
@@ -409,7 +410,7 @@ TSubclassOf<UCWQuestLogWidget> UCWProjectSettings::ResolveQuestLogWidgetClass() 
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = QuestLogWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(QuestLogWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWQuestLogWidget::StaticClass()))
 		{
@@ -427,7 +428,7 @@ TSubclassOf<UCWMapWidget> UCWProjectSettings::ResolveMapWidgetClass() const
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = MapWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(MapWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWMapWidget::StaticClass()))
 		{
@@ -445,7 +446,7 @@ TSubclassOf<UCWPauseMenuWidget> UCWProjectSettings::ResolvePauseMenuWidgetClass(
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = PauseMenuWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(PauseMenuWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWPauseMenuWidget::StaticClass()))
 		{
@@ -463,7 +464,7 @@ TSubclassOf<UCWLootingWidget> UCWProjectSettings::ResolveLootingWidgetClass() co
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = LootingWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(LootingWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWLootingWidget::StaticClass()))
 		{
@@ -481,7 +482,7 @@ TSubclassOf<UCWCharacterSheetPanelWidget> UCWProjectSettings::ResolveCharacterSh
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = CharacterSheetWidgetClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(CharacterSheetWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCWCharacterSheetPanelWidget::StaticClass()))
 		{
@@ -499,7 +500,7 @@ const UCWInputConfigDataAsset* UCWProjectSettings::ResolveInputConfig() const
 	{
 		return nullptr;
 	}
-	if (const UCWInputConfigDataAsset* Loaded = InputConfig.LoadSynchronous())
+	if (const UCWInputConfigDataAsset* Loaded = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(InputConfig, TEXT("ProjectSettings.Asset")))
 	{
 		return Loaded;
 	}
@@ -514,7 +515,7 @@ TSubclassOf<ACWNPCCharacter> UCWProjectSettings::ResolveDefaultNPCClass(TSubclas
 	{
 		return Fallback;
 	}
-	if (UClass* Loaded = DefaultNPCClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(DefaultNPCClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(ACWNPCCharacter::StaticClass()))
 		{
@@ -535,7 +536,7 @@ UCWWeaponDataAsset* UCWProjectSettings::ResolveSecondaryWeaponAsset() const
 	{
 		return nullptr;
 	}
-	return SecondaryWeaponAsset.LoadSynchronous();
+	return UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(SecondaryWeaponAsset, TEXT("ProjectSettings.Asset"));
 }
 
 TSubclassOf<UCameraShakeBase> UCWProjectSettings::ResolveHitCameraShake() const
@@ -544,7 +545,7 @@ TSubclassOf<UCameraShakeBase> UCWProjectSettings::ResolveHitCameraShake() const
 	{
 		return nullptr;
 	}
-	if (UClass* Loaded = HitCameraShakeClass.LoadSynchronous())
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(HitCameraShakeClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
 	{
 		if (Loaded->IsChildOf(UCameraShakeBase::StaticClass()))
 		{
@@ -562,7 +563,7 @@ UCWSceneDefinitionDataAsset* UCWProjectSettings::ResolveMinimalSandboxDefinition
 	{
 		return nullptr;
 	}
-	return MinimalSandboxDefinition.LoadSynchronous();
+	return UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(MinimalSandboxDefinition, TEXT("ProjectSettings.Asset"));
 }
 
 const UCWCognitiveActionCatalogDataAsset* UCWProjectSettings::ResolveCognitiveActionCatalog() const
@@ -571,7 +572,7 @@ const UCWCognitiveActionCatalogDataAsset* UCWProjectSettings::ResolveCognitiveAc
 	{
 		return nullptr;
 	}
-	return CognitiveActionCatalog.LoadSynchronous();
+	return UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(CognitiveActionCatalog, TEXT("ProjectSettings.Asset"));
 }
 
 const UCWActionPresentationDataAsset* UCWProjectSettings::ResolveActionPresentationLibrary() const
@@ -580,5 +581,5 @@ const UCWActionPresentationDataAsset* UCWProjectSettings::ResolveActionPresentat
 	{
 		return nullptr;
 	}
-	return ActionPresentationLibrary.LoadSynchronous();
+	return UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(ActionPresentationLibrary, TEXT("ProjectSettings.Asset"));
 }

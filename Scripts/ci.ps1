@@ -15,6 +15,7 @@ try {
         @("Scripts/audit/validate_content_packs.py", "--selftest"),
         @("Scripts/audit/audit_agent_context.py"),
         @("Scripts/audit/audit_scene_assets.py", "--strict"),
+        @("Scripts/audit/eval_live_llm_contracts.py"),
         @("-m", "pytest", "-c", "Scripts/pytest.ini", "-q", "Tests")
     )
     $pythonExe = if (Get-Command python -ErrorAction SilentlyContinue) { "python" } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { throw "Neither python nor python3 found in PATH." }

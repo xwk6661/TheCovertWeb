@@ -1,4 +1,4 @@
-"""Bake /Game/World/Maps/L_BlackRiverTrade from ContentPacks/BlackRiverTrade.json.
+"""Bake /Game/World/Maps/L_BlackRiverTrade from Data/ContentPacks/BlackRiverTrade.json.
 
 The content pack stays the single source of truth for NPC / prop / player-start
 coordinates; this script authors the surrounding whitebox environment and
@@ -25,7 +25,7 @@ import unreal
 
 MAP_PATH = "/Game/World/Maps/L_BlackRiverTrade"
 PROJECT_ROOT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
-PACK_PATH = os.path.join(PROJECT_ROOT, "Content", "ContentPacks", "BlackRiverTrade.json")
+PACK_PATH = os.path.join(PROJECT_ROOT, "Content", "Data", "ContentPacks", "BlackRiverTrade.json")
 
 CUBE = "/Engine/BasicShapes/Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder"

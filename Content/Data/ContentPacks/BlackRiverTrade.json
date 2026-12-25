@@ -244,7 +244,7 @@
     "NPC_CaptainVance": "守备队长·万斯",
     "NPC_MerchantOrin": "行商执事·奥林",
     "NPC_HerbalistSera": "草药师·塞拉",
-    "NPC_SmugglerRolf": "渡口暗桩·罗尔夫",
+    "NPC_SmugglerRolf": "渡口货栈管事·罗尔夫",
     "NPC_DockBossMaren": "渡帮头目·玛伦",
     "NPC_GuardBram": "哨卡巡兵·布拉姆",
     "NPC_ClerkHale": "税关书吏·黑尔",
@@ -327,7 +327,8 @@
       "CausalProperties": [
         "SmugglingRecord",
         "IncriminatingEvidence",
-        "BlackmailLeverage"
+        "BlackmailLeverage",
+        "Concealed"
       ],
       "bCanPlant": true,
       "bReadable": true,
@@ -379,7 +380,8 @@
       "CausalProperties": [
         "OfficialSeal",
         "BlackmailLeverage",
-        "IncriminatingEvidence"
+        "IncriminatingEvidence",
+        "Concealed"
       ],
       "bCanPlant": true,
       "UnitWeight": 0.2,
@@ -393,7 +395,8 @@
       "Rarity": "KeyItem",
       "CausalProperties": [
         "Key",
-        "Contraband"
+        "Contraband",
+        "Concealed"
       ],
       "bCanPlant": true,
       "UnitWeight": 0.1,
@@ -408,7 +411,8 @@
       "CausalProperties": [
         "IncriminatingEvidence",
         "SmugglingRecord",
-        "BlackmailLeverage"
+        "BlackmailLeverage",
+        "Concealed"
       ],
       "bCanPlant": true,
       "bReadable": true,
@@ -1101,7 +1105,7 @@
           "ParentAnchorID": "Anchor_Orin_AskCargo",
           "ConditionGroups": [],
           "PlayerOptionLabel": "追问货箱里是否真压着急需的清热草药",
-          "NPCLine": "是有几箱高原苦草药，原本是要赶往北境大城交货的。可这批货压根没走税关明账，真要被万斯抄出来反而是祸根——逼急了我宁可扔营地铁火盆里一把烧干净，也不留把柄。",
+          "NPCLine": "是有几箱高原苦草药，原本是要赶往北境大城交货的。可这批货压根没走税关明账，真要落进万斯手里就是灭顶之灾——我绝不会让这箱货变成他的呈堂证供。",
           "OnSelectPredicates": [
             {
               "Op": "GlobalFactPresent",
@@ -1415,7 +1419,7 @@
     },
     {
       "NPCID": "NPC_SmugglerRolf",
-      "DisplayName": "渡口暗桩·罗尔夫",
+      "DisplayName": "渡口货栈管事·罗尔夫",
       "Faction": "Faction.Caravan",
       "Location": [
         2260,
@@ -3839,10 +3843,10 @@
       "InvestigationFactID": "Fact.BlackRiver.NoticeRead",
       "InspectionLead": "驿集中央立着一块新钉上的领主封锁告示。",
       "InvestigationPrompt": "阅读告示全文",
-      "InvestigationResult": "告示宣布北岸吊桥与南岸水门同时戒严，四岸往来须凭官凭或渡帮铜牌。",
+      "InvestigationResult": "告示宣布北岸吊桥戒严封锁，通行须凭领主商路特许状；告示角落另有私贴警告称南岸渡口常有私渡，官府严禁无凭过水。",
       "DocumentTitle": "黑河封锁告示",
       "DocumentFactID": "Fact.BlackRiver.NoticeRead",
-      "DocumentBody": "奉领主商站令：黑河两岸即刻戒严。北岸吊桥凭商路特许状通行；南岸水门凭渡帮铜牌放行。私渡者以走私论处。"
+      "DocumentBody": "奉领主商站令：黑河两岸即刻戒严。北岸吊桥凭领主商路特许状通行；南岸水路严禁私渡，违者以走私论处。"
     },
     {
       "PropID": "Station_MarketCounter",
@@ -4310,6 +4314,49 @@
               "RequiredSkillName": "Speech",
               "SkillCheckDC": 30,
               "RequiredItemOrFactID": "Item_PlayerCoins"
+            },
+            {
+              "HookID": "Hook_Hale_ExtortCharter",
+              "QuestID": "Q1_TradeDispute",
+              "TargetNPCOrPropID": "NPC_ClerkHale",
+              "PlayerOptionLabel": "[要挟：亮出渡帮行贿密信，逼黑尔交出特许状与二十银币封口费]",
+              "InvalidationPredicateGroups": [
+                {
+                  "Predicates": [
+                    {
+                      "Op": "EntityDead",
+                      "SubjectID": "NPC_ClerkHale"
+                    }
+                  ]
+                },
+                {
+                  "Predicates": [
+                    {
+                      "Op": "GlobalFactPresent",
+                      "TagOrKey": "Truth.BribeNote.Destroyed"
+                    }
+                  ]
+                },
+                {
+                  "Predicates": [
+                    {
+                      "Op": "ContainerHasItem",
+                      "SubjectID": "Player_Inventory",
+                      "TagOrKey": "Item_TradeCharter",
+                      "Threshold": 1
+                    }
+                  ]
+                }
+              ],
+              "OnSelectEffectPredicate": {
+                "Op": "DealCompleted",
+                "SubjectID": "NPC_ClerkHale",
+                "TargetID": "Item_TradeCharter",
+                "TagOrKey": "Deal_BribeCharter"
+              },
+              "ImmediateNPCReaction": "别声张！那封信给我……特许状和这二十枚银币你拿走，只当从未见过面。",
+              "bOneShot": true,
+              "RequiredItemOrFactID": "Item_DockBribeNote"
             }
           ]
         }
@@ -4383,16 +4430,6 @@
             {
               "Op": "GlobalFactPresent",
               "TagOrKey": "Fact.BlackRiver.HerbsSecured"
-            }
-          ]
-        },
-        {
-          "Predicates": [
-            {
-              "Op": "ContainerHasItem",
-              "SubjectID": "Player_Inventory",
-              "TagOrKey": "Item_FeverRemedy",
-              "Threshold": 1
             }
           ]
         },
@@ -4616,7 +4653,7 @@
     {
       "QuestID": "Q3_SmugglerUndercurrent",
       "Title": "黑水暗流",
-      "Summary": "官道一堵，南岸渡口的水路生意却热了起来。查清渡帮和税关书吏之间的暗中勾当，决定你要帮哪一边。",
+      "Summary": "官道一堵，南岸渡口的水路生意却热了起来。摸清南岸码头为何能在封锁下照常走货，决定你要站哪一边。",
       "InitialLifecycle": "Active",
       "InvolvedNPCs": [
         "NPC_DockBossMaren",
@@ -4794,7 +4831,7 @@
               "HookID": "Hook_Maren_BuyPassage",
               "QuestID": "Q3_SmugglerUndercurrent",
               "TargetNPCOrPropID": "NPC_DockBossMaren",
-              "PlayerOptionLabel": "[交易(议价)：支付渡资换取黑水暗渡铜牌]",
+              "PlayerOptionLabel": "[交易(议价)：支付渡资（40 银币）换取黑水暗渡铜牌]",
               "InvalidationPredicateGroups": [
                 {
                   "Predicates": [
@@ -6447,7 +6484,11 @@
     "HUD.Dialogue.DealTerms.Accept": "[回应条件：%s]",
     "Notify.DealAccepted": "【条款达成】对方接受了你的回应，交易已由单写者落账。",
     "SuspectContrabandRuleKey": "Claim_SuspectContraband",
-    "ProvokeRivalRuleKey": "Claim_LawTargetsRival"
+    "ProvokeRivalRuleKey": "Claim_LawTargetsRival",
+    "Interact.Gate.WantedBlocked": "城防通缉生效中！北岸哨卡已严锁正门，拒绝放行——请另寻暗道或解决通缉。",
+    "Dialogue.Wanted.AuthorityRefuse": "你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！",
+    "Dialogue.Wanted.AuthorityStatus": " 你身上背着通缉赏金（%d 银币），请立刻缴清罚金消除通缉！",
+    "Dialogue.Wanted.PayBounty": "[销案：缴纳 %d 枚银币消除通缉]"
   },
   "InteractionRules": [
     {
@@ -6638,6 +6679,38 @@
           "EffectType": "RemoveItem",
           "TargetID": "Item_TaxSealCopy",
           "IntValue": 1
+        }
+      ]
+    },
+    {
+      "RuleID": "Rule_Hale_ExtortCharter",
+      "TriggerAction": "Hook_Hale_ExtortCharter",
+      "ActorNPCID": "NPC_ClerkHale",
+      "TargetID": "Item_TradeCharter",
+      "RequiredItemOrFactID": "Item_DockBribeNote",
+      "FeedbackRuleKey": "TradeOrOffer",
+      "NotificationMessage": "【把柄要挟】黑尔脸色煞白，交出特许状并塞给你二十枚封口银币。",
+      "NotificationColor": [
+        0.92,
+        0.58,
+        0.22,
+        1.0
+      ],
+      "Effects": [
+        {
+          "EffectType": "RemoveItem",
+          "TargetID": "Item_DockBribeNote",
+          "IntValue": 1
+        },
+        {
+          "EffectType": "AddItem",
+          "TargetID": "Item_TradeCharter",
+          "IntValue": 1
+        },
+        {
+          "EffectType": "AddItem",
+          "TargetID": "Item_PlayerCoins",
+          "IntValue": 20
         }
       ]
     }

@@ -123,6 +123,38 @@ public:
 	/** @brief 按字符串包路径解析已驻留或受控兜底加载（替代裸 LoadObject） */
 	UObject* ResolvePathWithTrackedFallback(const FSoftObjectPath& AssetPath, const TCHAR* ContextTag);
 
+	/** @brief 静态统一受控入口：优先无锁内存命中，其次路由至活跃流式子系统计入统计，杜绝全仓散落裸 LoadSynchronous/TryLoad */
+	static UObject* ResolvePathStaticTracked(const FSoftObjectPath& AssetPath, const TCHAR* ContextTag, const UObject* WorldContext = nullptr);
+
+	template <typename T>
+	static T* ResolveSoftObjectStatic(const TSoftObjectPtr<T>& SoftPtr, const TCHAR* ContextTag, const UObject* WorldContext = nullptr)
+	{
+		if (SoftPtr.IsNull())
+		{
+			return nullptr;
+		}
+		if (T* Loaded = SoftPtr.Get())
+		{
+			return Loaded;
+		}
+		return Cast<T>(ResolvePathStaticTracked(SoftPtr.ToSoftObjectPath(), ContextTag, WorldContext));
+	}
+
+	template <typename T>
+	static TSubclassOf<T> ResolveSoftClassStatic(const TSoftClassPtr<T>& SoftClassPtr, const TCHAR* ContextTag, const UObject* WorldContext = nullptr)
+	{
+		if (SoftClassPtr.IsNull())
+		{
+			return nullptr;
+		}
+		if (UClass* Loaded = SoftClassPtr.Get())
+		{
+			return Loaded->IsChildOf<T>() ? TSubclassOf<T>(Loaded) : nullptr;
+		}
+		UClass* Resolved = Cast<UClass>(ResolvePathStaticTracked(SoftClassPtr.ToSoftObjectPath(), ContextTag, WorldContext));
+		return (Resolved && Resolved->IsChildOf<T>()) ? TSubclassOf<T>(Resolved) : nullptr;
+	}
+
 	/** @brief 获取当前活跃流式句柄数 */
 	UFUNCTION(BlueprintPure, Category = "CW|Streaming")
 	int32 GetActiveHandleCount() const;

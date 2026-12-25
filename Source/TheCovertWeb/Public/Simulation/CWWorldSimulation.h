@@ -151,6 +151,12 @@ public:
 	bool CommitQuestMutationBatch(const FCWQuestMutationBatch& ApprovedBatch);
 
 	/**
+	 * 同帧多任务两阶段原子提交：先写完所有任务状态并统一递增 QuestEpoch，再广播 Act.Quest.Mutated，
+	 * 避免同一轮评估内先解决任务的因果扩散被后续同时解决的任务签名漂移作废。
+	 */
+	bool CommitQuestMutationBatches(const TArray<FCWQuestMutationBatch>& ApprovedBatches);
+
+	/**
 	 * v4.1: 单写者初始化或覆写任务运行态条目（供内容包装配使用）
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Simulation|Quest")

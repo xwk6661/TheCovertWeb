@@ -82,10 +82,21 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	const FName StartFaction = StartSpec ? StartSpec->FactionTag : FName();
 	const uint32 StartQuestSig = (InNPC && StartGM && StartGM->WorldState && StartReg)
 		? CWDialogueHelper::BuildQuestStateSignature(StartGM->WorldState, StartReg, InNPC->NPCID, StartFaction) : 0;
-	const bool bActionableHandoff = (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
-		|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
+	const bool bWantedAuthority = InNPC && StartGM && StartGM->WorldState
+		&& CWDialogueHelper::IsPlayerWanted(StartGM->WorldState)
+		&& CWDialogueHelper::IsNPCAuthorityRole(StartReg, InNPC->RoleTags);
 	const bool bHasFreshCausalGreeting = Cog && !((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief()).IsEmpty();
-	if (bActionableHandoff || (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
+	const bool bHighPriorityEvent = Cog && Cog->IsHighPriorityEventGreeting() && bHasFreshCausalGreeting;
+	const bool bActionableHandoff = !bWantedAuthority && !bHighPriorityEvent && !Handoff.bConcealed
+		&& (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+			|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
+	if (bWantedAuthority)
+	{
+		OpeningLine = StartReg
+			? StartReg->GetMetadataString(FName(TEXT("Dialogue.Wanted.AuthorityRefuse")), TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！"))
+			: TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！");
+	}
+	else if (bActionableHandoff || (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
 	{
 		CachedGuidedItemName = Handoff.ItemDisplayName;
 		FString PrebakedLine;
@@ -193,23 +204,19 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 	NamesObj->SetStringField(NPC->NPCID.ToString(), SpeakerDisplay);
 	if (NSpec)
 	{
-		Ctx->SetStringField(TEXT("Faction"), NSpec->FactionTag.ToString());
+		Ctx->SetStringField(TEXT("FactionName"), Reg->ResolveEntityDisplayName(NSpec->FactionTag));
 		TArray<TSharedPtr<FJsonValue>> Roles;
 		for (const FName& R : NSpec->RoleTags) { Roles.Add(MakeShared<FJsonValueString>(R.ToString())); }
 		Ctx->SetArrayField(TEXT("RoleTags"), Roles);
 		if (NSpec->RelationNotes.Num() > 0)
 		{
 			TSharedRef<FJsonObject> NotesObj = MakeShared<FJsonObject>();
-			for (const TPair<FName, FString>& NP : NSpec->RelationNotes)
-			{
-				const FString PeerName = Reg->ResolveEntityDisplayName(NP.Key);
-				NotesObj->SetStringField(PeerName, NP.Value);
-				NamesObj->SetStringField(NP.Key.ToString(), PeerName);
-			}
+			for (const TPair<FName, FString>& NP : NSpec->RelationNotes) { NotesObj->SetStringField(Reg->ResolveEntityDisplayName(NP.Key), NP.Value); }
 			Ctx->SetObjectField(TEXT("RelationNotes"), NotesObj);
 		}
 	}
 	Ctx->SetNumberField(TEXT("RelationToPlayer"), WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0));
+	CWDialogueHelper::AppendPlayerAndShopContext(Ctx, WS, Reg, NSpec);
 
 	// 严格零上帝视角：仅传入此 NPC 的局部信念与近期亲历事件，绝不注入 WorldTruth
 	TArray<TSharedPtr<FJsonValue>> BeliefsArr;
@@ -235,10 +242,9 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 	{
 		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
 		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
-		if (!QState) { continue; }
+		if (!QState || QState->Lifecycle == ECWQuestLifecycle::Latent) { continue; }
 		const FString LifeStr = (QState->Lifecycle == ECWQuestLifecycle::Resolved) ? TEXT("Resolved")
-			: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("Failed")
-			: ((QState->Lifecycle == ECWQuestLifecycle::Active) ? TEXT("Active") : TEXT("Latent")));
+			: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("Failed") : TEXT("Active"));
 		TSharedRef<FJsonObject> QObj = MakeShared<FJsonObject>();
 		QObj->SetStringField(TEXT("Title"), QSpec.Title);
 		QObj->SetStringField(TEXT("Lifecycle"), LifeStr);
@@ -250,26 +256,24 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 	TArray<TSharedPtr<FJsonValue>> HandoffsArr;
 	for (const CWDialogueHelper::FCWItemHandoffInfo& H : CWDialogueHelper::ResolveAllActiveItemHandoffs(WS, Reg, NPC->NPCID, MyFaction))
 	{
+		if (H.bConcealed)
+		{
+			continue;
+		}
 		VisibleItemsArr.Add(MakeShared<FJsonValueString>(H.ItemDisplayName));
 		TSharedRef<FJsonObject> HObj = MakeShared<FJsonObject>();
 		HObj->SetStringField(TEXT("item_name"), H.ItemDisplayName);
 		HObj->SetStringField(TEXT("role"), CWDialogueHelper::FormatItemHandoffRoleCode(H.Role));
-		HObj->SetStringField(TEXT("delivery_target_id"), H.RecipientNPCID.IsNone() ? TEXT("") : H.RecipientNPCID.ToString());
 		HObj->SetStringField(TEXT("delivery_target_name"), H.RecipientDisplayName);
 		HObj->SetStringField(TEXT("hook_label"), H.HookLabel);
 		HandoffsArr.Add(MakeShared<FJsonValueObject>(HObj));
-		if (!H.RecipientNPCID.IsNone()) { NamesObj->SetStringField(H.RecipientNPCID.ToString(), H.RecipientDisplayName); }
 	}
-	Ctx->SetObjectField(TEXT("NPCDisplayNames"), NamesObj);
 	Ctx->SetArrayField(TEXT("RelatedQuests"), QuestArr);
 	Ctx->SetArrayField(TEXT("PlayerVisibleCarriedItems"), VisibleItemsArr);
 	Ctx->SetArrayField(TEXT("ItemHandoffs"), HandoffsArr);
 	Ctx->SetStringField(TEXT("Mode"), bIsOpening ? TEXT("OpeningGreeting") : TEXT("PlayerQuestion"));
-	if (!bIsOpening)
-	{
-		Ctx->SetStringField(TEXT("PlayerQuestion"), PlayerUtterance);
-	}
-	(void)PresetFallbackText;
+	if (!bIsOpening) { Ctx->SetStringField(TEXT("PlayerQuestion"), PlayerUtterance); }
+	(void)NamesObj; (void)PresetFallbackText;
 
 	FString UserPrompt;
 	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
@@ -396,11 +400,12 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(NPC);
 	const FCWSceneNPCSpec* NSpec = Reg ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
-	const CWDialogueHelper::ECWItemHandoffRole HandoffRole = (GM && GM->WorldState && Reg)
-		? CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName()).Role
-		: CWDialogueHelper::ECWItemHandoffRole::None;
-	const bool bHasVisibleItem = (HandoffRole == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
-		|| HandoffRole == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
+	const CWDialogueHelper::FCWItemHandoffInfo OpeningHandoff = (GM && GM->WorldState && Reg)
+		? CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName())
+		: CWDialogueHelper::FCWItemHandoffInfo();
+	const bool bHasVisibleItem = !OpeningHandoff.bConcealed
+		&& (OpeningHandoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+			|| OpeningHandoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
 
 	FString StateAwareFallback;
 	const bool bHasStateFallback = HasRelevantResolvedQuestOrVisibleItem(StateAwareFallback);

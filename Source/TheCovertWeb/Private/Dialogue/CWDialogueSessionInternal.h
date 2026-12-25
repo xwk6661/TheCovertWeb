@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/CWNPCCharacter.h"
 #include "Core/CWTypes.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWTextAssembler.h"
@@ -231,5 +232,92 @@ namespace CWDialogueHelper
 			}
 		}
 		return FallbackLine;
+	}
+
+	inline void AppendPlayerAndShopContext(
+		const TSharedRef<FJsonObject>& Ctx,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		const FCWSceneNPCSpec* NSpec)
+	{
+		if (!WS)
+		{
+			return;
+		}
+		const int32 Coins = WS->GetItemCount(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")));
+		const int32 Bounty = WS->GetBounty(FName(TEXT("Player")));
+		Ctx->SetNumberField(TEXT("PlayerCoins"), Coins);
+		Ctx->SetNumberField(TEXT("PlayerBounty"), Bounty);
+		Ctx->SetBoolField(TEXT("PlayerWanted"), IsPlayerWanted(WS));
+		if (NSpec && Reg && NSpec->ItemOrServiceCoinCost.Num() > 0)
+		{
+			TArray<TSharedPtr<FJsonValue>> Offers;
+			for (const TPair<FName, int32>& Pair : NSpec->ItemOrServiceCoinCost)
+			{
+				if (!Pair.Key.IsNone() && Pair.Value > 0)
+				{
+					TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+					O->SetStringField(TEXT("item_name"), Reg->ResolveEntityDisplayName(Pair.Key));
+					O->SetNumberField(TEXT("coin_cost"), Pair.Value);
+					Offers.Add(MakeShared<FJsonValueObject>(O));
+				}
+			}
+			Ctx->SetArrayField(TEXT("ShopOffers"), Offers);
+		}
+	}
+
+	inline FString FormatBountyStatusSuffix(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		const ACWNPCCharacter* NPC)
+	{
+		const int32 LiveBounty = WS ? WS->GetBounty(FName(TEXT("Player"))) : 0;
+		if (LiveBounty <= 0)
+		{
+			return FString();
+		}
+		if (NPC && IsNPCAuthorityRole(Reg, NPC->RoleTags))
+		{
+			const FString Fmt = Reg
+				? Reg->GetMetadataString(FName(TEXT("Dialogue.Wanted.AuthorityStatus")), TEXT(" 你身上背着通缉赏金（%d 银币），请立刻缴清罚金消除通缉！"))
+				: TEXT(" 你身上背着通缉赏金（%d 银币），请立刻缴清罚金消除通缉！");
+			const FString BountyStr = FString::FromInt(LiveBounty);
+			return Fmt.Contains(TEXT("%d"))
+				? Fmt.Replace(TEXT("%d"), *BountyStr)
+				: FString::Printf(TEXT("%s (%s)"), *Fmt, *BountyStr);
+		}
+		return FString::Printf(TEXT(" 另外，听说官府正挂着你的悬赏（%d 银币），自己小心些。"), LiveBounty);
+	}
+
+	inline bool TryExecutePayBountyAction(
+		ACWGameModeBase* GM,
+		const UCWContentRegistrySubsystem* Reg,
+		const ACWNPCCharacter* NPC,
+		FString& OutLine,
+		ECWEmotion& OutMood)
+	{
+		if (!GM || !GM->WorldSimulation || !GM->WorldState || !NPC || !IsNPCAuthorityRole(Reg, NPC->RoleTags))
+		{
+			OutLine = TEXT("这里办不了销案手续。");
+			OutMood = ECWEmotion::Defensive;
+			return false;
+		}
+		const int32 Bounty = GM->WorldState->GetBounty(FName(TEXT("Player")));
+		if (Bounty <= 0)
+		{
+			OutLine = TEXT("你名下目前没有待缴赏金。");
+			OutMood = ECWEmotion::Calm;
+			return false;
+		}
+		if (!GM->WorldSimulation->RemoveItemStack(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")), Bounty))
+		{
+			OutLine = FString::Printf(TEXT("银币不足，需要 %d 枚银币才能缴清赏金销案。"), Bounty);
+			OutMood = ECWEmotion::Defensive;
+			return false;
+		}
+		GM->WorldSimulation->ClearBounty(FName(TEXT("Player")));
+		OutLine = FString::Printf(TEXT("收到 %d 枚银币罚金，你的通缉与悬赏已正式撤销，往后安分守己。"), Bounty);
+		OutMood = ECWEmotion::Calm;
+		return true;
 	}
 }

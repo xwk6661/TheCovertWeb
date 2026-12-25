@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "AI/CWCognitiveActionCatalogDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWProjectSettings.h"
 
 const UDataTable* UCWCognitiveActionCatalogDataAsset::GetTable() const
@@ -14,7 +15,7 @@ const UDataTable* UCWCognitiveActionCatalogDataAsset::GetTable() const
 		return nullptr;
 	}
 	UCWCognitiveActionCatalogDataAsset* MutableThis = const_cast<UCWCognitiveActionCatalogDataAsset*>(this);
-	MutableThis->CachedTable = ActionTable.LoadSynchronous();
+	MutableThis->CachedTable = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(ActionTable, TEXT("DataAsset.CognitiveActions"));
 	return CachedTable;
 }
 

@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Character/CWActionPresentationDataAsset.h"
+#include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWProjectSettings.h"
 
 const UDataTable* UCWActionPresentationDataAsset::GetTable() const
@@ -14,7 +15,7 @@ const UDataTable* UCWActionPresentationDataAsset::GetTable() const
 		return nullptr;
 	}
 	UCWActionPresentationDataAsset* MutableThis = const_cast<UCWActionPresentationDataAsset*>(this);
-	MutableThis->CachedTable = PresentationTable.LoadSynchronous();
+	MutableThis->CachedTable = UCWAssetStreamingSubsystem::ResolveSoftObjectStatic(PresentationTable, TEXT("DataAsset.ActionPresentations"));
 	return CachedTable;
 }
 

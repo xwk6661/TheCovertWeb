@@ -80,13 +80,31 @@ void UCWUIKitSubsystem::BuildIndex() const
 	bIndexBuilt = true;
 }
 
+namespace CWUIKitPrefixDetail
+{
+	static FName InferPackFolderByPrefix(FName AssetId)
+	{
+		const FString S = AssetId.ToString();
+		if (S.StartsWith(TEXT("Portrait_")))   return FName(TEXT("Portraits"));
+		if (S.StartsWith(TEXT("UI_Quest_")))   return FName(TEXT("Quests"));
+		if (S.StartsWith(TEXT("Item_")))       return FName(TEXT("Items"));
+		if (S.StartsWith(TEXT("UI_Fac_")))     return FName(TEXT("Factions"));
+		if (S.StartsWith(TEXT("Doc_")))        return FName(TEXT("Documents"));
+		if (S.StartsWith(TEXT("UI_Save_")))    return FName(TEXT("Landmarks"));
+		if (S.StartsWith(TEXT("UI_Logo_")))    return FName(TEXT("Logo"));
+		if (S.StartsWith(TEXT("POI_")))        return FName(TEXT("POI"));
+		if (S.StartsWith(TEXT("UI_Map_")))     return FName(TEXT("Map"));
+		return NAME_None;
+	}
+}
+
 bool UCWUIKitSubsystem::Knows(FName AssetId) const
 {
 	if (!bIndexBuilt)
 	{
 		const_cast<UCWUIKitSubsystem*>(this)->BuildIndex();
 	}
-	return RowIndex.Contains(AssetId);
+	return RowIndex.Contains(AssetId) || !CWUIKitPrefixDetail::InferPackFolderByPrefix(AssetId).IsNone();
 }
 
 FString UCWUIKitSubsystem::MakePackagePath(FName AssetId, FName Folder)
@@ -111,10 +129,18 @@ UTexture2D* UCWUIKitSubsystem::Resolve(FName AssetId)
 	}
 
 	BuildIndex();
-	const FCWUIAssetRow* const* RowPtr = RowIndex.Find(AssetId);
-	if (!RowPtr)
+	FName ResolvedFolder = NAME_None;
+	if (const FCWUIAssetRow* const* RowPtr = RowIndex.Find(AssetId))
 	{
-		// 未登记的 ID 属于接入写错，记一次即可
+		ResolvedFolder = FName((*RowPtr)->Folder);
+	}
+	else
+	{
+		ResolvedFolder = CWUIKitPrefixDetail::InferPackFolderByPrefix(AssetId);
+	}
+	if (ResolvedFolder.IsNone())
+	{
+		// 未登记且不匹配内容包前缀的 ID 属于接入写错，记一次即可
 		if (!WarnedMissing.Contains(AssetId))
 		{
 			WarnedMissing.Add(AssetId);
@@ -123,12 +149,11 @@ UTexture2D* UCWUIKitSubsystem::Resolve(FName AssetId)
 		return nullptr;
 	}
 
-	const FString PackagePath = MakePackagePath(AssetId, FName((*RowPtr)->Folder));
+	const FString PackagePath = MakePackagePath(AssetId, ResolvedFolder);
 	// FSoftObjectPath 从单个字符串构造时，仅包路径（无 '.'）会得到空 AssetName，ResolveObject/LoadSynchronous 恒失败；
 	// 必须拼成 <Package>.<AssetName> 的对象路径（与 TSoftObjectPtr::ToSoftObjectPath 口径一致）。
 	const FSoftObjectPath TexPath(FString::Printf(TEXT("%s.%s"), *PackagePath, *AssetId.ToString()));
-	UCWAssetStreamingSubsystem* Streaming = UCWAssetStreamingSubsystem::Get(this);
-	UTexture2D* Texture = Cast<UTexture2D>(Streaming ? Streaming->ResolvePathWithTrackedFallback(TexPath, TEXT("UIKit.Texture")) : TexPath.TryLoad());
+	UTexture2D* Texture = Cast<UTexture2D>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(TexPath, TEXT("UIKit.Texture"), this));
 	if (!Texture)
 	{
 		if (!WarnedMissing.Contains(AssetId))
