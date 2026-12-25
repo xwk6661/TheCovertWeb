@@ -153,7 +153,7 @@ FCWCognitiveSnapshot UCWNPCStrategyService::BuildNPCSnapshot(const ACWNPCCharact
 			}
 			for (const FCWContentQuestFrameSpec& QSpec : Registry->GetQuestFrames())
 			{
-				if (!QSpec.InvolvedNPCs.Contains(NPC->NPCID))
+				if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction))
 				{
 					continue;
 				}
@@ -401,10 +401,7 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 		{
 			Chosen = Chosen.Left(96).TrimEnd();
 		}
-		if (Chosen.Contains(TEXT("`")) || Chosen.Contains(TEXT("NPC_")) || Chosen.Contains(TEXT("Item_")) ||
-			Chosen.Contains(TEXT("Fact_")) || Chosen.Contains(TEXT("Belief_")) || Chosen.Contains(TEXT("Truth_")) ||
-			Chosen.Contains(TEXT("Hook_")) || Chosen.Contains(TEXT("Quest_")) || Chosen.Contains(TEXT("Q1_")) ||
-			Chosen.Contains(TEXT("Q2_")) || Chosen.Contains(TEXT("Q3_")) || Chosen.Contains(TEXT("Q4_")))
+		if (CWDialogueHelper::ContainsInternalIdentifierToken(Chosen))
 		{
 			return FString();
 		}

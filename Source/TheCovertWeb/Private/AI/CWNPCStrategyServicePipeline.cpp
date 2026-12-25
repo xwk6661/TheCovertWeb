@@ -614,7 +614,7 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 	const uint32 CommitQuestSig = CWDialogueHelper::BuildQuestStateSignature(
 		GM->WorldState, CommitReg, NPC->NPCID, CommitSelfSpec ? CommitSelfSpec->FactionTag : FName());
 
-	// 玩家正在与该 NPC 对话时，仅落账认知/关系更新，禁止往当前对话菜单强塞交易条款或打断行动切去巡查
+	// 玩家正在与该 NPC 对话时：当前打开的对话会话已做快照冻结，后台可安全缓存新台词与回馈条款供下次打开 0ms 呈现，但不打断行动切去巡查
 	ACWAIController* AI = NPC->GetCWAIController();
 	const bool bInActiveDialogue = (AI && AI->IsInDialogue());
 	if (bInActiveDialogue)
@@ -622,6 +622,11 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		if (P.RumorStrategy != ECWRumorStrategy::None)
 		{
 			Cog->ActiveRumorStrategy = P.RumorStrategy;
+		}
+		if (!bStripDeal && !P.DealProposalTerms.IsEmpty())
+		{
+			Cog->ActiveDealTerms = P.DealProposalTerms;
+			Cog->ActiveDealProposal = P.DealProposal;
 		}
 		if (P.MotiveBoosts.Num() > 0)
 		{

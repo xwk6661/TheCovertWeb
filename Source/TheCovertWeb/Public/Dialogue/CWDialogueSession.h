@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/NoExportTypes.h"
+#include "AI/CWCognitiveTypes.h"
 #include "Dialogue/CWDialogueTypes.h"
 #include "CWDialogueSession.generated.h"
 
@@ -152,6 +153,10 @@ private:
 	/** @brief 由事件预烘焙或引导兜底生成的简短对话选项（<= 2 条，打开对话框 0ms 直接展示） */
 	TArray<FString> DynamicAIOptions;
 
+	/** @brief 本次打开对话框时快照冻结的交易/回馈条款（防止后台异步回包中途改写导致 UI 抽风跳变） */
+	FString SessionDealTerms;
+	FCWDealProposal SessionDealProposal;
+
 	/** @brief 当前引导交付目标（若玩家手持该任务物品但对话对象并非收件人） */
 	FString CachedGuidedDeliveryTargetName;
 	FString CachedGuidedItemName;
@@ -162,6 +167,7 @@ private:
 	bool ExecutePresentItem(const FCWDialogueChoice& Choice, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
 	bool ExecuteClaim(const FCWDialogueChoice& Choice, const FString& ChoiceIDStr, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
 	bool ExecuteDealTerms(const FCWDialogueChoice& Choice, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, FString& OutLine, ECWEmotion& OutMood);
+	bool TryDeliverProactiveGiftOnOpen(ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, FString& InOutOpeningLine);
 	bool ExecuteCapabilityAction(const FCWDialogueChoice& Choice, const FString& ChoiceIDStr, ACWNPCCharacter* NPC, UWorld* World, ACWGameModeBase* GM, const UCWContentRegistrySubsystem* Reg, int32 RelScore, FString& OutLine, ECWEmotion& OutMood);
 
 	TWeakObjectPtr<ACWNPCCharacter> CachedNPC;

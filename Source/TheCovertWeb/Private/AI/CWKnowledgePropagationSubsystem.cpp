@@ -235,12 +235,28 @@ namespace
 		}
 		const FName SpeakerFaction = Speaker->SpecialStats ? Speaker->SpecialStats->FactionTag.GetTagName() : NAME_None;
 		const FName ListenerFaction = Listener->SpecialStats ? Listener->SpecialStats->FactionTag.GetTagName() : NAME_None;
-		if (SpeakerFaction.IsNone() || ListenerFaction.IsNone())
+		if (SpeakerFaction.IsNone() || ListenerFaction.IsNone() || SpeakerFaction == ListenerFaction)
 		{
 			return true;
 		}
-		return SpeakerFaction == ListenerFaction ||
-			ListenerFaction == FName(TEXT("Faction.Civilian"));
+		if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(Speaker))
+		{
+			if (const FCWSceneNPCSpec* SpeakerSpec = Reg->FindNPCSpec(Speaker->NPCID))
+			{
+				if (SpeakerSpec->RelationNotes.Contains(Listener->NPCID))
+				{
+					return true;
+				}
+			}
+			if (const FCWSceneNPCSpec* ListenerSpec = Reg->FindNPCSpec(Listener->NPCID))
+			{
+				if (ListenerSpec->RelationNotes.Contains(Speaker->NPCID))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 }
 

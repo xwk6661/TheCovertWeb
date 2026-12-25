@@ -6,7 +6,9 @@
 #include "AI/CWNPCStrategyService.h"
 #include "Character/CWNPCCharacter.h"
 #include "Core/CWGameModeBase.h"
+#include "Core/CWHUD.h"
 #include "Core/CWLog.h"
+#include "GameFramework/PlayerController.h"
 #include "Interaction/CWTwoBeatExecutionService.h"
 #include "Interaction/CWWorldActionService.h"
 #include "Simulation/CWCausalOntologyLibrary.h"
@@ -70,13 +72,9 @@ bool UCWDialogueSession::ExecuteAskStatus(
 			OutLine += FString::Printf(TEXT(" 另外，听说官府正挂着你的悬赏（%d 银币），自己小心些。"), LiveBounty);
 			OutMood = ECWEmotion::Suspicious;
 		}
-		if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+		if (!SessionDealTerms.IsEmpty())
 		{
-			const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
-			if (!DealTerms.IsEmpty())
-			{
-				OutLine += FString::Printf(TEXT(" 至于刚才说的条件依旧作数：%s"), *DealTerms);
-			}
+			OutLine += FString::Printf(TEXT(" 至于刚才说的条件依旧作数：%s"), *SessionDealTerms);
 		}
 	}
 
@@ -97,19 +95,14 @@ bool UCWDialogueSession::ExecuteAskStatus(
 				}
 			}
 		}
-		const float PriceMult = (GM && GM->WorldState)
-			? CWDialogueHelper::ResolveZonePriceMultiplier(GM->WorldState, ZoneID)
-			: 1.0f;
 		if (!ZoneLabel.IsEmpty())
 		{
-			if (PriceMult > 1.05f)
-			{
-				Segments.Add(FString::Printf(TEXT("眼下%s风声紧得很，盘查严、行市也比平日贵出不少。"), *ZoneLabel));
-			}
-			else
-			{
-				Segments.Add(FString::Printf(TEXT("%s这边表面看着平静，私底下各方人马都在互相提防。"), *ZoneLabel));
-			}
+			const FCWZoneStateRecord* ZoneRec = (GM && GM->WorldState) ? GM->WorldState->FindZoneState(ZoneID) : nullptr;
+			const FName ZoneAlert = ZoneRec ? ZoneRec->AlertStateTag : NAME_None;
+			const bool bTenseZone = ZoneAlert.ToString().Contains(TEXT("Lockdown")) || ZoneAlert.ToString().Contains(TEXT("Alert"));
+			Segments.Add(bTenseZone
+				? FString::Printf(TEXT("眼下%s盘查很严，各方都绷紧了神经。"), *ZoneLabel)
+				: FString::Printf(TEXT("%s这边表面看着平静，私底下各方人马都在互相提防。"), *ZoneLabel));
 		}
 
 		const int32 PlayerBounty = (GM && GM->WorldState)
@@ -160,7 +153,7 @@ bool UCWDialogueSession::ExecuteAskStatus(
 					}
 					else
 					{
-						ActiveRelatedSeg = FString::Printf(TEXT("最近商路上都在议论「%s」，你若想插手，可得先摸清实据。"), *QSpec.Title);
+						ActiveRelatedSeg = FString::Printf(TEXT("近来大家都在议论「%s」，你若想插手，可得先摸清实据。"), *QSpec.Title);
 					}
 				}
 			}
@@ -183,19 +176,15 @@ bool UCWDialogueSession::ExecuteAskStatus(
 					}
 					else if (!QTitle.IsEmpty())
 					{
-						Segments.Add(FString::Printf(TEXT("最近商路上都在议论「%s」，你若想插手，可得先摸清实据。"), *QTitle));
+						Segments.Add(FString::Printf(TEXT("近来大家都在议论「%s」，你若想插手，可得先摸清实据。"), *QTitle));
 					}
 				}
 			}
 		}
 
-		if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+		if (!SessionDealTerms.IsEmpty())
 		{
-			const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
-			if (!DealTerms.IsEmpty())
-			{
-				Segments.Add(FString::Printf(TEXT("至于刚才说的条件依旧作数：%s"), *DealTerms));
-			}
+			Segments.Add(FString::Printf(TEXT("至于刚才说的条件依旧作数：%s"), *SessionDealTerms));
 		}
 
 		if (Segments.Num() > 0)
@@ -204,7 +193,7 @@ bool UCWDialogueSession::ExecuteAskStatus(
 		}
 		else
 		{
-			OutLine = TEXT("「这一带近来风声不算太平，各方都在盯着商路与码头的动静，有实据再细谈吧。」");
+			OutLine = TEXT("「这一带近来风声不算太平，各方都在互相提防，有实据再细谈吧。」");
 		}
 	}
 	return true;
@@ -261,6 +250,11 @@ bool UCWDialogueSession::ExecuteHookChoice(
 	{
 		return false;
 	}
+	UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+	if (StrategySvc && NPC)
+	{
+		StrategySvc->SetLastMilestoneActorNPC(NPC->NPCID);
+	}
 	bool bSkillPassed = true;
 	if (QuestWeb->ExecuteHookSelection(HookID, FName(TEXT("Player")), GM->WorldSimulation, PlayerStats, OutLine, bSkillPassed))
 	{
@@ -285,22 +279,13 @@ bool UCWDialogueSession::ExecuteHookChoice(
 				UE_LOG(LogCW, Display, TEXT("[DialogueSession] Hook %s 规则交割: %s"),
 					*HookID.ToString(), *RuleNotification);
 			}
-			// 任务交互钩子办结后（旧信念清理由 QuestFrames[].BeliefUpdatesOnResolve 数据驱动完成），
-			// 向当事人及同阵营近邻写入 HookCompleted 局部认知，推进认知纪元并后台预烘焙下次对话
+			// 任务交互钩子办结后写入当事方与同阵营近邻的 HookCompleted 局部认知；
+			// 终局任务已由单向因果扩散 1 次合并推理覆写，不再重复并发调用 PrebakeDialogueForNPC 引发风暴或竞态。
 			if (NPC)
 			{
 				const FName HookBeliefKey(*FString::Printf(TEXT("Belief.HookCompleted.%s"), *HookID.ToString()));
 				const FString BeliefVal = TEXT("completed");
-				UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
 				GM->WorldSimulation->SetIsolatedNPCBelief(NPC->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, FName(TEXT("Player")));
-				if (UCWNPCCognitiveComponent* NPCCog = NPC->GetCognitiveComponent())
-				{
-					NPCCog->IncrementEpoch(TEXT("HookCompleted"));
-				}
-				if (StrategySvc)
-				{
-					StrategySvc->PrebakeDialogueForNPC(NPC, NAME_None, TEXT("HookCompleted"));
-				}
 				const FGameplayTag MyFaction = NPC->SpecialStats ? NPC->SpecialStats->FactionTag : FGameplayTag();
 				if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
 				{
@@ -316,14 +301,6 @@ bool UCWDialogueSession::ExecuteHookChoice(
 						if (bSameFaction)
 						{
 							GM->WorldSimulation->SetIsolatedNPCBelief(Ally->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, NPC->NPCID);
-							if (UCWNPCCognitiveComponent* AllyCog = Ally->GetCognitiveComponent())
-							{
-								AllyCog->IncrementEpoch(TEXT("AllyHookCompleted"));
-							}
-							if (StrategySvc)
-							{
-								StrategySvc->PrebakeDialogueForNPC(Ally, NAME_None, TEXT("AllyHookCompleted"));
-							}
 						}
 					}
 				}
@@ -359,20 +336,26 @@ bool UCWDialogueSession::ExecutePresentItem(
 	const bool bIsSmugglingRecord = Reg && Reg->ItemHasCausalTag(ItemID, TEXT("SmugglingRecord"));
 	const bool bIsDecoy = Reg && Reg->ItemHasCausalTag(ItemID, TEXT("Decoy"));
 
-	const FName PassItemID = Reg ? FName(*Reg->GetMetadataString(TEXT("OfficialPassItemID"), TEXT("Item_RoyalPass"))) : FName(TEXT("Item_RoyalPass"));
-	const FName BlackmailRewardID = Reg ? FName(*Reg->GetMetadataString(TEXT("BlackmailRewardItemID"), TEXT("Item_BlackmailReward"))) : FName(TEXT("Item_BlackmailReward"));
-	const FName RivalRewardID = Reg ? FName(*Reg->GetMetadataString(TEXT("RivalRewardItemID"), TEXT("Item_StableKey"))) : FName(TEXT("Item_StableKey"));
-	const FName InspectPoisonKey = Reg ? FName(*Reg->GetMetadataString(TEXT("InspectPoisonBeliefKey"), TEXT("Belief.Law.SuspectsPoison"))) : FName(TEXT("Belief.Law.SuspectsPoison"));
+	auto ReadOptionalMetaName = [Reg](const TCHAR* Key) -> FName
+	{
+		if (!Reg) { return NAME_None; }
+		const FString Val = Reg->GetMetadataString(Key);
+		return Val.IsEmpty() ? NAME_None : FName(*Val);
+	};
+	const FName PassItemID = ReadOptionalMetaName(TEXT("OfficialPassItemID"));
+	const FName BlackmailRewardID = ReadOptionalMetaName(TEXT("BlackmailRewardItemID"));
+	const FName RivalRewardID = ReadOptionalMetaName(TEXT("RivalRewardItemID"));
+	const FName InspectSuspicionKey = ReadOptionalMetaName(TEXT("InspectPoisonBeliefKey"));
 
-	if (NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsFake && GM && GM->WorldState && GM->WorldSimulation)
+	if (!PassItemID.IsNone() && NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsFake && GM && GM->WorldState && GM->WorldSimulation)
 	{
 		if (!GM->WorldSimulation->RemoveItemStack(PlayerInv, ItemID, 1))
 		{
 			OutLine = TEXT("你身上并没有这件物证。");
 			return false;
 		}
-		const bool bSuspectsPoison = !InspectPoisonKey.IsNone() && GM->WorldState->IsNPCBeliefTrue(NPC->NPCID, InspectPoisonKey);
-		if (bSuspectsPoison)
+		const bool bSuspectsTampering = !InspectSuspicionKey.IsNone() && GM->WorldState->IsNPCBeliefTrue(NPC->NPCID, InspectSuspicionKey);
+		if (bSuspectsTampering)
 		{
 			GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 15);
 			OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
@@ -389,7 +372,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 			OutMood = ECWEmotion::Cooperative;
 		}
 	}
-	else if (NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsOfficialSeal && bIsHighValue && GM && GM->WorldSimulation)
+	else if (!PassItemID.IsNone() && NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsOfficialSeal && bIsHighValue && GM && GM->WorldSimulation)
 	{
 		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
 		{
@@ -402,7 +385,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 			TEXT("物证已收妥，这是你应得的通行文书。"));
 		OutMood = ECWEmotion::Cooperative;
 	}
-	else if (NPCCaps.Contains(ECWNPCCapability::BlackmailTarget) && (bIsSmugglingRecord || (bIsOfficialSeal && bIsHighValue)) && GM && GM->WorldSimulation)
+	else if (!BlackmailRewardID.IsNone() && NPCCaps.Contains(ECWNPCCapability::BlackmailTarget) && (bIsSmugglingRecord || (bIsOfficialSeal && bIsHighValue)) && GM && GM->WorldSimulation)
 	{
 		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
 		{
@@ -415,7 +398,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 			TEXT("小声些！东西给你，别把此事张扬出去。"));
 		OutMood = ECWEmotion::Fearful;
 	}
-	else if (NPCCaps.Contains(ECWNPCCapability::HostileRival) && ((bIsOfficialSeal && bIsHighValue) || bIsDecoy) && GM && GM->WorldSimulation)
+	else if (!RivalRewardID.IsNone() && NPCCaps.Contains(ECWNPCCapability::HostileRival) && ((bIsOfficialSeal && bIsHighValue) || bIsDecoy) && GM && GM->WorldSimulation)
 	{
 		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
 		{
@@ -524,6 +507,70 @@ bool UCWDialogueSession::ExecuteClaim(
 	return true;
 }
 
+bool UCWDialogueSession::TryDeliverProactiveGiftOnOpen(
+	ACWNPCCharacter* NPC,
+	UWorld* World,
+	ACWGameModeBase* GM,
+	const UCWContentRegistrySubsystem* Reg,
+	FString& InOutOpeningLine)
+{
+	UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+	if (!NPC || !World || !GM || !GM->WorldSimulation || !Cog || !Cog->HasActiveDealProposal())
+	{
+		return false;
+	}
+	const FCWDealProposal Proposal = Cog->ActiveDealProposal;
+	if (Proposal.PlayerGives.Num() > 0 || Proposal.NPCOffers.Num() == 0)
+	{
+		return false;
+	}
+	FString FailReason;
+	if (!UCWWorldActionService::ExecuteDealProposal(World, Proposal, NPC, FailReason))
+	{
+		return false;
+	}
+	TArray<FString> GiftNames;
+	for (const FCWContentInteractionEffect& Offer : Proposal.NPCOffers)
+	{
+		const FName ItemKey = Offer.KeyOrItemID.IsNone() ? Offer.TargetID : Offer.KeyOrItemID;
+		if (!ItemKey.IsNone())
+		{
+			const FString Name = Reg ? Reg->ResolveEntityDisplayName(ItemKey) : ItemKey.ToString();
+			GiftNames.Add(Offer.IntValue > 1 ? FString::Printf(TEXT("%s×%d"), *Name, Offer.IntValue) : Name);
+		}
+	}
+	const FString GiftListStr = FString::Join(GiftNames, TEXT("、"));
+	const FString Summary = Cog->ActiveDealTerms.TrimStartAndEnd();
+	Cog->ActiveDealTerms.Empty();
+	Cog->ActiveDealProposal = FCWDealProposal();
+	SessionDealTerms.Empty();
+	SessionDealProposal = FCWDealProposal();
+
+	FCWSemanticEntry DealFact;
+	DealFact.EntryID = FName(*FString::Printf(TEXT("Fact.DealCompleted.Gift_%s"), *NPC->NPCID.ToString()));
+	DealFact.PayloadType = ECWPayloadType::WorldFact;
+	DealFact.DisplayName = FText::FromString(Summary.IsEmpty() ? GiftListStr : Summary);
+	GM->WorldSimulation->AddGlobalFact(DealFact);
+
+	if (!GiftListStr.IsEmpty() && !InOutOpeningLine.Contains(GiftNames[0]))
+	{
+		const FString SpokenGift = !Summary.IsEmpty()
+			? FString::Printf(TEXT("「%s，你收好。」"), *Summary)
+			: FString::Printf(TEXT("「这份%s算是我的一点心意，你收好。」"), *GiftListStr);
+		InOutOpeningLine = InOutOpeningLine.IsEmpty() ? SpokenGift : FString::Printf(TEXT("%s\n%s"), *InOutOpeningLine, *SpokenGift);
+	}
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+		{
+			const FString NPCDisplay = !NPC->DisplayName.IsEmpty() ? NPC->DisplayName.ToString() : NPC->NPCID.ToString();
+			HUD->ShowNotification(FString::Printf(TEXT("【%s 主动赠予】%s"), *NPCDisplay, *GiftListStr), FLinearColor(0.96f, 0.84f, 0.35f), 4.0f);
+		}
+	}
+	UE_LOG(LogCW, Display, TEXT("[DialogueSession] NPC 主动赠予已交付: %s -> %s"), *NPC->NPCID.ToString(), *GiftListStr);
+	return true;
+}
+
 bool UCWDialogueSession::ExecuteDealTerms(
 	const FCWDialogueChoice& Choice,
 	ACWNPCCharacter* NPC,
@@ -538,23 +585,25 @@ bool UCWDialogueSession::ExecuteDealTerms(
 		return false;
 	}
 	UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent();
-	const FString AcceptedTerms = Cog ? Cog->ActiveDealTerms : FString();
+	const FString AcceptedTerms = !SessionDealTerms.IsEmpty()
+		? SessionDealTerms
+		: (Cog ? Cog->ActiveDealTerms : FString());
+	const FCWDealProposal EffectiveProposal = SessionDealProposal.IsValidProposal()
+		? SessionDealProposal
+		: (Cog ? Cog->ActiveDealProposal : FCWDealProposal());
 	const int32 AgreedCost = Choice.EffectiveCoinCost;
 	const FName PlayerInv(TEXT("Player_Inventory"));
 
 	bool bDealSettled = true;
-	if (Cog && Cog->HasActiveDealProposal())
+	const bool bIsFreeGift = EffectiveProposal.IsValidProposal() && EffectiveProposal.PlayerGives.Num() == 0;
+	if (EffectiveProposal.IsValidProposal())
 	{
 		FString DealFailReason;
-		if (!UCWWorldActionService::ExecuteDealProposal(World, Cog->ActiveDealProposal, NPC, DealFailReason))
+		if (!UCWWorldActionService::ExecuteDealProposal(World, EffectiveProposal, NPC, DealFailReason))
 		{
 			OutLine = DealFailReason.IsEmpty() ? TEXT("你手头缺约定的东西，这交易没法成。") : DealFailReason;
 			OutMood = ECWEmotion::Defensive;
 			bDealSettled = false;
-		}
-		else
-		{
-			Cog->ActiveDealProposal = FCWDealProposal();
 		}
 	}
 	else if (AgreedCost > 0 &&
@@ -578,17 +627,21 @@ bool UCWDialogueSession::ExecuteDealTerms(
 			NPC->NPCID,
 			FName(TEXT("DealTermsAccepted")),
 			TEXT("true"));
+		SessionDealTerms.Empty();
+		SessionDealProposal = FCWDealProposal();
 		if (Cog)
 		{
 			Cog->ActiveDealTerms.Empty();
+			Cog->ActiveDealProposal = FCWDealProposal();
 		}
-		ChoicesTaken.Add(Choice.ChoiceID);
-		OutLine = Reg
-			? Reg->GetMetadataString(FName(TEXT("Notify.DealAccepted")), TEXT("【条款达成】对方接受了你的回应，交易已由单写者落账。"))
-			: TEXT("【条款达成】对方接受了你的回应，交易已由单写者落账。");
+		OutLine = bIsFreeGift
+			? TEXT("【心意已收下】对方将这份回馈郑重交到了你手里。")
+			: (Reg
+				? Reg->GetMetadataString(FName(TEXT("Notify.DealAccepted")), TEXT("【条款达成】对方接受了你的回应，交易已由单写者落账。"))
+				: TEXT("【条款达成】对方接受了你的回应，交易已由单写者落账。"));
 		OutMood = ECWEmotion::Cooperative;
-		UE_LOG(LogCW, Display, TEXT("[DialogueSession] 动态条款已落账: %s (NPC=%s, Cost=%d)"),
-			*DealFact.EntryID.ToString(), *NPC->NPCID.ToString(), AgreedCost);
+		UE_LOG(LogCW, Display, TEXT("[DialogueSession] 动态条款已落账: %s (NPC=%s, Cost=%d, Gift=%d)"),
+			*DealFact.EntryID.ToString(), *NPC->NPCID.ToString(), AgreedCost, bIsFreeGift ? 1 : 0);
 	}
 	return bDealSettled;
 }
@@ -609,47 +662,45 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 		return false;
 	}
 
-	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_AnalyzePoison")) && GM && GM->WorldSimulation && GM->WorldState)
+	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_AnalyzeSubstance")) && GM && GM->WorldSimulation && GM->WorldState)
 	{
-		const FName PlayerBeliefKey = Reg ? FName(*Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey"), TEXT("Belief.Player.PoisonIsAconite"))) : FName(TEXT("Belief.Player.PoisonIsAconite"));
-		const FName SelfBeliefKey = Reg ? FName(*Reg->GetMetadataString(TEXT("AnalyzedPoisonSelfBeliefKey"), TEXT("Belief.Apothecary.ConfirmedPoison"))) : FName(TEXT("Belief.Apothecary.ConfirmedPoison"));
+		const FString PlayerKeyStr = Reg ? Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey")) : FString();
+		const FString SelfKeyStr = Reg ? Reg->GetMetadataString(TEXT("AnalyzedPoisonSelfBeliefKey")) : FString();
+		const FName PlayerBeliefKey = PlayerKeyStr.IsEmpty() ? FName(TEXT("Belief.Player.AnalyzedSubstance")) : FName(*PlayerKeyStr);
+		const FName SelfBeliefKey = SelfKeyStr.IsEmpty() ? FName(*FString::Printf(TEXT("Belief.%s.ConfirmedSubstance"), *NPC->NPCID.ToString())) : FName(*SelfKeyStr);
 		GM->WorldSimulation->SetIsolatedNPCBelief(FName(TEXT("Player")), PlayerBeliefKey, TEXT("true"), 1.0f, ECWBeliefSource::PhysicalInspection, NPC->NPCID);
 		GM->WorldSimulation->SetIsolatedNPCBelief(NPC->NPCID, SelfBeliefKey, TEXT("true"), 1.0f, ECWBeliefSource::PhysicalInspection, NPC->NPCID);
-		OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID, TEXT("Service_AnalyzePoison"), RelScore, NPC->DialogueState, TEXT("我已经化验完毕，残渣里确有乌头碱毒素。"));
+		OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID, TEXT("Service_AnalyzeSubstance"), RelScore, NPC->DialogueState, TEXT("我已经化验完毕，确认了样本里的异常成分。"));
 		OutMood = ECWEmotion::Cooperative;
 		return true;
 	}
 
-	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_BuyLockpick")) && GM && GM->WorldSimulation)
+	if (ChoiceIDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) && GM && GM->WorldSimulation && Reg)
 	{
-		const int32 BuyCost = Choice.EffectiveCoinCost > 0 ? Choice.EffectiveCoinCost : 25;
+		const FName OfferItemID(*ChoiceIDStr.RightChop(FString(TEXT("Dyn_Action_BuyItem_")).Len()));
+		const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPC->NPCID);
+		const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(OfferItemID);
+		const int32 ConfiguredCost = TradeSpec ? TradeSpec->ItemOrServiceCoinCost.FindRef(OfferItemID) : 0;
+		const int32 BuyCost = (Choice.EffectiveCoinCost > 0) ? Choice.EffectiveCoinCost : ConfiguredCost;
+		if (!ItemSpec || BuyCost <= 0)
+		{
+			OutLine = TEXT("眼下我这里没这件货。");
+			OutMood = ECWEmotion::Defensive;
+			return false;
+		}
 		if (GM->WorldSimulation->RemoveItemStack(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")), BuyCost))
 		{
-			GM->WorldSimulation->AddItemStack(FName(TEXT("Player_Inventory")), FCWItemStack(FName(TEXT("Item_LockpickSet")), 1, false, NPC->NPCID, 0.3f, 25));
-			OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID, TEXT("Trade_BuyLockpick"), RelScore, NPC->DialogueState, TEXT("银货两讫，这副撬锁器具收好。"));
+			GM->WorldSimulation->AddItemStack(
+				FName(TEXT("Player_Inventory")),
+				FCWItemStack(OfferItemID, 1, false, NPC->NPCID, ItemSpec->UnitWeight, ItemSpec->UnitValue));
+			const FString ItemName = ItemSpec->DisplayName.IsEmpty() ? OfferItemID.ToString() : ItemSpec->DisplayName;
+			OutLine = CWDialogueHelper::QueryRuleLineSafe(
+				GM, NPC->NPCID, FString::Printf(TEXT("Trade_%s"), *OfferItemID.ToString()), RelScore, NPC->DialogueState,
+				FString::Printf(TEXT("银货两讫，这件「%s」你收好。"), *ItemName));
 			OutMood = ECWEmotion::Cooperative;
 			return true;
 		}
 		OutLine = TEXT("你身上的银币不够，这笔买卖做不成。");
-		OutMood = ECWEmotion::Defensive;
-		return false;
-	}
-
-	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_OpenVent")) && GM && GM->WorldSimulation)
-	{
-		const int32 VentCost = Choice.EffectiveCoinCost > 0 ? Choice.EffectiveCoinCost : 15;
-		if (GM->WorldSimulation->RemoveItemStack(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")), VentCost))
-		{
-			const FName VentUnlockedKey = Reg ? FName(*Reg->GetMetadataString(TEXT("VentUnlockedTruthKey"), TEXT("Truth.Vent.Unlocked"))) : FName(TEXT("Truth.Vent.Unlocked"));
-			const FName VentGateID = Reg ? FName(*Reg->GetMetadataString(TEXT("VentGateID"), TEXT("Gate_EscapeVent"))) : FName(TEXT("Gate_EscapeVent"));
-			GM->WorldSimulation->SetWorldTruth(VentUnlockedKey, TEXT("true"));
-			GM->WorldSimulation->EmitEvent(FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Gate.Open")), false), NPC->NPCID, VentGateID, TEXT("{\"Reason\":\"DynAction\"}"));
-			const FString VentRuleKey = Reg ? Reg->GetMetadataString(TEXT("VentAccessRuleKey"), TEXT("Access_CellarVent")) : TEXT("Access_CellarVent");
-			OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID, VentRuleKey, RelScore, NPC->DialogueState, TEXT("铁栅的插销我已经松开了，动作利落些。"));
-			OutMood = ECWEmotion::Cooperative;
-			return true;
-		}
-		OutLine = TEXT("银币不够，我可不会白担这个风险。");
 		OutMood = ECWEmotion::Defensive;
 		return false;
 	}

@@ -48,8 +48,6 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
-	const FName NPCZoneID = CWDialogueHelper::ResolveZoneIDForLocation(NPC->GetActorLocation(), Reg);
-	const float ZonePriceMultiplier = CWDialogueHelper::ResolveZonePriceMultiplier(WS, NPCZoneID);
 
 	// 1. 询问近况与局势
 	{
@@ -73,19 +71,31 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		Result.Add(DynOpt);
 	}
 
-	// 2. 策划关键叙事锚点（KeyAnchors，按 ConditionGroups 实时求值）
+	// 2. 策划关键叙事锚点（KeyAnchors，归属任务终结自动隐藏，再按 ConditionGroups 实时求值）
 	if (Reg)
 	{
+		auto IsAnchorQuestEnded = [WS](const FCWContentDialogueAnchorSpec& InAnchor) -> bool
+		{
+			if (InAnchor.RelatedQuestID.IsNone() || !WS)
+			{
+				return false;
+			}
+			if (const FCWQuestRuntimeState* QS = WS->FindQuestState(InAnchor.RelatedQuestID))
+			{
+				return QS->Lifecycle == ECWQuestLifecycle::Resolved || QS->Lifecycle == ECWQuestLifecycle::Failed;
+			}
+			return false;
+		};
 		if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPCID))
 		{
 			for (const FCWContentDialogueAnchorSpec& Anchor : Spec->KeyAnchors)
 			{
-				if (Anchor.AnchorID.IsNone())
+				if (Anchor.AnchorID.IsNone() || IsAnchorQuestEnded(Anchor))
 				{
 					continue;
 				}
 				// 2~3 层浅层对话树：子锚点需在父锚点被询问后（或父锚点产出的全局事实已落账时）才解锁，
-				// 且任一祖先锚点的 ConditionGroups 失效时（如对应危机已解除），子锚点也必须一并隐藏。
+				// 且任一祖先锚点的归属任务终结或 ConditionGroups 失效时，子锚点也必须一并隐藏。
 				if (!Anchor.ParentAnchorID.IsNone())
 				{
 					bool bAncestorsValid = true;
@@ -107,8 +117,9 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 						{
 							break;
 						}
-						if (AncestorSpec->ConditionGroups.Num() > 0 &&
-							!UCWQuestWebSubsystem::EvaluatePredicateGroups(AncestorSpec->ConditionGroups, WS, NPCID, Reg))
+						if (IsAnchorQuestEnded(*AncestorSpec) ||
+							(AncestorSpec->ConditionGroups.Num() > 0 &&
+							!UCWQuestWebSubsystem::EvaluatePredicateGroups(AncestorSpec->ConditionGroups, WS, NPCID, Reg)))
 						{
 							bAncestorsValid = false;
 							break;
@@ -175,12 +186,12 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		}
 	}
 
-	// 3. 管线 B 动态交易/让步条款
-	if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+	// 3. 动态付费/议价条款（纯免费回馈已在 StartSession 由 NPC 主动递交，不作为机械按钮占用菜单）
 	{
-		const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
+		const FString DealTerms = SessionDealTerms.TrimStartAndEnd();
+		const bool bIsFreeGift = SessionDealProposal.IsValidProposal() && SessionDealProposal.PlayerGives.Num() == 0;
 		const FName DealChoiceID(TEXT("Dyn_DealTerms_Accept"));
-		if (!DealTerms.IsEmpty() && !ChoicesTaken.Contains(DealChoiceID))
+		if (!DealTerms.IsEmpty() && !bIsFreeGift)
 		{
 			FCWDialogueChoice DealChoice;
 			DealChoice.ChoiceID = DealChoiceID;
@@ -191,34 +202,51 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 			{
 				Summary = Summary.Left(36) + TEXT("…");
 			}
+
+			int32 DirectCoinCost = 0;
+			if (SessionDealProposal.IsValidProposal())
+			{
+				for (const FCWContentInteractionEffect& Give : SessionDealProposal.PlayerGives)
+				{
+					const FName GiveItem = Give.KeyOrItemID.IsNone() ? Give.TargetID : Give.KeyOrItemID;
+					if (Give.EffectType == FName(TEXT("RemoveItem")) && GiveItem == FName(TEXT("Item_PlayerCoins")))
+					{
+						DirectCoinCost += FMath::Max(1, Give.IntValue);
+					}
+				}
+			}
+			else
+			{
+				DirectCoinCost = CWDialogueHelper::ParseCurrencyAmount(DealTerms);
+			}
+
 			const FString AcceptFormat = Reg
 				? Reg->GetMetadataString(FName(TEXT("HUD.Dialogue.DealTerms.Accept")), TEXT("[回应条件：%s]"))
 				: TEXT("[回应条件：%s]");
 			DealChoice.ChoiceText = FText::FromString(AcceptFormat.Replace(TEXT("%s"), *Summary));
 
-			const int32 BaseCost = CWDialogueHelper::ParseCurrencyAmount(DealTerms);
-			if (BaseCost > 0)
+			if (DirectCoinCost > 0)
 			{
-				DealChoice.RequiredMinCoins = CWDialogueHelper::ScaleCoinCost(BaseCost, ZonePriceMultiplier);
-				DealChoice.EffectiveCoinCost = DealChoice.RequiredMinCoins;
-				if (ZonePriceMultiplier > 1.001f)
-				{
-					DealChoice.ChoiceText = FText::FromString(FString::Printf(
-						TEXT("%s（本区计价 %d 银币）"),
-						*DealChoice.ChoiceText.ToString(),
-						DealChoice.RequiredMinCoins));
-				}
+				DealChoice.RequiredMinCoins = DirectCoinCost;
+				DealChoice.EffectiveCoinCost = DirectCoinCost;
 			}
 			Result.Add(DealChoice);
 		}
 	}
 
-	// 4. 任务中枢动态交互钩子
+	// 4. 任务中枢动态交互钩子（按文案去重，防止异常重入产生同名重复选项）
 	if (QuestWeb && WS)
 	{
 		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
+		TSet<FString> SeenHookLabels;
 		for (const FCWDynamicInteractionHook& Hook : Hooks)
 		{
+			const FString LabelKey = Hook.PlayerOptionLabel.ToString().TrimStartAndEnd();
+			if (!LabelKey.IsEmpty() && SeenHookLabels.Contains(LabelKey))
+			{
+				continue;
+			}
+			SeenHookLabels.Add(LabelKey);
 			FCWDialogueChoice HookChoice;
 			HookChoice.ChoiceID = FName(*FString::Printf(TEXT("Hook_%s"), *Hook.HookID.ToString()));
 			HookChoice.RequiredStatName = Hook.RequiredSkillName;
@@ -230,15 +258,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 			const int32 HookBaseCoins = CWDialogueHelper::ResolveHookBaseCoinCost(Reg, NPCID, Hook.HookID);
 			if (HookBaseCoins > 0)
 			{
-				HookChoice.RequiredMinCoins = CWDialogueHelper::ScaleCoinCost(HookBaseCoins, ZonePriceMultiplier);
-				HookChoice.EffectiveCoinCost = HookChoice.RequiredMinCoins;
-				if (ZonePriceMultiplier > 1.001f)
-				{
-					HookChoice.ChoiceText = FText::FromString(FString::Printf(
-						TEXT("%s（本区计价 %d 银币）"),
-						*HookChoice.ChoiceText.ToString(),
-						HookChoice.RequiredMinCoins));
-				}
+				HookChoice.RequiredMinCoins = HookBaseCoins;
+				HookChoice.EffectiveCoinCost = HookBaseCoins;
 			}
 			Result.Add(HookChoice);
 		}
@@ -281,10 +302,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 	const FName PlayerInv(TEXT("Player_Inventory"));
-	const FName NPCZoneID = CWDialogueHelper::ResolveZoneIDForLocation(NPC->GetActorLocation(), Reg);
-	const float ZonePriceMultiplier = CWDialogueHelper::ResolveZonePriceMultiplier(WS, NPCZoneID);
 
-	// 1. 出示背包物证/信物
+	// 1. 出示背包物证/信物（按本体分类跳过纯货币与常规补给消耗品，不硬编码具体道具名）
 	if (WS)
 	{
 		if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(PlayerInv))
@@ -292,10 +311,17 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 			TSet<FName> SeenItems;
 			for (const FCWItemStack& Stk : PlayerBag->Stacks)
 			{
-				if (Stk.Count <= 0 || Stk.ItemID == FName(TEXT("Item_PlayerCoins")) ||
-					Stk.ItemID == FName(TEXT("Item_Ration")) || Stk.ItemID == FName(TEXT("Item_Potion_Health")))
+				if (Stk.Count <= 0 || CWDialogueHelper::IsCurrencyItem(Reg, Stk.ItemID))
 				{
 					continue;
+				}
+				if (const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(Stk.ItemID) : nullptr)
+				{
+					if (ItemSpec->Category == ECWItemCategory::Consumable
+						&& ItemSpec->Rarity != ECWItemRarity::KeyItem)
+					{
+						continue;
+					}
 				}
 				if (SeenItems.Contains(Stk.ItemID))
 				{
@@ -390,7 +416,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	const TArray<ECWNPCCapability> Caps = UCWCausalOntologyLibrary::GetEffectiveNPCCapabilities(NPCID, NPC->ActionRuleSet);
 	if (Caps.Contains(ECWNPCCapability::AnalyzeSubstance) && WS)
 	{
-		const FName PlayerPoisonBeliefKey = Reg ? FName(*Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey"), TEXT("Belief.Player.PoisonIsAconite"))) : FName(TEXT("Belief.Player.PoisonIsAconite"));
+		const FString ConfiguredKey = Reg ? Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey")) : FString();
+		const FName PlayerSubstanceBeliefKey = ConfiguredKey.IsEmpty()
+			? FName(TEXT("Belief.Player.AnalyzedSubstance"))
+			: FName(*ConfiguredKey);
 		bool bHasUnknownOrToxic = false;
 		if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(PlayerInv))
 		{
@@ -403,35 +432,73 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				}
 			}
 		}
-		if (bHasUnknownOrToxic && !WS->IsNPCBeliefTrue(FName(TEXT("Player")), PlayerPoisonBeliefKey))
+		if (bHasUnknownOrToxic && !WS->IsNPCBeliefTrue(FName(TEXT("Player")), PlayerSubstanceBeliefKey))
 		{
 			FCWDialogueChoice Svc;
-			Svc.ChoiceID = FName(TEXT("Dyn_Action_AnalyzePoison"));
-			Svc.ChoiceText = FText::FromString(FString::Printf(TEXT("[委托化验：请%s检验残余毒物成分]"), *NPC->DisplayName.ToString()));
+			Svc.ChoiceID = FName(TEXT("Dyn_Action_AnalyzeSubstance"));
+			Svc.ChoiceText = FText::FromString(FString::Printf(TEXT("[委托检验：请%s化验未知样本成分]"), *NPC->DisplayName.ToString()));
 			Secondary.Add(Svc);
 		}
-		if (!WS->HasItem(PlayerInv, FName(TEXT("Item_LockpickSet")), 1) &&
-			Reg && Reg->FindItemSpec(FName(TEXT("Item_LockpickSet"))) != nullptr)
+	}
+
+	// 数据驱动常规买卖：按 NPC 配置的 ItemOrServiceCoinCost 生成交易项（去除旧关卡硬编码撬锁/通风栅特判与物价倍率膨胀）
+	if (Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
+	{
+		if (const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPCID))
 		{
-			const int32 BuyCost = CWDialogueHelper::ScaleCoinCost(25, ZonePriceMultiplier);
-			FCWDialogueChoice BuyTools;
-			BuyTools.ChoiceID = FName(TEXT("Dyn_Action_BuyLockpick"));
-			BuyTools.ChoiceText = FText::FromString(FString::Printf(TEXT("[交易：花 %d 枚银币购买撬锁器具]"), BuyCost));
-			BuyTools.RequiredMinCoins = BuyCost;
-			BuyTools.EffectiveCoinCost = BuyCost;
-			Secondary.Add(BuyTools);
-		}
-		const FString VentGateStr = Reg ? Reg->GetMetadataString(TEXT("VentGateID")) : FString();
-		const FName VentUnlockedKey = Reg ? FName(*Reg->GetMetadataString(TEXT("VentUnlockedTruthKey"), TEXT("Truth.Vent.Unlocked"))) : FName(TEXT("Truth.Vent.Unlocked"));
-		if (!VentGateStr.IsEmpty() && !WS->IsWorldTruthTrue(VentUnlockedKey))
-		{
-			const int32 VentCost = CWDialogueHelper::ScaleCoinCost(15, ZonePriceMultiplier);
-			FCWDialogueChoice VentBribe;
-			VentBribe.ChoiceID = FName(TEXT("Dyn_Action_OpenVent"));
-			VentBribe.ChoiceText = FText::FromString(FString::Printf(TEXT("[交易：花 %d 枚银币买通潜行通风铁栅]"), VentCost));
-			VentBribe.RequiredMinCoins = VentCost;
-			VentBribe.EffectiveCoinCost = VentCost;
-			Secondary.Add(VentBribe);
+			for (const TPair<FName, int32>& CostPair : TradeSpec->ItemOrServiceCoinCost)
+			{
+				const FName OfferItemID = CostPair.Key;
+				const int32 BaseCost = CostPair.Value;
+				if (OfferItemID.IsNone() || BaseCost <= 0)
+				{
+					continue;
+				}
+				const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(OfferItemID);
+				if (!ItemSpec)
+				{
+					continue;
+				}
+				// 已由本角色专属任务钩子（Hook_*）售卖的关键凭证不重复出现在常规买卖菜单中
+				bool bSoldByQuestHook = false;
+				for (const FCWContentInteractionRule& IR : Reg->GetAllInteractionRules())
+				{
+					if (!IR.TriggerAction.ToString().StartsWith(TEXT("Hook_")))
+					{
+						continue;
+					}
+					if (!IR.ActorNPCID.IsNone() && IR.ActorNPCID != NPCID)
+					{
+						continue;
+					}
+					for (const FCWContentInteractionEffect& Eff : IR.Effects)
+					{
+						const FName EffItem = Eff.KeyOrItemID.IsNone() ? Eff.TargetID : Eff.KeyOrItemID;
+						if ((Eff.EffectType == FName(TEXT("AddItem")) || Eff.EffectType == FName(TEXT("GiveItem"))) && EffItem == OfferItemID)
+						{
+							bSoldByQuestHook = true;
+							break;
+						}
+					}
+					if (bSoldByQuestHook) { break; }
+				}
+				if (bSoldByQuestHook)
+				{
+					continue;
+				}
+				const bool bIsConsumable = (ItemSpec->Category == ECWItemCategory::Consumable);
+				if (!bIsConsumable && WS->HasItem(PlayerInv, OfferItemID, 1))
+				{
+					continue;
+				}
+				FCWDialogueChoice BuyChoice;
+				BuyChoice.ChoiceID = FName(*FString::Printf(TEXT("Dyn_Action_BuyItem_%s"), *OfferItemID.ToString()));
+				const FString ItemName = ItemSpec->DisplayName.IsEmpty() ? OfferItemID.ToString() : ItemSpec->DisplayName;
+				BuyChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[交易：花 %d 枚银币购买%s]"), BaseCost, *ItemName));
+				BuyChoice.RequiredMinCoins = BaseCost;
+				BuyChoice.EffectiveCoinCost = BaseCost;
+				Secondary.Add(BuyChoice);
+			}
 		}
 	}
 

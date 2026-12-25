@@ -26,6 +26,8 @@ UCWDialogueSession::UCWDialogueSession()
 	bIsEnded = true;
 	++LiveDialogueRequestGen;
 	DynamicAIOptions.Reset();
+	SessionDealTerms.Empty();
+	SessionDealProposal = FCWDealProposal();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 }
 
@@ -56,12 +58,19 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	ActiveTopicEmotion = ECWEmotion::Calm;
 	ConversationHistory.Reset();
 	DynamicAIOptions.Reset();
+	SessionDealTerms.Empty();
+	SessionDealProposal = FCWDealProposal();
 	CachedGuidedDeliveryTargetName.Empty();
 	CachedGuidedItemName.Empty();
 
-	// 严格事件驱动 0ms 读取：打开对话框时不再现场发 LLM 请求改写台词或插按钮，杜绝闪字跳变
+	// 严格事件驱动 0ms 读取 + 会话快照冻结：打开对话框时锁定付费/议价条款；纯感谢赠礼由 NPC 开场主动递交，不作为机械按钮
 	++LiveDialogueRequestGen;
 	UCWNPCCognitiveComponent* Cog = InNPC ? InNPC->GetCognitiveComponent() : nullptr;
+	if (Cog && (!Cog->HasActiveDealProposal() || Cog->ActiveDealProposal.PlayerGives.Num() > 0))
+	{
+		SessionDealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
+		SessionDealProposal = Cog->ActiveDealProposal;
+	}
 	UWorld* StartWorld = InNPC ? InNPC->GetWorld() : nullptr;
 	ACWGameModeBase* StartGM = StartWorld ? StartWorld->GetAuthGameMode<ACWGameModeBase>() : nullptr;
 	const UCWContentRegistrySubsystem* StartReg = UCWContentRegistrySubsystem::Get(StartWorld);
@@ -70,7 +79,13 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 		? CWDialogueHelper::ResolveActiveItemHandoff(StartGM->WorldState, StartReg, InNPC->NPCID, StartSpec ? StartSpec->FactionTag : FName())
 		: CWDialogueHelper::FCWItemHandoffInfo();
 	FString OpeningLine;
-	if (Handoff.Role != CWDialogueHelper::ECWItemHandoffRole::None)
+	const FName StartFaction = StartSpec ? StartSpec->FactionTag : FName();
+	const uint32 StartQuestSig = (InNPC && StartGM && StartGM->WorldState && StartReg)
+		? CWDialogueHelper::BuildQuestStateSignature(StartGM->WorldState, StartReg, InNPC->NPCID, StartFaction) : 0;
+	const bool bActionableHandoff = (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+		|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
+	const bool bHasFreshCausalGreeting = Cog && !((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief()).IsEmpty();
+	if (bActionableHandoff || (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
 	{
 		CachedGuidedItemName = Handoff.ItemDisplayName;
 		FString PrebakedLine;
@@ -83,32 +98,22 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 		if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
 		{
 			CachedGuidedDeliveryTargetName.Empty();
-			if (OpeningLine.IsEmpty())
-			{
-				OpeningLine = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName);
-			}
+			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName); }
 		}
 		else if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
 		{
 			CachedGuidedDeliveryTargetName = Handoff.RecipientDisplayName;
-			if (OpeningLine.IsEmpty())
-			{
-				OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"),
-					*Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
-			}
+			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"), *Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName); }
 			if (DynamicAIOptions.Num() == 0 && !Handoff.RecipientDisplayName.IsEmpty())
 			{
-				FString GuideOpt = FString::Printf(TEXT("我有%s了，该交给谁？"), *Handoff.ItemDisplayName);
+				const FString GuideOpt = FString::Printf(TEXT("我有%s了，该交给谁？"), *Handoff.ItemDisplayName);
 				DynamicAIOptions.Add(GuideOpt.Len() > 26 ? TEXT("我拿到要找的东西了，该交给谁？") : GuideOpt);
 			}
 		}
-		else // ECWItemHandoffRole::QuestKeyItemNoHook
+		else
 		{
 			CachedGuidedDeliveryTargetName.Empty();
-			if (OpeningLine.IsEmpty())
-			{
-				OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName);
-			}
+			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName); }
 		}
 	}
 	else
@@ -116,15 +121,11 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 		OpeningLine = ResolveDynamicOpeningText();
 		if (Cog)
 		{
-			const uint32 StartQuestSig = (InNPC && StartGM && StartGM->WorldState && StartReg)
-				? CWDialogueHelper::BuildQuestStateSignature(StartGM->WorldState, StartReg, InNPC->NPCID, StartSpec ? StartSpec->FactionTag : FName())
-				: 0;
-			DynamicAIOptions = (StartQuestSig != 0)
-				? Cog->GetValidDynamicOptionsForState(StartQuestSig)
-				: Cog->GetValidDynamicOptions();
+			DynamicAIOptions = (StartQuestSig != 0) ? Cog->GetValidDynamicOptionsForState(StartQuestSig) : Cog->GetValidDynamicOptions();
 		}
 	}
 
+	TryDeliverProactiveGiftOnOpen(InNPC, StartWorld, StartGM, StartReg, OpeningLine);
 	ActiveTopicResponseText = OpeningLine;
 	bHasActiveTopicResponse = !ActiveTopicResponseText.IsEmpty();
 	AppendHistoryEntry(
@@ -395,15 +396,34 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(NPC);
 	const FCWSceneNPCSpec* NSpec = Reg ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
-	const bool bHasVisibleItem = (GM && GM->WorldState && Reg) &&
-		(CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName()).Role != CWDialogueHelper::ECWItemHandoffRole::None);
+	const CWDialogueHelper::ECWItemHandoffRole HandoffRole = (GM && GM->WorldState && Reg)
+		? CWDialogueHelper::ResolveActiveItemHandoff(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName()).Role
+		: CWDialogueHelper::ECWItemHandoffRole::None;
+	const bool bHasVisibleItem = (HandoffRole == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
+		|| HandoffRole == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
 
 	FString StateAwareFallback;
 	const bool bHasStateFallback = HasRelevantResolvedQuestOrVisibleItem(StateAwareFallback);
+	FString CachedAIGreeting;
+	if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+	{
+		const uint32 QuestSig = (GM && GM->WorldState && Reg)
+			? CWDialogueHelper::BuildQuestStateSignature(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName())
+			: 0;
+		CachedAIGreeting = (QuestSig != 0)
+			? Cog->GetValidGreetingBriefForState(QuestSig)
+			: Cog->GetValidGreetingBrief();
+	}
+
+	// 优先级：可见交付物引导 -> 新鲜有效的 AI 涌现台词/熟人传闻 -> 策划条件兜底 -> 通用兜底 -> 策划基线开场白
 	FString Opening;
 	if (bHasVisibleItem && bHasStateFallback)
 	{
 		Opening = StateAwareFallback;
+	}
+	else if (!CachedAIGreeting.IsEmpty())
+	{
+		Opening = CachedAIGreeting;
 	}
 	else if (bMatchedConditionalGreeting && !RuleGreeting.IsEmpty())
 	{
@@ -411,32 +431,19 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 	}
 	else if (bHasStateFallback)
 	{
-		return StateAwareFallback;
-	}
-	else if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
-	{
-		const uint32 QuestSig = (GM && GM->WorldState && Reg)
-			? CWDialogueHelper::BuildQuestStateSignature(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName())
-			: 0;
-		Opening = (QuestSig != 0)
-			? Cog->GetValidGreetingBriefForState(QuestSig)
-			: Cog->GetValidGreetingBrief();
+		Opening = StateAwareFallback;
 	}
 	if (Opening.IsEmpty())
 	{
 		Opening = !RuleGreeting.IsEmpty() ? RuleGreeting : TEXT("有话请直说吧。");
 	}
 
-	if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+	if (!SessionDealTerms.IsEmpty())
 	{
-		const FString DealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
-		if (!DealTerms.IsEmpty())
-		{
-			const FString Label = Reg
-				? Reg->GetMetadataString(FName(TEXT("HUD.Dialogue.DealTerms.Label")), TEXT("【当前要价/条款】"))
-				: TEXT("【当前要价/条款】");
-			Opening += FString::Printf(TEXT("\n%s%s"), *Label, *DealTerms);
-		}
+		const FString Label = Reg
+			? Reg->GetMetadataString(FName(TEXT("HUD.Dialogue.DealTerms.Label")), TEXT("【当前要价/条款】"))
+			: TEXT("【当前要价/条款】");
+		Opening += FString::Printf(TEXT("\n%s%s"), *Label, *SessionDealTerms);
 	}
 	return Opening;
 }
@@ -695,13 +702,17 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 			RequestLiveDialogueResponse(OptText, false, FString(), true);
 		}
 	}
-	else if (ChoiceIDStr.StartsWith(TEXT("Hook_")) || ChoiceIDStr.StartsWith(TEXT("Dyn_Present_")) || ChoiceIDStr.StartsWith(TEXT("Dyn_Claim_")))
+	else if (ChoiceIDStr.StartsWith(TEXT("Dyn_Present_")) || ChoiceIDStr.StartsWith(TEXT("Dyn_Claim_")))
 	{
 		DynamicAIOptions.Reset();
 		if (UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr)
 		{
 			StrategySvc->PrebakeDialogueForNPC(NPC, NAME_None, TEXT("PostDialogueAction"));
 		}
+	}
+	else if (ChoiceIDStr.StartsWith(TEXT("Hook_")))
+	{
+		DynamicAIOptions.Reset();
 	}
 	return bActionSucceeded;
 }
@@ -722,6 +733,8 @@ void UCWDialogueSession::EndSession()
 	bIsEnded = true;
 	++LiveDialogueRequestGen;
 	DynamicAIOptions.Reset();
+	SessionDealTerms.Empty();
+	SessionDealProposal = FCWDealProposal();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	UE_LOG(LogCW, Log, TEXT("[DialogueSession] 统一语境对话会话结束。"));
 	OnSessionEnded.Broadcast();

@@ -39,29 +39,6 @@ namespace CWDialogueHelper
 		return BestZoneID;
 	}
 
-	inline float ResolveZonePriceMultiplier(const UCWWorldState* WS, FName ZoneID)
-	{
-		if (!WS || ZoneID.IsNone())
-		{
-			return 1.0f;
-		}
-		const FString RawMultiplier = WS->GetZoneFlag(
-			ZoneID,
-			FName(TEXT("PriceMultiplier")),
-			TEXT("1.0"));
-		const float Multiplier = FCString::Atof(*RawMultiplier);
-		return Multiplier > 0.0f ? Multiplier : 1.0f;
-	}
-
-	inline int32 ScaleCoinCost(int32 BaseCost, float Multiplier)
-	{
-		if (BaseCost <= 0)
-		{
-			return 0;
-		}
-		return FMath::CeilToInt(static_cast<float>(BaseCost) * FMath::Max(0.01f, Multiplier));
-	}
-
 	/**
 	 * 仅解析紧跟货币单位（银币/金币/铜币/钱/coin/coins/silver/gold）的整数金额，
 	 * 允许数字与货币单位之间存在中文量词（如 "20 枚银币" / "40 两银子"），

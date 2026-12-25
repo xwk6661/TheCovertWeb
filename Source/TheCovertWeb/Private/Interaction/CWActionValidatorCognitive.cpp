@@ -488,13 +488,17 @@ FCWCognitiveVerdict UCWActionValidator::ValidateCognitiveProposal(
 		}
 	}
 
-	// Phase 3 L2 硬门禁: 结构化交易权限白名单核验（严禁 NPC 凭空许诺越权物品/圣物）
+	// Phase 3 L2 精简常识校验：仅在明确敌对/逃跑时禁止顺带交易，其余行为只要标的在合法授权或口袋内即可成立
 	if (Proposal.DealProposal.IsValidProposal())
 	{
-		if (!bActionDefResolved || !ActionDef.bAllowsDealProposal)
+		const bool bHostileOrFleeingAction =
+			(Proposal.Goal == ECWCognitiveGoal::EngageHostile) ||
+			(EffectiveActionID == FName(TEXT("EngageHostile"))) ||
+			(EffectiveActionID == FName(TEXT("EvadeThreat")));
+		if (bHostileOrFleeingAction)
 		{
 			Verdict.RejectReason = ECWCognitiveRejectReason::HardGateUnauthorized;
-			Verdict.RejectDetail = FString::Printf(TEXT("动作 %s 不允许附带结构化交易提案"), *EffectiveActionID.ToString());
+			Verdict.RejectDetail = FString::Printf(TEXT("敌对/避险动作 %s 不可附带交易提案"), *EffectiveActionID.ToString());
 			Verdict.Proposal = Proposal;
 			return Verdict;
 		}

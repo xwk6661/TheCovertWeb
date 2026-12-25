@@ -101,6 +101,9 @@ public:
 	/** @brief 读档时清空管线 A 在途请求与冷却表，防止旧档仲裁回调落盘到新档 */
 	void CancelAllInFlightForLoad();
 
+	/** @brief 新开局/切换场景时清空管线 A 回放缓存与在途请求 */
+	void ClearReplayCacheForNewSession();
+
 protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);

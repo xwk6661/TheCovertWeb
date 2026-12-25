@@ -206,7 +206,7 @@ namespace
 				? (bCanAfford
 					? FString::Printf(TEXT("交易 %d 银币"), Choice.EffectiveCoinCost)
 					: FString::Printf(TEXT("银币不足 (%d)"), Choice.EffectiveCoinCost))
-				: TEXT("达成交易");
+				: (Choice.ChoiceText.ToString().Contains(TEXT("接受回馈")) ? TEXT("接受回馈") : TEXT("达成交易"));
 			Theme.TagBgColor = bCanAfford
 				? FLinearColor(0.24f, 0.20f, 0.06f, 0.95f)
 				: FLinearColor(0.30f, 0.08f, 0.08f, 0.95f);

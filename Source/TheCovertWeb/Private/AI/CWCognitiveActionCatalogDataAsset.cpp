@@ -82,9 +82,9 @@ const TArray<FCWCognitiveActionDef>& UCWCognitiveActionCatalogDataAsset::GetBuil
 			Defaults.Add(MoveTemp(Def));
 		};
 
-		AddRow(FName(TEXT("MaintainRoutine")), TEXT("维持日常工作或按兵不动，暂不采取激进举动"),
+		AddRow(FName(TEXT("MaintainRoutine")), TEXT("维持日常工作或按兵不动，可顺势提出常规回馈或交易条款"),
 			ECWBehaviorPrimitive::HoldRoutine, ECWActionTargetType::None,
-			50, false, false, FName(TEXT("Pres.Routine.Hold")), FName(TEXT("CogFallback.MaintainRoutine")));
+			50, true, false, FName(TEXT("Pres.Routine.Hold")), FName(TEXT("CogFallback.MaintainRoutine")));
 
 		AddRow(FName(TEXT("InspectTarget")), TEXT("亲自走近目标物件、容器或嫌疑人进行物理查验"),
 			ECWBehaviorPrimitive::ApproachAndInspect, ECWActionTargetType::Interactable,
@@ -92,7 +92,7 @@ const TArray<FCWCognitiveActionDef>& UCWCognitiveActionCatalogDataAsset::GetBuil
 
 		AddRow(FName(TEXT("ConfrontNPC")), TEXT("走近目标当面质问或施压对峙（非暴力）"),
 			ECWBehaviorPrimitive::ApproachAndEngageSocial, ECWActionTargetType::LivingNonSelf,
-			85, false, false, FName(TEXT("Pres.Social.Confront")), FName(TEXT("CogFallback.ConfrontNPC")));
+			85, true, false, FName(TEXT("Pres.Social.Confront")), FName(TEXT("CogFallback.ConfrontNPC")));
 
 		AddRow(FName(TEXT("NegotiateBackroom")), TEXT("私下接触目标提出秘密交易、妥协或花钱/用职权消灾封口"),
 			ECWBehaviorPrimitive::ApproachAndEngageSocial, ECWActionTargetType::LivingNonSelf,
@@ -104,7 +104,7 @@ const TArray<FCWCognitiveActionDef>& UCWCognitiveActionCatalogDataAsset::GetBuil
 
 		AddRow(FName(TEXT("SpreadRumor")), TEXT("主动找在场其他角色传递消息、通风报信或散布风声"),
 			ECWBehaviorPrimitive::ApproachAndRelay, ECWActionTargetType::LivingNonSelf,
-			72, false, false, FName(TEXT("Pres.Social.WhisperRumor")), FName(TEXT("CogFallback.SpreadRumor")));
+			72, true, false, FName(TEXT("Pres.Social.WhisperRumor")), FName(TEXT("CogFallback.SpreadRumor")));
 
 		AddRow(FName(TEXT("ReportToAuthority")), TEXT("立刻前往向具备执法或领导权威的上级举报异常"),
 			ECWBehaviorPrimitive::ApproachAndRelay, ECWActionTargetType::AuthorityNPC,

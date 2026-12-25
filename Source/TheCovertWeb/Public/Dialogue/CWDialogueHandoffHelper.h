@@ -352,6 +352,27 @@ namespace CWDialogueHelper
 		return false;
 	}
 
+	inline bool ContainsInternalIdentifierToken(const FString& Text)
+	{
+		if (Text.Contains(TEXT("`")) || Text.Contains(TEXT("NPC_")) || Text.Contains(TEXT("Item_")) ||
+			Text.Contains(TEXT("Fact_")) || Text.Contains(TEXT("Fact.")) ||
+			Text.Contains(TEXT("Belief_")) || Text.Contains(TEXT("Belief.")) ||
+			Text.Contains(TEXT("Truth_")) || Text.Contains(TEXT("Truth.")) ||
+			Text.Contains(TEXT("Hook_")) || Text.Contains(TEXT("Quest_")) ||
+			Text.Contains(TEXT("Zone_")) || Text.Contains(TEXT("Faction.")))
+		{
+			return true;
+		}
+		for (int32 i = 0; i + 2 < Text.Len(); ++i)
+		{
+			if (Text[i] == TEXT('Q') && FChar::IsDigit(Text[i + 1]) && Text[i + 2] == TEXT('_'))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	inline uint32 BuildQuestStateSignature(
 		const UCWWorldState* WS,
 		const UCWContentRegistrySubsystem* Reg,
@@ -379,6 +400,26 @@ namespace CWDialogueHelper
 				{
 					Hash = HashCombine(Hash, GetTypeHash(Obj.ObjectiveID));
 					Hash = HashCombine(Hash, static_cast<uint32>(Obj.State));
+				}
+			}
+		}
+		if (WS && !NPCID.IsNone())
+		{
+			if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(NPCID))
+			{
+				TArray<FName> RippleKeys;
+				for (const TPair<FName, FCWBeliefEntry>& Pair : Slice->Entries)
+				{
+					if (Pair.Key.ToString().StartsWith(TEXT("Belief.Ripple.")))
+					{
+						RippleKeys.Add(Pair.Key);
+					}
+				}
+				RippleKeys.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+				for (const FName& RK : RippleKeys)
+				{
+					Hash = HashCombine(Hash, GetTypeHash(RK));
+					Hash = HashCombine(Hash, GetTypeHash(Slice->Entries[RK].Value));
 				}
 			}
 		}

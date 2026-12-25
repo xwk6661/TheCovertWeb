@@ -70,7 +70,8 @@ bool UCWQuestWebSubsystem::IsHighSalienceBoundaryEvent(const FCWWorldEvent& Even
 		|| Tag.StartsWith(TEXT("Act.Crime."))
 		|| Tag.StartsWith(TEXT("Act.Item.Destroyed"))
 		|| Tag.StartsWith(TEXT("Act.Faction."))
-		|| Tag.StartsWith(TEXT("Act.Zone."));
+		|| Tag.StartsWith(TEXT("Act.Zone.ControlChanged"))
+		|| Tag.Equals(TEXT("Act.Zone"));
 }
 
 void UCWQuestWebSubsystem::AddIndexEntry(FName Key, FName QuestID)
@@ -420,7 +421,10 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 		{
 			continue;
 		}
-		MultiQuestImpacted.Add(QID);
+		if (RuntimePtr->Lifecycle == ECWQuestLifecycle::Active)
+		{
+			MultiQuestImpacted.Add(QID);
+		}
 
 		FCWQuestMutationBatch Batch;
 		Batch.PrimaryQuestID = QID;
@@ -538,12 +542,42 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 			}
 		}
 
+		bool bWillResolve = Batch.Actions.ContainsByPredicate([](const FCWQuestMutationAction& A)
+		{
+			return A.ActionType == ECWQuestMutationActionType::ResolveQuest;
+		});
+		bool bWillFail = false;
+		if (!bWillResolve && RuntimePtr->Lifecycle == ECWQuestLifecycle::Active && RuntimePtr->Objectives.Num() > 0)
+		{
+			int32 RemainingActive = 0;
+			bool bAnyInvalidated = false;
+			for (const FCWQuestObjectiveRecord& Obj : RuntimePtr->Objectives)
+			{
+				ECWQuestObjectiveState FinalState = Obj.State;
+				for (const FCWQuestMutationAction& Act : Batch.Actions)
+				{
+					if (Act.ObjectiveID != Obj.ObjectiveID) { continue; }
+					if (Act.ActionType == ECWQuestMutationActionType::SatisfyObjective) { FinalState = ECWQuestObjectiveState::Completed; }
+					else if (Act.ActionType == ECWQuestMutationActionType::SkipObjective) { FinalState = ECWQuestObjectiveState::SkippedResolved; }
+					else if (Act.ActionType == ECWQuestMutationActionType::InvalidateObjective) { FinalState = ECWQuestObjectiveState::Invalidated; }
+				}
+				if (FinalState == ECWQuestObjectiveState::Active || FinalState == ECWQuestObjectiveState::ActivePendingNarrativeCatchup) { ++RemainingActive; }
+				else if (FinalState == ECWQuestObjectiveState::Invalidated) { bAnyInvalidated = true; }
+			}
+			if (RemainingActive == 0 && bAnyInvalidated)
+			{
+				FCWQuestMutationAction FailAct;
+				FailAct.ActionType = ECWQuestMutationActionType::FailQuest;
+				FailAct.QuestID = QID;
+				FailAct.ResolutionOutcomeTag = FName(TEXT("Outcome.FailedByInvalidation"));
+				FailAct.ReasonOrSummary = TEXT("All quest paths invalidated deterministically");
+				Batch.Actions.Add(FailAct);
+				bWillFail = true;
+			}
+		}
+
 		if (Batch.Actions.Num() > 0)
 		{
-			const bool bWillResolve = Batch.Actions.ContainsByPredicate([](const FCWQuestMutationAction& A)
-			{
-				return A.ActionType == ECWQuestMutationActionType::ResolveQuest;
-			});
 			if (bWillResolve && RuntimePtr->QuestEpoch == Batch.ExpectedQuestEpoch && RuntimePtr->Lifecycle != ECWQuestLifecycle::Resolved)
 			{
 				if (const FCWContentQuestFrameSpec* Frame = QuestFramesByID.Find(QID))
@@ -605,10 +639,11 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 			}
 		}
 
-		// 4. 检测条件破坏或越界冲击，若允许级联则入队供 WP-05 管线 A 仲裁
-		if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent)
+		// 4. 检测条件破坏或越界冲击：终结任务不再仲裁；物品损毁若仍有现成替代路（无目标失效）交由因果扩散处理，不刷救场钩子
+		if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent && RuntimePtr->Lifecycle == ECWQuestLifecycle::Active && !bWillResolve && !bWillFail)
 		{
-			if (bHasInvalidatedObjective || (Batch.Actions.Num() == 0 && IsHighSalienceBoundaryEvent(*TriggeringEvent)))
+			const bool bIsItemDestroyed = TriggeringEvent->EventTag.ToString().StartsWith(TEXT("Act.Item.Destroyed"));
+			if (bHasInvalidatedObjective || (!bIsItemDestroyed && Batch.Actions.Num() == 0 && IsHighSalienceBoundaryEvent(*TriggeringEvent)))
 			{
 				FCWQuestArbiterEscalation Esc;
 				Esc.QuestID = QID;
@@ -622,7 +657,8 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 	}
 
 	// 单事件跨任务共振（>=2 关联任务受到非预设冲击）入队跨任务因果传导信号
-	if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent && MultiQuestImpacted.Num() >= 2 && IsHighSalienceBoundaryEvent(*TriggeringEvent))
+	const bool bCrossItemDestroyed = TriggeringEvent && TriggeringEvent->EventTag.ToString().StartsWith(TEXT("Act.Item.Destroyed"));
+	if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent && !bCrossItemDestroyed && MultiQuestImpacted.Num() >= 2 && IsHighSalienceBoundaryEvent(*TriggeringEvent))
 	{
 		FCWQuestArbiterEscalation CrossEsc;
 		CrossEsc.QuestID = MultiQuestImpacted[0];

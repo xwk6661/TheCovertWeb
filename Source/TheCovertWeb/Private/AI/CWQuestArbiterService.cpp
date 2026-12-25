@@ -62,6 +62,24 @@ namespace CWQuestArbiterDetail
 		}
 		return DynCount;
 	}
+
+	static bool HasActiveSalvageObjective(const FCWQuestRuntimeState* Runtime)
+	{
+		if (!Runtime)
+		{
+			return false;
+		}
+		for (const FCWQuestObjectiveRecord& Obj : Runtime->Objectives)
+		{
+			if (Obj.bIsDynamic
+				&& (Obj.State == ECWQuestObjectiveState::Active || Obj.State == ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+				&& Obj.ObjectiveID.ToString().Contains(TEXT("_DynSalvage_")))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 void UCWQuestArbiterService::Initialize(FSubsystemCollectionBase& Collection)
@@ -395,13 +413,18 @@ bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation&
 	if (Mode == ECWCognitiveMode::DeterministicUtility || bCircuitOpen || !bHasApiKey ||
 		bPriorityDropFallback || bHardBudgetExhausted)
 	{
-		const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
-			Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
-		FCWQuestArbiterVerdict Verdict = UCWActionValidator::ValidateQuestArbiterProposal(
-			WS, QuestWeb, CapturedSeqID, TEXT(""), &Salvage);
-		if (Verdict.bApproved)
+		FCWQuestMutationBatch CommittedBatch;
+		if (Runtime && Runtime->Lifecycle == ECWQuestLifecycle::Active && !CWQuestArbiterDetail::HasActiveSalvageObjective(Runtime))
 		{
-			CommitBatchIfValid(Verdict.ParsedBatch);
+			const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
+				Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
+			FCWQuestArbiterVerdict Verdict = UCWActionValidator::ValidateQuestArbiterProposal(
+				WS, QuestWeb, CapturedSeqID, TEXT(""), &Salvage);
+			if (Verdict.bApproved)
+			{
+				CommitBatchIfValid(Verdict.ParsedBatch);
+				CommittedBatch = Verdict.ParsedBatch;
+			}
 		}
 		++FallbackExecutionCount;
 		const ECWCognitiveRejectReason Code = bCircuitOpen
@@ -414,7 +437,7 @@ bool UCWQuestArbiterService::DispatchEscalation(const FCWQuestArbiterEscalation&
 				: (bPriorityDropFallback
 					? TEXT("PipelineA SessionBudget PriorityDrop -> 4D-Validated Salvage Branch")
 					: TEXT("PipelineA Deterministic Salvage Branch")));
-		EmitTelemetryRecord(Escalation.QuestID, CapturedEpoch, 0, Code, 0, true, Verdict.ParsedBatch, Summary);
+		EmitTelemetryRecord(Escalation.QuestID, CapturedEpoch, 0, Code, 0, true, CommittedBatch, Summary);
 		return true;
 	}
 
@@ -548,21 +571,24 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 		if (bAllowRetryAndFallback)
 		{
 			if (!Runtime || Runtime->QuestEpoch != CapturedQuestEpoch ||
-				Runtime->Lifecycle == ECWQuestLifecycle::Resolved || Runtime->Lifecycle == ECWQuestLifecycle::Failed)
+				Runtime->Lifecycle != ECWQuestLifecycle::Active)
 			{
 				Verdict.RejectReason = ECWCognitiveRejectReason::StaleEpochDropped;
-				Verdict.RejectDetail = TEXT("Pipeline A 超时保底放弃：任务纪元已变化或已终结");
+				Verdict.RejectDetail = TEXT("Pipeline A 超时保底放弃：任务纪元已变化或已非活跃");
 				EmitTelemetryRecord(Escalation.QuestID, CurrentEpoch, ElapsedMs, Verdict.RejectReason, RetryCount, false, Verdict.ParsedBatch, Verdict.RejectDetail);
 				return Verdict;
 			}
-			const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
-				Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
-			FCWQuestArbiterVerdict SalvageVerdict = UCWActionValidator::ValidateQuestArbiterProposal(
-				WS, QuestWeb, CapturedSeqID, TEXT(""), &Salvage);
-			if (SalvageVerdict.bApproved)
+			if (!CWQuestArbiterDetail::HasActiveSalvageObjective(Runtime))
 			{
-				CommitBatchIfValid(SalvageVerdict.ParsedBatch);
-				Verdict.ParsedBatch = SalvageVerdict.ParsedBatch;
+				const FCWQuestMutationBatch Salvage = BuildDeterministicSalvageBatch(
+					Escalation, WS, QuestWeb, UCWContentRegistrySubsystem::Get());
+				FCWQuestArbiterVerdict SalvageVerdict = UCWActionValidator::ValidateQuestArbiterProposal(
+					WS, QuestWeb, CapturedSeqID, TEXT(""), &Salvage);
+				if (SalvageVerdict.bApproved)
+				{
+					CommitBatchIfValid(SalvageVerdict.ParsedBatch);
+					Verdict.ParsedBatch = SalvageVerdict.ParsedBatch;
+				}
 			}
 			++FallbackExecutionCount;
 		}
@@ -603,7 +629,8 @@ FCWQuestArbiterVerdict UCWQuestArbiterService::ProcessResponseInternal(
 
 			if (Verdict.RejectReason == ECWCognitiveRejectReason::StaleEpochDropped ||
 				Verdict.RejectReason == ECWCognitiveRejectReason::StaleWorldDrift ||
-				!Runtime || Runtime->Lifecycle == ECWQuestLifecycle::Resolved || Runtime->Lifecycle == ECWQuestLifecycle::Failed)
+				!Runtime || Runtime->Lifecycle != ECWQuestLifecycle::Active ||
+				CWQuestArbiterDetail::HasActiveSalvageObjective(Runtime))
 			{
 				return Verdict;
 			}
@@ -777,7 +804,7 @@ FString UCWQuestArbiterService::BuildQuestArbiterSystemPrompt() const
 			"2. NEVER write IsolatedNPCBeliefs or Belief.* keys (use VisibilityHooks only for exposure).\n"
 			"3. NEVER attach InteractionHooks to dead NPCs or non-existent props.\n"
 			"4. Use ONLY the 13 closed ECWPredicateOp values and obey Quest HardInvariants.\n"
-			"5. LANGUAGE RULE (STRICT): All player-facing text fields (\"LogSummary\", \"PlayerOptionLabel\", \"ImmediateNPCReaction\", \"ReasonOrSummary\") MUST be written purely in natural Simplified Chinese (简体中文). NEVER include English entity IDs, English NPC short names (e.g. \"Rolf\", \"Orin\", \"Vance\", \"Sera\", \"Maren\", \"Hale\"), or internal tags (\"NPC_*\", \"Item_*\", \"Fact.*\", \"AnomalyHighSalience\"). Always use the exact Chinese display names from NPCProfiles.\n"
+			"5. LANGUAGE RULE (STRICT): All player-facing text fields (\"LogSummary\", \"PlayerOptionLabel\", \"ImmediateNPCReaction\", \"ReasonOrSummary\") MUST be written purely in natural Simplified Chinese (简体中文). NEVER include English entity IDs, English NPC short names, or internal tags (\"NPC_*\", \"Item_*\", \"Fact.*\", \"AnomalyHighSalience\"). Always use the exact Chinese display names from NPCProfiles.\n"
 			"6. KNOWLEDGE ISOLATION (STRICT): Respect \"EventVisibility\". When EventVisibility is \"PrivatePlayerAction_UnknownToNPCsUnlessTold\", NPCs do NOT know the event happened yet unless listed in their KnownBeliefs! PlayerOptionLabel MUST represent the player actively revealing/telling the NPC (or asking neutrally without assuming they know), and ImmediateNPCReaction MUST portray the NPC learning about it for the first time, staying strictly faithful to their RoleTags, Faction, StakeHint, and KnownBeliefs (e.g. someone who needs the destroyed item reacts with shock/concern and asks about alternatives, NOT as a suspect denying involvement).\n"
 			"7. NO FABRICATION (STRICT): Never invent props/scenes not present at the NPC's location (no imaginary ashes, charcoal, or bloody blades). Never assign wrong titles or roles to an NPC (use exact DisplayName and Faction from NPCProfiles)."),
 		*RoleBrief);
@@ -1075,4 +1102,11 @@ void UCWQuestArbiterService::CancelAllInFlightForLoad()
 	QueuedEscalations.Empty();
 	LastQuestDispatchTime.Empty();
 	bProcessingEscalations = false;
+}
+
+void UCWQuestArbiterService::ClearReplayCacheForNewSession()
+{
+	CancelAllInFlightForLoad();
+	RecordedReplayCache.Empty();
+	RecordedReplayOrder.Empty();
 }

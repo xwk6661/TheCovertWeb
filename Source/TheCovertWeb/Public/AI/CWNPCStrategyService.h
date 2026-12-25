@@ -10,6 +10,7 @@
 
 class UCWWorldSimulation;
 class UCWWorldState;
+class UCWContentRegistrySubsystem;
 class ACWNPCCharacter;
 class UCWNPCCognitiveComponent;
 
@@ -141,6 +142,26 @@ public:
 	/** @brief 读档时清空管线 B 在途请求表与抑制标志，防止旧档异步回调污染新世界状态 */
 	void CancelAllInFlightForLoad();
 
+	/** @brief 清空本局所有 AI 生成的台词、动态选项、回放缓存与挂起条款（新开局/切换场景/手动清缓存时调用） */
+	UFUNCTION(BlueprintCallable, Category = "CW|Strategy")
+	void ClearAllDialogueCaches();
+
+	/** @brief 记录最近触发任务钩子的当事 NPC（供同帧单向因果扩散定位第一当事方） */
+	void SetLastMilestoneActorNPC(FName NPCID) { LastMilestoneActorNPCID = NPCID; }
+
+	/** @brief 检查指定里程碑事件是否已完成或入队单向因果扩散（供无头测试与防重入使用） */
+	bool HasProcessedCausalRipple(FName EventKey) const;
+
+	/** @brief 单向因果扩散主入口：一级里程碑事件 -> 1 次 AI 批量推理（或离线兜底）-> 写入 2~4 名关联角色的终端状态，绝不二次递归 */
+	bool ScheduleOrDispatchCausalRipple(
+		FName EventKey,
+		const FString& EventCategory,
+		const FString& EventSummary,
+		FName PrimaryNPCID,
+		const TArray<FName>& HintInvolvedNPCs,
+		FName RelatedQuestID = NAME_None,
+		bool bImmediateSync = false);
+
 	/** @brief 场景装配/初始化播种期暂停事件驱动 LLM 预烘焙与策略重规划（引用计数，支持嵌套） */
 	void PushEventSuppression() { ++EventSuppressDepth; }
 	void PopEventSuppression() { EventSuppressDepth = FMath::Max(0, EventSuppressDepth - 1); }
@@ -192,11 +213,57 @@ private:
 	/** 遥测流水记录（保留最近 64 条） */
 	TArray<FCWCognitiveTelemetryRecord> TelemetryHistory;
 
+	struct FPendingCausalRipple
+	{
+		FName EventKey = NAME_None;
+		FString EventCategory;
+		FString EventSummary;
+		FName PrimaryNPCID = NAME_None;
+		TArray<FName> HintInvolvedNPCs;
+		FName RelatedQuestID = NAME_None;
+	};
+
+	struct FCWRippleTarget
+	{
+		FName NPCID = NAME_None;
+		bool bIsDirect = false;
+		FName HeardFromNPCID = NAME_None;
+		FString RelationNote;
+	};
+
 	/** 防止策略原子提交发射事件造成重入死循环 */
 	bool bSuppressEventReentrancy = false;
 
 	/** 场景初始化播种期事件抑制计数（防止 RelatedQuests 尚未装配时发出无效 LLM 预烘焙请求） */
 	int32 EventSuppressDepth = 0;
+
+	/** 最近一次在对话钩子中直接交互的 NPC（用于精准定位因果涟漪当事方） */
+	FName LastMilestoneActorNPCID = NAME_None;
+
+	/** 已处理/已入队的里程碑因果涟漪去重键（单向防重入） */
+	TSet<FName> ProcessedRippleKeys;
+
+	/** 待下一帧合并派发的一级因果涟漪队列（等待同帧 RemoveItem / Belief 写完后再拍快照） */
+	TArray<FPendingCausalRipple> PendingCausalRipples;
+	bool bCausalRippleFlushScheduled = false;
+
+	void FlushPendingCausalRipples();
+	void ExecuteCausalRippleNow(const FPendingCausalRipple& Ripple, bool bForceDeterministic);
+	void CollectRippleAudience(
+		const FPendingCausalRipple& Ripple,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		TArray<FCWRippleTarget>& OutTargets) const;
+	bool ApplyCausalRippleJson(
+		const FPendingCausalRipple& Ripple,
+		const TArray<FCWRippleTarget>& Targets,
+		const TMap<FName, uint32>& CapturedEpochs,
+		const FString& RawContent,
+		int32 ElapsedMs);
+	void ApplyDeterministicCausalRipple(
+		const FPendingCausalRipple& Ripple,
+		const TArray<FCWRippleTarget>& Targets,
+		const FString& FallbackReason);
 
 	/** 异步发起管线 B 请求（含可选纠偏提示词） */
 	bool LaunchAsyncStrategyRequest(
