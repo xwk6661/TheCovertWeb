@@ -1615,3 +1615,150 @@ def test_global_dialogue_handoff_status_and_inventory_tab_alignment_locked() -> 
     else:
         slot_grid = next(c for c in inv_controls if c.get("name") == "SlotGrid")
         assert slot_grid.get("type") == "UVerticalBox"
+
+
+def test_one_shot_causal_ripple_and_dialogue_freeze_locked() -> None:
+    ripple_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp"
+    )
+    for token in (
+        "ClearAllDialogueCaches()",
+        "ScheduleOrDispatchCausalRipple(",
+        "CollectRippleAudience(",
+        "ApplyCausalRippleJson(",
+        "ApplyDeterministicCausalRipple(",
+        "bSuppressEventReentrancy = true;",
+        "Belief.Ripple.",
+    ):
+        assert token in ripple_cpp, f"Missing {token} in CWNPCStrategyServiceRipple.cpp"
+
+    strategy_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp"
+    )
+    assert "ScheduleOrDispatchCausalRipple(" in strategy_cpp
+    assert "ContainsInternalIdentifierToken(" in strategy_cpp
+    assert 'TEXT("Q1_")' not in strategy_cpp
+
+    snapshot_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceSnapshot.cpp"
+    )
+    assert "IsQuestRelatedToNPC(" in snapshot_cpp
+    assert 'TEXT("Q1_")' not in snapshot_cpp
+
+    session_h = code_without_comments(
+        "Source/TheCovertWeb/Public/Dialogue/CWDialogueSession.h"
+    )
+    assert "SessionDealTerms" in session_h and "SessionDealProposal" in session_h
+
+    session_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp"
+    )
+    ai_idx = session_cpp.index("else if (!CachedAIGreeting.IsEmpty())")
+    cond_idx = session_cpp.index("else if (bMatchedConditionalGreeting")
+    assert ai_idx < cond_idx, "Fresh AI emergent greeting must take precedence over static conditional fallback"
+
+    choices_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp"
+    )
+    assert "SessionDealTerms" in choices_cpp
+    assert "Cog->ActiveDealTerms" not in choices_cpp
+    assert "Dyn_Action_BuyItem_" in choices_cpp
+    assert "Dyn_Action_BuyLockpick" not in choices_cpp
+    assert "Dyn_Action_OpenVent" not in choices_cpp
+
+    actions_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp"
+    )
+    assert "Dyn_Action_BuyItem_" in actions_cpp
+    assert "Dyn_Action_BuyLockpick" not in actions_cpp
+    assert "Dyn_Action_OpenVent" not in actions_cpp
+
+    inv_ctrl = code_without_comments(
+        "Source/TheCovertWeb/Private/UI/CWInventoryController.cpp"
+    )
+    assert "SelectedMeta.bUsable || SelectedMeta.bReadable" in inv_ctrl
+    assert "Item_SedativeVial" not in inv_ctrl
+
+    kp_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem.cpp"
+    )
+    assert "RelationNotes" in kp_cpp
+    assert "Faction.Civilian" not in kp_cpp
+
+    setup_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Core/Scene/CWSceneSetupSubsystem.cpp"
+    )
+    assert "ClearAllDialogueCaches()" in setup_cpp
+    assert "ClearReplayCacheForNewSession()" in setup_cpp
+
+    quest_web_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp"
+    )
+    assert 'Tag.StartsWith(TEXT("Act.Zone.ControlChanged"))' in quest_web_cpp
+    assert 'Tag.StartsWith(TEXT("Act.Zone."))' not in quest_web_cpp
+    assert "Outcome.FailedByInvalidation" in quest_web_cpp
+    assert "KeyItemDestroyed" in strategy_cpp
+
+    arbiter_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp"
+    )
+    assert "HasActiveSalvageObjective" in arbiter_cpp
+    assert "TryDeliverProactiveGiftOnOpen" in session_cpp
+    assert "TryDeliverProactiveGiftOnOpen" in actions_cpp
+    assert "SeenHookLabels" in choices_cpp
+    assert "IsAnchorQuestEnded" in choices_cpp
+    for cat in ("QuestResolved", "QuestFailed", "KeyItemDestroyed", "NPCKilled", "GateOpened", "ZoneControlChanged"):
+        assert f'TEXT("{cat}")' in strategy_cpp or f'TEXT("{cat}")' in ripple_cpp
+
+
+def test_runtime_has_no_level_specific_hardcoding_or_price_multiplier() -> None:
+    forbidden_literals = (
+        "黑河镇商路图",
+        "黑河商路 · 当前委托",
+        "商路与码头",
+        "商路上都在议论",
+        "Item_RoyalPass",
+        "Item_StableKey",
+        "Gate_StableExit",
+        "Item_BlackmailReward",
+        "Belief.Player.PoisonIsAconite",
+        "乌头碱",
+        "Truth.Vent.Unlocked",
+        "Item_Lockpick_Kit",
+        "ResolveZonePriceMultiplier",
+        "本区计价",
+    )
+    scan_dirs = ("AI", "Dialogue", "Interaction", "UI")
+    violations: list[str] = []
+    for sub in scan_dirs:
+        for path in sorted((ROOT / "Source" / "TheCovertWeb" / "Private" / sub).rglob("*")):
+            if path.suffix not in {".h", ".cpp"}:
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            txt = code_without_comments(rel)
+            for token in forbidden_literals:
+                if token in txt:
+                    violations.append(f"{rel}: forbidden hardcoded token {token!r}")
+    assert violations == [], f"Level-specific hardcoding detected in runtime C++: {violations}"
+
+
+def test_all_runtime_gameplay_tags_registered_in_default_ini() -> None:
+    ini_text = source("Config/DefaultGameplayTags.ini")
+    assert "ImportTagsFromConfig=True" in ini_text
+    assert "+GameplayTags=(" not in ini_text, (
+        "UGameplayTagsSettings reads +GameplayTagList=(...), not +GameplayTags=(...)"
+    )
+    registered = set(re.findall(r'\+GameplayTagList=\(Tag="([^"]+)"', ini_text))
+    missing: list[str] = []
+    for path in sorted((ROOT / "Source" / "TheCovertWeb").rglob("*")):
+        if path.suffix not in {".h", ".cpp", ".inl"}:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        txt = code_without_comments(rel)
+        for m in re.finditer(r'RequestGameplayTag\s*\(\s*(?:FName\s*\(\s*)?TEXT\("([^"]+)"\)', txt):
+            tag = m.group(1)
+            if tag not in registered:
+                missing.append(f"{rel}: {tag}")
+    assert missing == [], f"Unregistered GameplayTags silently evaluate to EmptyTag: {missing}"
+
+

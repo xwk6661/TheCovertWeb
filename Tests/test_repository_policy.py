@@ -244,8 +244,9 @@ def test_blackriver_benchmark_and_probe_contracts() -> None:
     suite = text(
         ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Benchmark" / "CWBenchmarkBlackRiverSuite.cpp"
     )
-    assert suite.count("OutReport.RunCase(") == 6
+    assert suite.count("OutReport.RunCase(") == 7
     assert "Truth.Herbs.Destroyed" in suite
+    assert "BR-07_Q2_TotalDestructionFail" in suite
 
     probe = text(
         ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Scene" / "CWVisualProbeSubsystem.cpp"

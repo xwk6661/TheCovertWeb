@@ -74,8 +74,12 @@ flowchart TD
 
 1. **HTN 分层规划与效用评分**：`UCWNPCPlannerComponent` 根据 NPC 自身状态和周边环境计算五维动机分值，从内容包注册的方法中选出复合任务并拆成子步骤压入有限深度的计划栈（上限 3 层）。对话、战斗、逃跑等打断会挂起当前栈顶，打断结束后重新校验前置条件：仍成立则从断点继续，失效则弹栈重规划。纯数据结构的五维评分也支持用 `ParallelFor` 批量计算（仅在大批量阈值以上启用，避免小数量时线程调度开销大于收益）。
 2. **三层记忆**：`UCWNPCMemoryComponent` 把记忆分为工作记忆（上限 16，先进先出）、情景记忆（上限 64，随游戏时间指数衰减，未结案任务和高严重度目击享有保护底线）和语义记忆（上限 128，不衰减，用于长期立场）。
-3. **知识传播**：`UCWKnowledgePropagationSubsystem` 订阅世界事件，先通过空间网格筛出附近目击者，再做视线/听觉校验。权威角色直接记下并调查；普通角色会根据当前谣言策略决定隐瞒、歪曲或向最近权威上报，同时支持单跳的同阵营/中立社交传闻。
-4. **双管线与离线兜底**：管线 A（`UCWQuestArbiterService`）负责任务异常裁决，管线 B（`UCWNPCStrategyService`）负责 NPC 的社交策略、要价条款、谣言态度与开场白。两者都通过 `ICWSemanticProvider` 与底层 HTTP 传输解耦，内置并发上限、冷却、会话软预算与熔断器；支持三种模式切换：`LiveLLM`（真实请求）、`DeterministicUtility`（纯确定性本地策略）和 `RecordedReplay`（回放缓存）。对话菜单分一级（近况、关键锚点、活跃钩子、当前条款）和二级（出示物证、当面质询、职能动作），执行前都会走规则与状态校验。
+3. **知识传播**：`UCWKnowledgePropagationSubsystem` 订阅世界事件，先通过空间网格筛出附近目击者，再做视线/听觉校验。权威角色直接记下并调查；普通角色会根据当前谣言策略决定隐瞒、歪曲或向最近权威上报，同时支持沿 `RelationNotes` 社交关系网与同阵营的单跳传闻。
+4. **策划定骨架 + 单向因果扩散（One-Shot Causal Ripple）与会话快照冻结**：
+   - **分工边界**：策划编写世界观、角色定位、`RelationNotes` 人际关系、基础任务框架与保底台词；AI 负责涌现性反应（清理过期认知、沿 `RelationNotes` 向 1 跳熟人扩散传闻、结合 `NegotiableGrants` 或口袋实物提出一次性回馈/优惠条款）。刻意不引入复杂的 0–100 数值好感度或区域物价倍率公式，所有联动由语义事实与角色职能自然驱动。
+   - **结构天然收敛（不靠重门控硬卡）**：仅在五大一级世界里程碑（任务解决/失败、关键物品被毁、重要人物身亡、关键通道开启、区域易主）触发 1 次合并请求，同时更新当事方与 1 跳熟人（2–4 人）；产出全部为终端状态，在禁止事件重入下写入，拓扑上永不引发二次递归扩散。任务剩余目标全部失效时自动判失败并走负向扩散；0 银币感谢赠礼由 NPC 开场主动说出并直接交付，且真实 LLM 失败时绝不伪造假奖励。校验只保留极简常识底线（NPC 存活、标的在 `NegotiableGrants` 或随身口袋内、不泄露内部 ID），放宽过严的动作类型限制，避免「门控过多、内容过少」。
+   - **零等待体感与零 UI 跳变**：里程碑瞬间在后台发起 1 次异步请求，利用玩家步行前往下一名 NPC 的数秒掩盖延迟，打开对话 0ms 读取结果；`UCWDialogueSession::StartSession()` 会冻结本轮会话的交易条款与菜单快照，迟到的后台回调只更新下次对话缓存，杜绝打开对话期间按钮与台词抽风跳变。
+5. **双管线与离线兜底**：管线 A（`UCWQuestArbiterService`）负责任务异常裁决，管线 B（`UCWNPCStrategyService`）负责单向因果扩散、社交策略、要价/回馈条款、谣言态度与开场白。两者都通过 `ICWSemanticProvider` 与底层 HTTP 传输解耦，内置并发上限、冷却、会话软预算与熔断器；支持三种模式切换：`LiveLLM`（真实请求）、`DeterministicUtility`（纯确定性本地策略）和 `RecordedReplay`（回放缓存），每次新开局由 `ClearAllDialogueCaches()` 统一清零旧台词与回放缓存。对话菜单分一级（近况、关键锚点、活跃钩子、当前条款/回馈）和二级（出示物证、当面质询、数据驱动的职能动作），执行前均走规则与状态校验。
 
 ---
 
@@ -138,6 +142,12 @@ flowchart TD
    - 改法：改驱动 Manny 真实材质参数并全槽位应用阵营着色、移除旧方块挂件；去除常规前冲/击退/闪避的正 `Z` 速度并消除双重击退，根运动开启时跳过 `FinisherHop`；把冲击光源收紧到 120–320 lm，补齐分层震屏、FOV 抽动、非锁定吸附、0.26s 缓冲与后摇 72% 移动取消；敌方血条追踪锁定与最近交战目标，战斗中隐藏 `[E] 对话`（破防提示 `[X] 处决`），补齐 `弹反!` / `破防!` / `格挡 -X` 错开飘字与准心扩张；修复对话切镜激活逻辑、延迟绑定 `hand_r`、把任务日志 `Epoch` 改为 `阶段`、把开场横幅改为 `抵达 · 黑河商路：十字河湾`。
    - 结果：《黑河商路》贴地校验显示连招全程双方保持 `Z=104.15`、`Mode=1（MOVE_Walking）`；36 条 `hand_r` 启动警告清零；角斗场与《黑河商路》实拍均直观呈现阵营色、前摇/受击/破防闪色与清晰 HUD，单次左键输入只派发一次。
 
+8. **单向因果扩散落地、`GameplayTagList` 静默失效与全代码去关卡硬编码**
+   - 现象：接入「任务终局单向因果扩散」后，无头回归 `BR-05` 出现 `Ripple=0`，任务变更事件 `Act.Quest.Mutated` 完全未被监听；草药师塞拉的职能菜单仍出现前关卡遗留的「买开锁工具」且受区域物价倍率涨价；玩家背包留有 `Item_SmuggleToken` 时，熟人托马的新鲜传闻开场白被无钩子道具泛化提示抢占；此外运行时代码里仍残留前关卡道具/事实字面量、写死的地图/任务标题、写死的开锁工具 ID，以及 90+ 行手写否定谓词来隐藏已完成任务的对话入口。
+   - 原因：① `Config/DefaultGameplayTags.ini` 历史误写了键名 `+GameplayTags=`（UE 5 `UGameplayTagsSettings` 实际读取的是 `+GameplayTagList=` 且需开启 `ImportTagsFromConfig=True`），导致 200+ 条配置标签在运行期全部静默退化为 `EmptyTag`；② 历史快速原型在多个运行时模块里直接写了旧关卡道具/事实名、区域物价倍率公式以及黑河镇标题/文案；③ 对话锚点缺乏通用的「归属任务」声明字段，只能靠策划手工写反条件隐藏；④ 仅在任务完成时挂了扩散，尚未把任务失败、关键道具销毁、关键人物死亡、通道开启、区域易主五大一级里程碑统一纳入单向扩散。
+   - 改法：修正 `DefaultGameplayTags.ini` 为 `+GameplayTagList=` + `ImportTagsFromConfig=True` 并原生注册核心事件标签；全面清理运行时代码中的前关卡硬编码、区域物价倍率公式与关卡特定文案，把地图/任务标题迁入内容包 `MetadataStrings`，把撬锁工具判定改为通用的因果属性（`LockpickTool`）；为对话锚点新增通用字段 `RelatedQuestID`（含父子任务级联自动隐藏），用数据驱动的 `TradeTools` 取代写死交易；把全部五大一级世界里程碑接入统一的单向因果扩散，并实现「目标全失效时自动判任务失败 + 负向扩散」以及「0 银币感谢赠礼由 NPC 主动交付，且 LLM 失败时绝不伪造奖励」；在 `Tests/test_source_contracts.py` 新增源码契约测试永久锁死「运行时零关卡硬编码、零物价倍率」。
+   - 结果：《黑河商路》回归 7/7 全通（涵盖半破坏转替代药与全破坏自动失败），`tes_features` 14/14 及 `wp05/wp06/wp07/wp09/wp10` 全通，138 项 Python 契约与 7 门静态护栏全绿。
+
 ---
 
 ## 9. 面试常见追问与坦诚边界
@@ -163,13 +173,12 @@ flowchart TD
 
 | 检查项 | 结果 | 关键信息 |
 |---|---|---|
-| UE 5.9 增量编译（`TheCovertWebEditor Win64 Development`） | 通过 | `TheCovertWeb` 与 `TheCovertWebEditor` 均成功链接 |
-| `blackriver_trade` 无头基准 | 6 / 6 通过 | 存读档往返 25.04 ms |
-| 核心无头套件（`default`） | 14 / 14 通过 | 含潜行/扒窃、战斗、模拟权威、存读档等 |
-| `L_CombatArena` 实拍视觉探针（1280×720） | 7 张截图通过 | `-cwcombatprobe -cwcombatprobeexit`；已目检前摇预警、受击闪色、敌方血条、破防飘字与去过曝效果；单次左键派发 1 次 |
-| `L_BlackRiverTrade` 实拍视觉探针（1280×720） | 14 张截图通过 | `FoundNPCs=12, Missing=0, Fallen=0`；贴地校验全程 `Z=104.15, Mode=1`；36 条 `hand_r` 启动警告清零 |
+| UE 5.9 增量编译（`TheCovertWebEditor Win64 Development`） | 通过 | `TheCovertWeb` 与 `TheCovertWebEditor` 均成功链接（0 错误） |
+| `blackriver_trade` 无头基准 | 7 / 7 通过 | `BR-01~BR-07` 全通：覆盖数据驱动交易（`DataDriven=1`）、半破坏转灰市替代药（`Q2Active=1 DestroyRipple=1 MarenAlt=1`）、正向因果扩散与塞拉主动赠礼（`Ripple=1 TomaRumor=1 SeraGift=1`）、彻底绝路自动判失败与负向扩散（`Q2Failed=1 FailRipple=1 TomaHeardBad=1 SeraNoGiftClean=1`）、会话冻结与存读档往返 |
+| 核心无头套件（`tes_features`） | 14 / 14 通过 | 含潜行/扒窃、战斗、模拟权威、存读档等全量通过 |
+| `L_BlackRiverTrade` 实拍视觉探针（1280×720） | 14 张截图通过 | `FoundNPCs=12, MissingNPCs=0, FallenNPCs=0`，对话/背包/地图/任务日志/战斗界面完整呈现 |
 | `wp05_questweb` / `wp06_memory` / `wp07_htn` / `wp10_i18n` | 全部通过 | 覆盖任务仲裁门禁、三层记忆、48h HTN 规划与文案驱动 |
-| `wp09_stress` 压力基准 | 通过 | 48 名 NPC、72 游戏小时耗时 36.15 ms，2595 条事件，日志上限稳定在 2048，软预算 36，熔断器保持闭合 |
-| `wp08_strategy_ab`（需真实 LLM Key） | 按设计未通过 | 当前环境未配置 `CW_LLM_API_KEY`，拒绝用假数据替代真实调用 |
-| 静态门禁（目录规范 / 内容包校验 / 7 门架构护栏） | 全部通过 | 目录规范已从 3 项违规恢复为通过；7 门全绿 |
-| `test_client_engineering_p0_p1.py` / `test_source_contracts.py` / `test_protocol_regressions.py` / `test_content_policy.py` | 全部通过 | 10/10、62/62（1 项需 `pytest` fixture 跳过）、4/4、1/1（直接调用模块函数验证；本地 `C:\Python314` 未装 `pytest`，离线源超时未能安装） |
+| `wp09_stress` 压力基准 | 通过 | 48 名 NPC、72 游戏小时耗时 33.87 ms，2594 条事件，日志上限稳定在 2048，软预算 36，优先弃策与硬上限分级语义全通，熔断器保持闭合 |
+| `wp08_strategy_ab`（需外网真实 LLM） | 确定性/零泄露通过；B 组按设计超时不通过 | 无头测试环境外网 LLM 接口超时，拒绝用假数据替代真实调用 |
+| 静态门禁（目录规范 / 内容包校验 / 7 门架构护栏） | 全部通过 | `audit_content_policy` / `validate_content_packs` / `audit_scene_assets --strict` 7 门全绿 |
+| `pytest` 全部 Python 契约测试（`Tests/`） | 138 / 138 通过 | 耗时 ~1.1s，含单向因果扩散、会话快照冻结、`DefaultGameplayTags.ini` `+GameplayTagList=` 及「运行时零关卡硬编码与零区域物价倍率」强制契约 |

@@ -442,6 +442,12 @@ def test_shallow_dialogue_tree_anchors_and_validator_guards() -> None:
     assert not rep_cycle.ok
     assert any("self-referential ParentAnchorID" in e for e in rep_cycle.errors)
 
+    broken_quest_ref = copy.deepcopy(base)
+    broken_quest_ref["NPCs"][0]["KeyAnchors"][0]["RelatedQuestID"] = "Q_DoesNotExist"
+    rep_qref = contracts.validate_content_pack(broken_quest_ref)
+    assert not rep_qref.ok
+    assert any("RelatedQuestID" in e for e in rep_qref.errors)
+
 
 def test_blackriver_post_resolution_dialogue_stakes_beliefs_and_item_rules() -> None:
     pack = load_pack("BlackRiverTrade.json")
@@ -462,6 +468,14 @@ def test_blackriver_post_resolution_dialogue_stakes_beliefs_and_item_rules() -> 
     assert ("NPC_HerbalistSera", "Belief.Sera.NeedsHerbs", "false") in q2_updates
     assert ("NPC_HerbalistSera", "Belief.Sera.SupplyCritical", "false") in q2_updates
     assert ("NPC_ApprenticeLina", "Belief.Lina.MarketPricesRising", "false") in q2_updates
+    maren = next(n for n in pack["NPCs"] if n["NPCID"] == "NPC_DockBossMaren")
+    assert maren.get("ItemOrServiceCoinCost", {}).get("Item_BlackMarketHerbs") == 60
+    q2_recover = next(o for o in q2["Objectives"] if o["ObjectiveID"] == "Q2_Obj_RecoverHerbs")
+    assert any(
+        p.get("Op") == "EntityDead" and p.get("SubjectID") == "NPC_HerbalistSera"
+        for g in q2_recover.get("InvalidationPredicateGroups", [])
+        for p in g.get("Predicates", [])
+    )
 
     # 3. Every BlackRiver NPC has at least one conditional AskStatus rule (Priority > 0)
     npc_ids = {n["NPCID"] for n in pack["NPCs"]}

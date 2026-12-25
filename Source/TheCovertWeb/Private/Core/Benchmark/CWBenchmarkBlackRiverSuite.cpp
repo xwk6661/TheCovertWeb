@@ -4,6 +4,8 @@
 #include "Core/Benchmark/CWBenchmarkSuiteBase.h"
 #include "Core/CWBenchmarkRunner.h"
 #include "Core/CWSaveManager.h"
+#include "AI/CWNPCCognitiveComponent.h"
+#include "AI/CWNPCStrategyService.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 
@@ -142,6 +144,35 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			return false;
 		}
 
+		// 验证数据驱动常规买卖：塞拉仅按配置售卖急症退热合剂（不错卖锁具），托马按配置售卖精钢开锁工具
+		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
+		bool bTradeDataDriven = false;
+		if (Sera && H.PlayerChar)
+		{
+			if (!Sera->DialogueSession) { Sera->InitializeDialogue(); }
+			if (!Toma->DialogueSession) { Toma->InitializeDialogue(); }
+			Sera->DialogueSession->StartSession(Sera, H.PlayerChar);
+			const TArray<FCWDialogueChoice> SeraSec = Sera->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
+			Sera->DialogueSession->EndSession();
+			const bool bSeraSellsRemedy = SeraSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_FeverRemedy")) && C.EffectiveCoinCost == 50;
+			});
+			const bool bSeraNoLockpick = !SeraSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID.ToString().Contains(TEXT("Lockpick"));
+			});
+
+			Toma->DialogueSession->StartSession(Toma, H.PlayerChar);
+			const TArray<FCWDialogueChoice> TomaSec = Toma->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
+			Toma->DialogueSession->EndSession();
+			const bool bTomaSellsLockpick = TomaSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_LockpickSet")) && C.EffectiveCoinCost == 30;
+			});
+			bTradeDataDriven = bSeraSellsRemedy && bSeraNoLockpick && bTomaSellsLockpick;
+		}
+
 		H.GivePlayerItem(BRCoinsItem, 100);
 		const int32 CoinsBefore = H.WS()->GetItemCount(BRPlayerInv, BRCoinsItem);
 
@@ -154,9 +185,9 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		const bool bHasToken = H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_SmuggleToken")));
 		const int32 Spent = CoinsBefore - H.WS()->GetItemCount(BRPlayerInv, BRCoinsItem);
 
-		Detail = FString::Printf(TEXT("Lockpick=%d Charter=%d Token=%d Spent=%d"),
-			bHasLockpick ? 1 : 0, bHasCharter ? 1 : 0, bHasToken ? 1 : 0, Spent);
-		return bHasLockpick && bHasCharter && bHasToken && Spent == 120;
+		Detail = FString::Printf(TEXT("DataDriven=%d Lockpick=%d Charter=%d Token=%d Spent=%d"),
+			bTradeDataDriven ? 1 : 0, bHasLockpick ? 1 : 0, bHasCharter ? 1 : 0, bHasToken ? 1 : 0, Spent);
+		return bTradeDataDriven && bHasLockpick && bHasCharter && bHasToken && Spent == 120;
 	});
 
 	OutReport.RunCase(TEXT("BR-04_Q2_HerbDestructionTruth"), [&](FString& Detail) -> bool
@@ -198,9 +229,32 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")), 1, FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bTruthSet = H.WS()->IsWorldTruthTrue(FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bItemGone = !H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")));
-		Detail = FString::Printf(TEXT("Handoff=%d Destroyed=%d TruthSet=%d ItemGone=%d"),
-			bDialogueHandoffOk ? 1 : 0, bDestroyed ? 1 : 0, bTruthSet ? 1 : 0, bItemGone ? 1 : 0);
-		return bDialogueHandoffOk && bDestroyed && bTruthSet && bItemGone;
+		// 半破坏闭环：只烧商队正牌草药时 Q2 仍保持 Active，触发 KeyItemDestroyed 单向因果扩散，且玛伦可正常数据驱动售卖 60 银币灰市替代药
+		const FCWQuestRuntimeState* Q2AfterHalf = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
+		const bool bQ2StillActive = Q2AfterHalf && Q2AfterHalf->Lifecycle == ECWQuestLifecycle::Active;
+		const UCWNPCStrategyService* StratSvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+		const bool bDestroyRipple = StratSvc && StratSvc->HasProcessedCausalRipple(FName(TEXT("Destroyed_Item_SmuggledHerbs")));
+		const bool bBramStillIsolated = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_GuardBram")), FName(TEXT("Belief.Ripple.Destroyed_Item_SmuggledHerbs")));
+		bool bMarenSellsAltHerbs = false;
+		if (ACWNPCCharacter* Maren = H.FindNPC(FName(TEXT("NPC_DockBossMaren"))))
+		{
+			if (!Maren->DialogueSession) { Maren->InitializeDialogue(); }
+			Maren->DialogueSession->StartSession(Maren, H.PlayerChar);
+			for (const FCWDialogueChoice& C : Maren->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions))
+			{
+				if (C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_BlackMarketHerbs")) && C.EffectiveCoinCost == 60)
+				{
+					bMarenSellsAltHerbs = true;
+					break;
+				}
+			}
+			Maren->DialogueSession->EndSession();
+		}
+		Detail = FString::Printf(TEXT("Handoff=%d Destroyed=%d TruthSet=%d ItemGone=%d Q2Active=%d DestroyRipple=%d BramIsolated=%d MarenAlt=%d"),
+			bDialogueHandoffOk ? 1 : 0, bDestroyed ? 1 : 0, bTruthSet ? 1 : 0, bItemGone ? 1 : 0,
+			bQ2StillActive ? 1 : 0, bDestroyRipple ? 1 : 0, bBramStillIsolated ? 1 : 0, bMarenSellsAltHerbs ? 1 : 0);
+		return bDialogueHandoffOk && bDestroyed && bTruthSet && bItemGone
+			&& bQ2StillActive && bDestroyRipple && bBramStillIsolated && bMarenSellsAltHerbs;
 	});
 
 	OutReport.RunCase(TEXT("BR-05_Q4_UpheavalConvergence"), [&](FString& Detail) -> bool
@@ -225,6 +279,24 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		const bool bBeliefsCleared = IsBeliefFalse(FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Belief.Sera.NeedsHerbs")))
 			&& IsBeliefFalse(FName(TEXT("NPC_HerbalistSera")), FName(TEXT("Belief.Sera.SupplyCritical")))
 			&& IsBeliefFalse(FName(TEXT("NPC_ApprenticeLina")), FName(TEXT("Belief.Lina.MarketPricesRising")));
+
+		// 塞拉首次重开对话时应主动把感谢合剂交给玩家并在开场白提及，且不生成机械按钮
+		bool bSeraGratitudeClaimed = false;
+		if (ACWNPCCharacter* SeraNPC = H.FindNPC(FName(TEXT("NPC_HerbalistSera"))))
+		{
+			const int32 RemedyBefore = H.WS()->GetItemCount(BRPlayerInv, FName(TEXT("Item_FeverRemedy")));
+			if (!SeraNPC->DialogueSession) { SeraNPC->InitializeDialogue(); }
+			SeraNPC->DialogueSession->StartSession(SeraNPC, H.PlayerChar);
+			const FString SeraOpen = SeraNPC->DialogueSession->GetCurrentDialogueFullText();
+			const TArray<FCWDialogueChoice> SeraChoices = SeraNPC->DialogueSession->GetAvailableChoices();
+			const bool bNoGiftButton = !SeraChoices.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Dyn_DealTerms_Accept"));
+			});
+			SeraNPC->DialogueSession->EndSession();
+			const int32 RemedyAfter = H.WS()->GetItemCount(BRPlayerInv, FName(TEXT("Item_FeverRemedy")));
+			bSeraGratitudeClaimed = (RemedyAfter > RemedyBefore) && SeraOpen.Contains(TEXT("急症退热合剂")) && bNoGiftButton;
+		}
 
 		FString SeraStatus;
 		FString LinaStatus;
@@ -257,9 +329,42 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			}
 		}
 
-		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d BeliefsCleared=%d StatusFresh=%d AnchorsHidden=%d"),
-			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0, bBeliefsCleared ? 1 : 0, bStatusFresh ? 1 : 0, bResolvedAnchorsHidden ? 1 : 0);
-		return bZoneCtrl && bFlagOk && bQ2Resolved && bBeliefsCleared && bStatusFresh && bResolvedAnchorsHidden;
+		// 单向因果扩散验真：Q2 解决后应沿 RelationNotes 传给熟人托马，远方无关守卫布拉姆保持不知情；
+		// 已打开对话时后台改写条款不引起 UI 跳变。
+		const FName RippleKey(TEXT("Belief.Ripple.Q2_HerbShortage"));
+		const UCWNPCStrategyService* StrategySvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+		const bool bRippleFired = StrategySvc && StrategySvc->HasProcessedCausalRipple(FName(TEXT("Q2_HerbShortage")));
+		const FCWBeliefEntry* TomaRipple = H.WS()->FindIsolatedBeliefEntry(FName(TEXT("NPC_InnkeeperToma")), RippleKey);
+		const bool bTomaHeard = TomaRipple && TomaRipple->Source == ECWBeliefSource::HeardFromNPC;
+		const bool bBramIsolated = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_GuardBram")), RippleKey);
+
+		bool bTomaOpeningHasRumor = false;
+		if (ACWNPCCharacter* TomaNPC = H.FindNPC(FName(TEXT("NPC_InnkeeperToma"))))
+		{
+			if (!TomaNPC->DialogueSession) { TomaNPC->InitializeDialogue(); }
+			TomaNPC->DialogueSession->StartSession(TomaNPC, H.PlayerChar);
+			const FString TomaOpening = TomaNPC->DialogueSession->GetCurrentDialogueFullText();
+			bTomaOpeningHasRumor = TomaOpening.Contains(TEXT("听说"));
+			// 会话快照冻结验真：对话打开期间后台改写 ActiveDealTerms 不得中途插进当前菜单
+			if (UCWNPCCognitiveComponent* TomaCog = TomaNPC->GetCognitiveComponent())
+			{
+				TomaCog->ActiveDealTerms = TEXT("迟到异步条款不应中途插入");
+				const TArray<FCWDialogueChoice> FrozenChoices = TomaNPC->DialogueSession->GetAvailableChoices();
+				const bool bInjectedMidSession = FrozenChoices.ContainsByPredicate([](const FCWDialogueChoice& C)
+				{
+					return C.ChoiceID == FName(TEXT("Dyn_DealTerms_Accept"));
+				});
+				if (bInjectedMidSession) { bTomaOpeningHasRumor = false; }
+				TomaCog->ActiveDealTerms.Empty();
+			}
+			TomaNPC->DialogueSession->EndSession();
+		}
+
+		Detail = FString::Printf(TEXT("ZoneCtrl=%d SupplyRestored=%d Q2Resolved=%d BeliefsCleared=%d StatusFresh=%d AnchorsHidden=%d Ripple=%d TomaHeard=%d BramIsolated=%d TomaRumor=%d SeraGift=%d"),
+			bZoneCtrl ? 1 : 0, bFlagOk ? 1 : 0, bQ2Resolved ? 1 : 0, bBeliefsCleared ? 1 : 0, bStatusFresh ? 1 : 0, bResolvedAnchorsHidden ? 1 : 0,
+			bRippleFired ? 1 : 0, bTomaHeard ? 1 : 0, bBramIsolated ? 1 : 0, bTomaOpeningHasRumor ? 1 : 0, bSeraGratitudeClaimed ? 1 : 0);
+		return bZoneCtrl && bFlagOk && bQ2Resolved && bBeliefsCleared && bStatusFresh && bResolvedAnchorsHidden
+			&& bRippleFired && bTomaHeard && bBramIsolated && bTomaOpeningHasRumor && bSeraGratitudeClaimed;
 	});
 
 	OutReport.RunCase(TEXT("BR-06_SaveLoadRoundtrip"), [&](FString& Detail) -> bool
@@ -296,6 +401,50 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		Detail = FString::Printf(TEXT("Loaded=%d Q1Restored=%d TruthRestored=%d LockpickRestored=%d"),
 			bLoaded ? 1 : 0, bQ1Restored ? 1 : 0, bTruthRestored ? 1 : 0, bLockpickRestored ? 1 : 0);
 		return bLoaded && bQ1Restored && bTruthRestored && bLockpickRestored;
+	});
+
+	OutReport.RunCase(TEXT("BR-07_Q2_TotalDestructionFail"), [&](FString& Detail) -> bool
+	{
+		// 彻底绝路验证：独立重置黑河内容包，先后烧毁商队正牌草药与渡帮灰市替代药 -> Q2 自动转 Failed，
+		// 触发负向单向因果扩散（托马听说噩耗、布拉姆不知情、塞拉绝不送礼且隐藏旧求助锚点）。
+		if (!H.SetupPack(Runner->GetWorld(), Runner->GetOwnerGameMode(), TEXT("Data/ContentPacks/BlackRiverTrade.json")))
+		{
+			Detail = TEXT("重置黑河内容包失败");
+			return false;
+		}
+		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
+		H.GivePlayerItem(FName(TEXT("Item_BlackMarketHerbs")), 1);
+		H.Sim()->DestroyItemWithTruth(BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")), 1, FName(TEXT("Truth.Herbs.Destroyed")));
+		H.Sim()->DestroyItemWithTruth(BRPlayerInv, FName(TEXT("Item_BlackMarketHerbs")), 1, FName(TEXT("Truth.BlackMarketHerbs.Destroyed")));
+
+		const FCWQuestRuntimeState* Q2 = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
+		const bool bQ2Failed = Q2 && Q2->Lifecycle == ECWQuestLifecycle::Failed;
+		const UCWNPCStrategyService* StratSvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+		const bool bFailRipple = StratSvc && StratSvc->HasProcessedCausalRipple(FName(TEXT("Q2_HerbShortage")));
+		const FName RippleKey(TEXT("Belief.Ripple.Q2_HerbShortage"));
+		const FCWBeliefEntry* TomaRipple = H.WS()->FindIsolatedBeliefEntry(FName(TEXT("NPC_InnkeeperToma")), RippleKey);
+		const bool bTomaHeardBad = TomaRipple && TomaRipple->Source == ECWBeliefSource::HeardFromNPC;
+		const bool bBramIsolated = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_GuardBram")), RippleKey);
+
+		bool bSeraNoGiftAndClean = false;
+		if (ACWNPCCharacter* SeraNPC = H.FindNPC(FName(TEXT("NPC_HerbalistSera"))))
+		{
+			const int32 RemedyBefore = H.WS()->GetItemCount(BRPlayerInv, FName(TEXT("Item_FeverRemedy")));
+			if (!SeraNPC->DialogueSession) { SeraNPC->InitializeDialogue(); }
+			SeraNPC->DialogueSession->StartSession(SeraNPC, H.PlayerChar);
+			const TArray<FCWDialogueChoice> Choices = SeraNPC->DialogueSession->GetAvailableChoices();
+			const bool bAnchorHidden = !Choices.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Anchor_Anchor_Sera_AskShortage"));
+			});
+			SeraNPC->DialogueSession->EndSession();
+			const int32 RemedyAfter = H.WS()->GetItemCount(BRPlayerInv, FName(TEXT("Item_FeverRemedy")));
+			bSeraNoGiftAndClean = (RemedyAfter == RemedyBefore) && bAnchorHidden;
+		}
+
+		Detail = FString::Printf(TEXT("Q2Failed=%d FailRipple=%d TomaHeardBad=%d BramIsolated=%d SeraNoGiftClean=%d"),
+			bQ2Failed ? 1 : 0, bFailRipple ? 1 : 0, bTomaHeardBad ? 1 : 0, bBramIsolated ? 1 : 0, bSeraNoGiftAndClean ? 1 : 0);
+		return bQ2Failed && bFailRipple && bTomaHeardBad && bBramIsolated && bSeraNoGiftAndClean;
 	});
 
 	return OutReport.AllPassed();
