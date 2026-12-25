@@ -204,6 +204,25 @@ static void RegisterNativeTags()
 	AddTag("Act.Inspection.AnomalyFound", "两拍搜查发现异常违禁品");
 	AddTag("Act.Inspection.Completed", "两拍搜查完成且未发现异常");
 	AddTag("Act.Knowledge.Reported", "目击情报向权威节点通报送达");
+
+	// 16. 世界仿真核心状态跃迁与任务因果事件标签（确保 RequestGameplayTag 永不静默返回 EmptyTag）
+	AddTag("Act.Quest.Mutated", "任务状态或阶段发生变更");
+	AddTag("Act.Zone.ControlChanged", "区域控制权派系变更");
+	AddTag("Act.Zone.FlagChanged", "区域状态标志变更");
+	AddTag("Act.Zone.AlertChanged", "区域警戒级别变更");
+	AddTag("Act.Faction.Reputation", "派系声望基类标签");
+	AddTag("Act.Faction.ReputationChanged", "玩家派系声望变更");
+	AddTag("Act.Faction.RelationChanged", "派系外交关系变更");
+	AddTag("Act.Entity.StateChanged", "实体状态标志变更");
+	AddTag("Act.SkillCheck.Resolved", "技能检定结算完成");
+	AddTag("Act.Crime", "犯罪事件基类标签");
+	AddTag("Act.Crime.Intrusion", "非法侵入犯罪事件");
+	AddTag("Act.Patrol.Checked", "巡逻例行检查事件");
+	AddTag("Act.Player.Move", "玩家移动基准事件");
+	AddTag("Item.Official", "官方文书物品标签");
+	AddTag("Item.Valuable", "贵重物品标签");
+	AddTag("Item.Weapon", "武器装备标签");
+	AddTag("Clue.Theft", "失窃案线索标签");
 }
 
 void FTheCovertWebModule::StartupModule()
