@@ -1101,7 +1101,7 @@
           "ParentAnchorID": "Anchor_Orin_AskCargo",
           "ConditionGroups": [],
           "PlayerOptionLabel": "追问货箱里是否真压着急需的清热草药",
-          "NPCLine": "是有几箱高原苦草药，原本是要赶往北境大城交货的。西岸药棚缺药我不是不知道，可车马困在这里一天就烧掉几十枚银币，没个补偿或放行保证，我凭什么白白拆箱？",
+          "NPCLine": "是有几箱高原苦草药，原本是要赶往北境大城交货的。可这批货压根没走税关明账，真要被万斯抄出来反而是祸根——逼急了我宁可扔营地铁火盆里一把烧干净，也不留把柄。",
           "OnSelectPredicates": [
             {
               "Op": "GlobalFactPresent",
@@ -1366,24 +1366,8 @@
       "KeyAnchors": [
         {
           "AnchorID": "Anchor_Sera_AskShortage",
-          "ConditionGroups": [
-            {
-              "Predicates": [
-                {
-                  "Op": "GlobalFactPresent",
-                  "TagOrKey": "Fact.BlackRiver.HerbsSecured",
-                  "bNegate": true
-                },
-                {
-                  "Op": "ZoneFlagEquals",
-                  "SubjectID": "Zone_HerbalistShed",
-                  "TagOrKey": "SupplyStatus",
-                  "ExpectedValue": "Restored",
-                  "bNegate": true
-                }
-              ]
-            }
-          ],
+          "RelatedQuestID": "Q2_HerbShortage",
+          "ConditionGroups": [],
           "PlayerOptionLabel": "打听河湾急症与草药短缺详情",
           "NPCLine": "下游几户染了急热，配药台上的清热草药已经见底。我听说商队营地的封扣货箱里正压着一批清热草药，南岸渡帮手里似乎也有成色次些的替代货……拜托你，无论哪一条路，只要能把药送到，我立刻配出退热合剂。",
           "OnSelectPredicates": [
@@ -1995,7 +1979,8 @@
         }
       ],
       "ItemOrServiceCoinCost": {
-        "Item_SmuggleToken": 40
+        "Item_SmuggleToken": 40,
+        "Item_BlackMarketHerbs": 60
       },
       "NegotiableGrants": [
         "Item_SmuggleToken",
@@ -2006,7 +1991,7 @@
           "AnchorID": "Anchor_Maren_AskPierRules",
           "ConditionGroups": [],
           "PlayerOptionLabel": "询问暗渡水门与灰市药材的规矩",
-          "NPCLine": "想从南岸水门出河湾，要么花钱买我的渡帮铜牌，要么替黑水渡帮办件顺手的事。至于灰市那批清热草药嘛，价码给够，药和路条都能谈。",
+          "NPCLine": "想从南岸水门出河湾，要么花钱买我的渡帮铜牌，要么替黑水渡帮办件顺手的事。至于灰市那批清热草药嘛，六十枚银币一包——商队那箱货要是进不了药棚，塞拉早晚得按我的规矩买单。",
           "OnSelectPredicates": [
             {
               "Op": "GlobalFactPresent",
@@ -3211,21 +3196,10 @@
       "KeyAnchors": [
         {
           "AnchorID": "Anchor_Lina_AskHerbs",
+          "RelatedQuestID": "Q2_HerbShortage",
           "ConditionGroups": [
             {
               "Predicates": [
-                {
-                  "Op": "GlobalFactPresent",
-                  "TagOrKey": "Fact.BlackRiver.HerbsSecured",
-                  "bNegate": true
-                },
-                {
-                  "Op": "ZoneFlagEquals",
-                  "SubjectID": "Zone_HerbalistShed",
-                  "TagOrKey": "SupplyStatus",
-                  "ExpectedValue": "Restored",
-                  "bNegate": true
-                },
                 {
                   "Op": "ContainerHasItem",
                   "SubjectID": "Player_Inventory",
@@ -3824,7 +3798,7 @@
         "Item_BlackMarketHerbs"
       ],
       "OnDestroyTruthTemplate": "Truth.{ItemID}.Destroyed",
-      "InspectionLead": "烧得正旺的炭火盆，丢进去的纸册与药捆会瞬间化作灰烬。",
+      "InspectionLead": "烧得正旺的炭火盆，丢进去的账册、密信或私货草药都会瞬间化作灰烬——烧毁暗账能替人消灾，烧掉草药也会彻底断掉药源。",
       "InvestigationPrompt": "拨动余烬查验残灰",
       "InvestigationResult": "火盆边缘残留着零星焦黑纸角与草木灰。",
       "InvestigationFactID": "Fact.BlackRiver.BrazierChecked"
@@ -4469,6 +4443,14 @@
             }
           ],
           "InvalidationPredicateGroups": [
+            {
+              "Predicates": [
+                {
+                  "Op": "EntityDead",
+                  "SubjectID": "NPC_HerbalistSera"
+                }
+              ]
+            },
             {
               "Predicates": [
                 {
@@ -6424,6 +6406,10 @@
     "Save.LocationName.Default": "黑河商路",
     "Save.ActiveQuestSummary.Default": "查明黑河商路封锁与暗渡风波",
     "HUD.Compass.TownTitle": "黑河商路 · 十字河湾",
+    "HUD.Map.Title": "黑河镇商路图",
+    "HUD.Map.Subtitle": "BLACKRIVER SURVEY · 区域态势侦测",
+    "HUD.Map.Status": "N 47° · 霜降季",
+    "HUD.QuestLog.Subtitle": "黑河商路 · 当前委托",
     "HUD.Compass.Curfew": "哨卡戒严：官道凭特许状，水路凭渡帮铜牌",
     "Interact.Default.DisplayName": "交互实体",
     "Interact.Default.Verb": "交互",

@@ -13,7 +13,8 @@ namespace CWCharacterSheetModelBuilder
 		const UCWSpecialStatsComponent* Stats,
 		int32 BountyAmount,
 		int32 CoinsAmount,
-		bool bKnowsPoison,
+		const FString& EvidenceStatusLine,
+		bool bHasConfirmedEvidence,
 		bool bExonerated,
 		FCWCharacterSheetViewModel& OutModel);
 
@@ -22,6 +23,6 @@ namespace CWCharacterSheetModelBuilder
 		int32 BountyAmount,
 		FCWCharacterSheetViewModel& OutModel)
 	{
-		Fill(Stats, BountyAmount, 0, false, false, OutModel);
+		Fill(Stats, BountyAmount, 0, FString(), false, false, OutModel);
 	}
 }

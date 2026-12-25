@@ -9,6 +9,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Simulation/CWSpecialStatsComponent.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWWorldState.h"
 
 namespace
@@ -54,12 +55,26 @@ void UCWHUDCharacterSheetController::BuildViewModel(
 		? WorldState->GetItemCount(
 			FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")))
 		: 0;
-	const bool bKnowsPoison = WorldState && WorldState->IsNPCBeliefTrue(
-		FName(TEXT("Player")), FName(TEXT("Belief.Player.PoisonIsAconite")));
+	FString EvidenceLine;
+	bool bHasConfirmedEvidence = false;
+	if (WorldState)
+	{
+		if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World))
+		{
+			const FString EvKeyStr = Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey"));
+			if (!EvKeyStr.IsEmpty())
+			{
+				bHasConfirmedEvidence = WorldState->IsNPCBeliefTrue(FName(TEXT("Player")), FName(*EvKeyStr));
+				EvidenceLine = bHasConfirmedEvidence
+					? Reg->GetMetadataString(TEXT("HUD.Character.EvidenceConfirmed"), TEXT("✔ 已查明关键样本成分"))
+					: Reg->GetMetadataString(TEXT("HUD.Character.EvidencePending"), TEXT("• 尚有可疑样本待查证"));
+			}
+		}
+	}
 	const bool bExonerated = WorldState
 		&& WorldState->IsWorldTruthTrue(FName(TEXT("Truth.Player.Exonerated")));
 	CWCharacterSheetModelBuilder::Fill(
-		Stats, BountyAmount, CoinsAmount, bKnowsPoison, bExonerated, OutModel);
+		Stats, BountyAmount, CoinsAmount, EvidenceLine, bHasConfirmedEvidence, bExonerated, OutModel);
 }
 
 bool UCWHUDCharacterSheetController::RequestAllocateStat(FName StatName)

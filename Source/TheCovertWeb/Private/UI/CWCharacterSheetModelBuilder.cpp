@@ -12,7 +12,8 @@ namespace CWCharacterSheetModelBuilder
 		const UCWSpecialStatsComponent* Stats,
 		int32 BountyAmount,
 		int32 CoinsAmount,
-		bool bKnowsPoison,
+		const FString& EvidenceStatusLine,
+		bool bHasConfirmedEvidence,
 		bool bExonerated,
 		FCWCharacterSheetViewModel& OutModel)
 	{
@@ -212,15 +213,19 @@ namespace CWCharacterSheetModelBuilder
 		OutModel.ReputationTitleColor = OutModel.bWanted
 			? CWUITheme::VitalDanger : CWUITheme::GoldTitle;
 
-		FString PerkLine = bKnowsPoison
-			? TEXT("✔ [毒理实证] 已掌握乌头碱投毒真相")
-			: TEXT("• [未解之谜] 毒药成分尚待鉴明");
+		FString PerkLine = EvidenceStatusLine;
 		if (bExonerated)
 		{
-			PerkLine += TEXT("   ✔ [特许通行]");
+			PerkLine = PerkLine.IsEmpty()
+				? TEXT("✔ [特许通行]")
+				: (PerkLine + TEXT("   ✔ [特许通行]"));
+		}
+		if (PerkLine.IsEmpty())
+		{
+			PerkLine = TEXT("• 暂无特殊通缉豁免或查证标记");
 		}
 		OutModel.TraitText = FText::FromString(PerkLine);
-		OutModel.TraitColor = bKnowsPoison ? CWUITheme::VitalAP : CWUITheme::TextSecondary;
+		OutModel.TraitColor = (bHasConfirmedEvidence || bExonerated) ? CWUITheme::VitalAP : CWUITheme::TextSecondary;
 		OutModel.FooterText = FText::FromString(
 			TEXT("[K] 关闭档案  ·  [I] 打开行囊  ·  [ESC] 返回游戏"));
 	}

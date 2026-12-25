@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Simulation/CWSpecialStatsComponent.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWWorldState.h"
 #include "UI/CWCharacterSheetWidget.h"
 
@@ -112,7 +113,8 @@ void UCWCharacterSheetController::BuildViewModel(FCWCharacterSheetViewModel& Out
 	}
 	int32 BountyAmount = 0;
 	int32 CoinsAmount = 0;
-	bool bKnowsPoison = false;
+	FString EvidenceLine;
+	bool bHasConfirmedEvidence = false;
 	bool bExonerated = false;
 	if (APlayerController* PC = View ? View->GetOwningPlayer() : nullptr)
 	{
@@ -125,8 +127,17 @@ void UCWCharacterSheetController::BuildViewModel(FCWCharacterSheetViewModel& Out
 					BountyAmount = WS->GetBounty(FName(TEXT("Player")));
 					CoinsAmount = WS->GetItemCount(
 						FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")));
-					bKnowsPoison = WS->IsNPCBeliefTrue(
-						FName(TEXT("Player")), FName(TEXT("Belief.Player.PoisonIsAconite")));
+					if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World))
+					{
+						const FString EvKeyStr = Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey"));
+						if (!EvKeyStr.IsEmpty())
+						{
+							bHasConfirmedEvidence = WS->IsNPCBeliefTrue(FName(TEXT("Player")), FName(*EvKeyStr));
+							EvidenceLine = bHasConfirmedEvidence
+								? Reg->GetMetadataString(TEXT("HUD.Character.EvidenceConfirmed"), TEXT("✔ 已查明关键样本成分"))
+								: Reg->GetMetadataString(TEXT("HUD.Character.EvidencePending"), TEXT("• 尚有可疑样本待查证"));
+						}
+					}
 					bExonerated = WS->IsWorldTruthTrue(FName(TEXT("Truth.Player.Exonerated")));
 				}
 			}
@@ -134,7 +145,7 @@ void UCWCharacterSheetController::BuildViewModel(FCWCharacterSheetViewModel& Out
 	}
 
 	CWCharacterSheetModelBuilder::Fill(
-		Stats, BountyAmount, CoinsAmount, bKnowsPoison, bExonerated, OutModel);
+		Stats, BountyAmount, CoinsAmount, EvidenceLine, bHasConfirmedEvidence, bExonerated, OutModel);
 }
 
 bool UCWCharacterSheetController::RequestAllocateStat(FName StatName)

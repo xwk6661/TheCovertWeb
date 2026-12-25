@@ -329,12 +329,17 @@ int32 UCWCausalOntologyLibrary::EvaluateCausalEvidenceWeight(
 	// 将玩家已自主/外部查明的公开认知与内容包登记的因果线索自动纳入隐式举证权重
 	if (WS)
 	{
-		if (WS->IsNPCBeliefTrue(FName(TEXT("Player")), FName(TEXT("Belief.Player.PoisonIsAconite"))))
-		{
-			UniqueEvidence.Add(FName(TEXT("Belief.Player.PoisonIsAconite")));
-		}
 		if (const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(WS))
 		{
+			const FString SubstanceKeyStr = Registry->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey"));
+			if (!SubstanceKeyStr.IsEmpty())
+			{
+				const FName SubstanceKey(*SubstanceKeyStr);
+				if (WS->IsNPCBeliefTrue(FName(TEXT("Player")), SubstanceKey))
+				{
+					UniqueEvidence.Add(SubstanceKey);
+				}
+			}
 			for (const FCWContentEvidenceWeightRule& Rule : Registry->GetEvidenceWeightRules())
 			{
 				if ((Rule.SuspectNPCID.IsNone() || Rule.SuspectNPCID == SuspectNPCID) && WS->HasGlobalFact(Rule.FactID))

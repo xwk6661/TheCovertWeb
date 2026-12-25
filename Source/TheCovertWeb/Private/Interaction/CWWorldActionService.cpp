@@ -168,41 +168,44 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 			const int32 CurInt = Stats->Intelligence;
 			const int32 CurObs = Stats->GetObservation();
 			const int32 CurLvl = Stats->CharacterLevel;
-			const FName PoisonBeliefKey(TEXT("Belief.Player.PoisonIsAconite"));
-			const bool bAlreadyKnown = GM->WorldState->IsNPCBeliefTrue(PlayerID, PoisonBeliefKey);
+			const FString ConfiguredKey = Registry ? Registry->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey")) : FString();
+			const FName SubstanceBeliefKey = ConfiguredKey.IsEmpty()
+				? FName(*FString::Printf(TEXT("Belief.Player.Analyzed_%s"), *ItemID.ToString()))
+				: FName(*ConfiguredKey);
+			const bool bAlreadyKnown = GM->WorldState->IsNPCBeliefTrue(PlayerID, SubstanceBeliefKey);
 			if (bAlreadyKnown || CurInt >= 7 || CurObs >= 45 || CurLvl >= 2)
 			{
 				if (!bAlreadyKnown)
 				{
-					GM->WorldSimulation->SetIsolatedNPCBelief(PlayerID, PoisonBeliefKey, TEXT("true"),
+					GM->WorldSimulation->SetIsolatedNPCBelief(PlayerID, SubstanceBeliefKey, TEXT("true"),
 						1.0f, ECWBeliefSource::PhysicalInspection, PlayerID);
-					FCWSemanticEntry PoisonFact;
-					PoisonFact.EntryID = PoisonBeliefKey;
-					PoisonFact.PayloadType = ECWPayloadType::Clue;
-					PoisonFact.DisplayName = FText::FromString(TEXT("鉴毒结论：样本含致命生物碱剧毒"));
-					PoisonFact.AtomicTuple.CategoryTag = FGameplayTag::RequestGameplayTag(FName(TEXT("Cat.Clue")), false);
-					PoisonFact.AtomicTuple.SubjectEntityID = PlayerID;
-					PoisonFact.AtomicTuple.ActionOrEffectTag = FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Service.Performed")), false);
-					PoisonFact.AtomicTuple.ObjectEntityID = ItemID;
-					GM->WorldSimulation->AddGlobalFact(PoisonFact);
+					FCWSemanticEntry SubstanceFact;
+					SubstanceFact.EntryID = SubstanceBeliefKey;
+					SubstanceFact.PayloadType = ECWPayloadType::Clue;
+					SubstanceFact.DisplayName = FText::FromString(FString::Printf(TEXT("检验结论：已查明【%s】异常成分"), *ItemSpec->DisplayName));
+					SubstanceFact.AtomicTuple.CategoryTag = FGameplayTag::RequestGameplayTag(FName(TEXT("Cat.Clue")), false);
+					SubstanceFact.AtomicTuple.SubjectEntityID = PlayerID;
+					SubstanceFact.AtomicTuple.ActionOrEffectTag = FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Service.Performed")), false);
+					SubstanceFact.AtomicTuple.ObjectEntityID = ItemID;
+					GM->WorldSimulation->AddGlobalFact(SubstanceFact);
 					Stats->AddXP(35);
 					Stats->OnSpecialStatsChanged.Broadcast();
 				}
 				OutResult.bOpenDocument = true;
-				OutResult.DocumentTitle = FText::FromString(FString::Printf(TEXT("【随身药理自检：%s】"), *ItemSpec->DisplayName));
+				OutResult.DocumentTitle = FText::FromString(FString::Printf(TEXT("【随身检验记录：%s】"), *ItemSpec->DisplayName));
 				OutResult.DocumentContent = FText::FromString(FString::Printf(
-					TEXT("【自行鉴毒成功】（智力 %d / 观察 %d / 等级 %d）\n\n经细察瓶底沉积结晶并嗅闻辨识，确认样本确含高纯度致命生物碱剧毒！"),
+					TEXT("【自主检验成功】（智力 %d / 观察 %d / 等级 %d）\n\n经细察样本残留特征并比对辨识，已确认其中含有异常违禁成分。"),
 					CurInt, CurObs, CurLvl));
 				OutResult.NotificationMsg = bAlreadyKnown
-					? TEXT("【复检物证】样本确含致命生物碱剧毒。")
-					: TEXT("【药理鉴识成功】自主查明剧毒成分！获得关键线索与 35 XP！");
+					? TEXT("【复检物证】已确认样本内异常成分。")
+					: TEXT("【检验成功】自主查明样本异常成分！获得关键线索与 35 XP！");
 				OutResult.NotificationColor = FLinearColor(0.28f, 0.96f, 0.65f);
 				OutResult.NotificationDuration = 4.5f;
 			}
 			else
 			{
 				OutResult.NotificationMsg = FString::Printf(
-					TEXT("【药理鉴识不足】样本异味刺鼻（当前智力 %d / 观察 %d / 等级 %d，需 智力≥7 或 观察≥45 或 等级≥2，亦可委托专精药商鉴定）。"),
+					TEXT("【检验受限】样本特征可疑（当前智力 %d / 观察 %d / 等级 %d，需 智力≥7 或 观察≥45 或 等级≥2，亦可委托专精人物鉴定）。"),
 					CurInt, CurObs, CurLvl);
 				OutResult.NotificationColor = FLinearColor(1.0f, 0.78f, 0.25f);
 				OutResult.NotificationDuration = 5.0f;
@@ -246,8 +249,18 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 		if (UCWCausalOntologyLibrary::HasCausalProperty(ItemID, ECWCausalProperty::HighValue) &&
 			UCWCausalOntologyLibrary::HasCausalProperty(ItemID, ECWCausalProperty::OfficialSeal))
 		{
-			const bool bHasLockpick = GM->WorldState->HasItem(PlayerInvID, FName(TEXT("Item_LockpickSet")), 1) ||
-				GM->WorldState->HasItem(PlayerInvID, FName(TEXT("Item_Lockpick")), 1);
+			bool bHasLockpick = false;
+			if (const FCWItemStackContainer* Bag = GM->WorldState->FindContainer(PlayerInvID))
+			{
+				for (const FCWItemStack& Stk : Bag->Stacks)
+				{
+					if (Stk.Count > 0 && UCWCausalOntologyLibrary::HasCausalProperty(Stk.ItemID, ECWCausalProperty::LockpickTool))
+					{
+						bHasLockpick = true;
+						break;
+					}
+				}
+			}
 			if (bHasLockpick && (Stats->Agility >= 6 || Stats->GetLockpick() >= 40 || Stats->GetSleight() >= 40))
 			{
 				const FName PeekTruth(*FString::Printf(TEXT("Truth.Player.Peeked_%s"), *ItemID.ToString()));
@@ -384,7 +397,7 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 	}
 	else if (ItemID == FName(TEXT("Item_PlayerCoins")) || ItemID == FName(TEXT("Item_GoldCoin")))
 	{
-		OutResult.NotificationMsg = FString::Printf(TEXT("【行囊钱币】共计 %d 枚，可用于向草药商购买道具、打点暗道或与商贩交易。"), Inv->Stacks[ItemIndex].Count);
+		OutResult.NotificationMsg = FString::Printf(TEXT("【行囊钱币】共计 %d 枚，可用于与各方交易、打点关口或购买补给。"), Inv->Stacks[ItemIndex].Count);
 		OutResult.NotificationColor = FLinearColor(1.0f, 0.85f, 0.25f);
 		OutResult.NotificationDuration = 3.5f;
 		return OutResult;

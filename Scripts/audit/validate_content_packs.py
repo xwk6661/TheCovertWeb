@@ -774,6 +774,7 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
     anchor_allowed = {
         "AnchorID",
         "ParentAnchorID",
+        "RelatedQuestID",
         "ConditionGroups",
         "PlayerOptionLabel",
         "RequiredSkillName",
@@ -949,6 +950,9 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
             parent_id = _expect(anchor, "ParentAnchorID", str, anchor_path, report)
             if _nonempty(anchor_id) and _nonempty(parent_id):
                 anchor_parent_map[anchor_id] = (parent_id, anchor_path)
+            related_quest = _expect(anchor, "RelatedQuestID", str, anchor_path, report)
+            if _nonempty(related_quest) and ids.quests and related_quest not in ids.quests:
+                report.error(f"{anchor_path}.RelatedQuestID", f"unknown quest {related_quest!r}")
             validate_predicate_groups(
                 anchor.get("ConditionGroups"),
                 f"{anchor_path}.ConditionGroups",

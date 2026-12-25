@@ -7,6 +7,7 @@
 #include "Core/CWHUD.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "UI/CWUIKitMap.h"
@@ -118,7 +119,10 @@ void UCWQuestLogController::BuildViewModel(
 	OutModel.bVisible = bOpen;
 	OutModel.BrandText = FText::FromString(TEXT("THE COVERT WEB // 任务"));
 	OutModel.TitleText = FText::FromString(TEXT("任务日志"));
-	OutModel.SubtitleText = FText::FromString(TEXT("黑河商路 · 当前委托"));
+	const FString QuestSubtitle = HUD
+		? UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.QuestLog.Subtitle")), TEXT("当前委托与线索"))
+		: TEXT("当前委托与线索");
+	OutModel.SubtitleText = FText::FromString(QuestSubtitle);
 	OutModel.EmptyText = FText::FromString(TEXT("当前没有进行中的任务。"));
 	OutModel.FooterText = FText::FromString(TEXT("[J / Esc] 关闭任务日志"));
 	OutModel.StatusText = FText::FromString(TEXT("共 0 项任务"));

@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Simulation/CWCausalOntologyLibrary.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldState.h"
 #include "UI/CWInventoryScreenWidget.h"
@@ -231,10 +232,12 @@ void UCWInventoryController::Refresh(ACWHUD* InHUD)
 			TradeFlag));
 		Inspector.DescriptionText = SelectedMeta.Description;
 		Inspector.bShowDescriptionTitle = true;
-		Inspector.bShowUseButton = SelectedMeta.bUsable;
+		Inspector.bShowUseButton = SelectedMeta.bUsable || SelectedMeta.bReadable;
+		const bool bIsUnknownSubstance = UCWCausalOntologyLibrary::HasCausalProperty(
+			SelectedStack.ItemID, ECWCausalProperty::UnknownSubstance);
 		const TCHAR* ActionLabel = SelectedMeta.bReadable
 			? TEXT("研读全文")
-			: (SelectedStack.ItemID == FName(TEXT("Item_SedativeVial"))
+			: (bIsUnknownSubstance
 				? TEXT("自主鉴毒 / 审视")
 				: TEXT("使用 / 消耗"));
 		Inspector.UseButtonText = FText::FromString(ActionLabel);

@@ -4,6 +4,7 @@
 
 #include "Core/CWHUD.h"
 #include "GameFramework/Pawn.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "UI/CWUITheme.h"
 
 namespace
@@ -29,9 +30,18 @@ void UCWMapController::BuildViewModel(ACWHUD* HUD, bool bOpen, FCWMapViewModel& 
 	OutModel = FCWMapViewModel();
 	OutModel.bVisible = bOpen;
 	OutModel.BrandText = FText::FromString(TEXT("THE COVERT WEB // 地图"));
-	OutModel.TitleText = FText::FromString(TEXT("黑河镇商路图"));
-	OutModel.SubtitleText = FText::FromString(TEXT("BLACKRIVER SURVEY · 北境商路侦测"));
-	OutModel.StatusText = FText::FromString(TEXT("N 47° · 霜降季"));
+	const FString MapTitle = HUD
+		? UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.Map.Title")), TEXT("区域态势图"))
+		: TEXT("区域态势图");
+	const FString MapSubtitle = HUD
+		? UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.Map.Subtitle")), TEXT("AREA SURVEY · 区域态势"))
+		: TEXT("AREA SURVEY · 区域态势");
+	const FString MapStatus = HUD
+		? UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.Map.Status")), TEXT(""))
+		: TEXT("");
+	OutModel.TitleText = FText::FromString(MapTitle);
+	OutModel.SubtitleText = FText::FromString(MapSubtitle);
+	OutModel.StatusText = FText::FromString(MapStatus);
 	OutModel.StatusColor = CWUITheme::GoldTitle;
 	OutModel.LegendTitleText = FText::FromString(TEXT("地标索引"));
 	OutModel.LegendSubtitleText = FText::FromString(TEXT("TRACKED LOCATIONS"));

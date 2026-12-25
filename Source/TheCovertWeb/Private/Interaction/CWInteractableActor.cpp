@@ -15,6 +15,7 @@
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
+#include "Simulation/CWCausalOntologyLibrary.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpatialRegistrySubsystem.h"
 #include "Simulation/Quest/CWPreemptiveFactTracker.h"
@@ -323,6 +324,22 @@ bool ACWInteractableActor::HasRequiredFact(const UCWWorldSimulation* Sim) const
 	return false;
 }
 
+static bool HasPlayerLockpickTool(const UCWWorldState* State)
+{
+	if (!State) { return false; }
+	if (const FCWItemStackContainer* Bag = State->FindContainer(FName(TEXT("Player_Inventory"))))
+	{
+		for (const FCWItemStack& Stack : Bag->Stacks)
+		{
+			if (Stack.Count > 0 && UCWCausalOntologyLibrary::HasCausalProperty(Stack.ItemID, ECWCausalProperty::LockpickTool))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool ACWInteractableActor::HasRequiredKey(const UCWWorldSimulation* Sim) const
 {
 	if (RequiredKeyID.IsNone() || !Sim || !Sim->AuthoritativeState)
@@ -334,16 +351,7 @@ bool ACWInteractableActor::HasRequiredKey(const UCWWorldSimulation* Sim) const
 	{
 		for (const FCWItemStack& Stack : PlayerInv->Stacks)
 		{
-			if (Stack.Count <= 0)
-			{
-				continue;
-			}
-			if (Stack.ItemID == RequiredKeyID)
-			{
-				return true;
-			}
-			// 马厩后院出口门同时接受“裁判官皇家通行手谕”合法放行
-			if (InteractableID == FName(TEXT("Gate_StableExit")) && Stack.ItemID == FName(TEXT("Item_RoyalPass")))
+			if (Stack.Count > 0 && Stack.ItemID == RequiredKeyID)
 			{
 				return true;
 			}
@@ -359,14 +367,8 @@ bool ACWInteractableActor::CanStealthBypass(const ACWCharacter* Interactor, cons
 		return false;
 	}
 
-	const bool bHasLockpickItem = bAllowLockpickItem && Sim && Sim->AuthoritativeState &&
-		(Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Item_LockpickSet")), 1) ||
-		 Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Item_Lockpick_Kit")), 1));
-	const bool bHasGateBypassClue = bAllowLockpickItem && Sim && Sim->AuthoritativeState &&
-		(Sim->AuthoritativeState->HasGlobalFact(FName(TEXT("Clue_Secret_Ledger"))) ||
-		 Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Clue_Secret_Ledger"))) ||
-		 Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("item_chest_key"))));
-	if (!bHasLockpickItem && !bHasGateBypassClue)
+	const bool bHasLockpickItem = bAllowLockpickItem && Sim && HasPlayerLockpickTool(Sim->AuthoritativeState);
+	if (!bHasLockpickItem)
 	{
 		return false;
 	}
@@ -412,13 +414,14 @@ bool ACWInteractableActor::CanInteract(ACWCharacter* Interactor, FString& OutFai
 
 	if (IsGateLikeType() && bIsLocked)
 	{
+		const FName GateTruthKey(*FString::Printf(TEXT("Truth.GateUnlocked.%s"), *InteractableID.ToString()));
 		if (bRequireStealthCrouch && Interactor && !Interactor->IsInStealthMode())
 		{
 			if (const UCWWorldSimulation* Sim = ResolveWorldSimulation())
 			{
-				if (!Sim->AuthoritativeState || !Sim->AuthoritativeState->IsWorldTruthTrue(FName(TEXT("Truth.Vent.Unlocked"))))
+				if (!Sim->AuthoritativeState || !Sim->AuthoritativeState->IsWorldTruthTrue(GateTruthKey))
 				{
-					OutFailReason = TEXT("通道狭小隐蔽，需潜行蹲伏 [Ctrl/C] 或先通过情报解锁通风口！");
+					OutFailReason = TEXT("通道狭小隐蔽，需潜行蹲伏 [Ctrl/C] 或先解锁通道！");
 					return false;
 				}
 			}
@@ -426,22 +429,16 @@ bool ACWInteractableActor::CanInteract(ACWCharacter* Interactor, FString& OutFai
 
 		if (const UCWWorldSimulation* Sim = ResolveWorldSimulation())
 		{
-			const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(this);
-			const FString VentGateStr = Reg ? Reg->GetMetadataString(TEXT("VentGateID")) : FString();
-			const bool bIsVentProp = PropTags.Contains(FName(TEXT("Prop.VentGate"))) || (!VentGateStr.IsEmpty() && InteractableID == FName(*VentGateStr));
-			const FName GateTruthKey(*FString::Printf(TEXT("Truth.GateUnlocked.%s"), *InteractableID.ToString()));
-			const bool bVentUnlocked = bIsVentProp && Sim->AuthoritativeState &&
-				Sim->AuthoritativeState->IsWorldTruthTrue(FName(TEXT("Truth.Vent.Unlocked")));
 			const bool bGateTruthUnlocked = Sim->AuthoritativeState && Sim->AuthoritativeState->IsWorldTruthTrue(GateTruthKey);
-			if (bVentUnlocked || bGateTruthUnlocked || HasRequiredFact(Sim) || HasRequiredKey(Sim) || CanStealthBypass(Interactor, Sim))
+			if (bGateTruthUnlocked || HasRequiredFact(Sim) || HasRequiredKey(Sim) || CanStealthBypass(Interactor, Sim))
 			{
 				return true;
 			}
 		}
 
 		OutFailReason = bAllowLockpickItem
-			? TEXT("门禁紧闭，需持有对应钥匙、NPC 授权放行，或潜行持【万能开锁工具】避开视线撬锁！")
-			: TEXT("门锁严密加封无法撬开，需持有对应钥匙、通行手谕或由相关 NPC 授权放行！");
+			? TEXT("门禁紧闭，需持有对应钥匙、授权放行，或潜行持开锁工具避开视线撬锁！")
+			: TEXT("门锁严密加封无法撬开，需持有对应钥匙、通行凭证或由相关人物授权放行！");
 		return false;
 	}
 
@@ -449,8 +446,7 @@ bool ACWInteractableActor::CanInteract(ACWCharacter* Interactor, FString& OutFai
 	{
 		if (const UCWWorldSimulation* Sim = ResolveWorldSimulation())
 		{
-			const bool bHasLockpick = bAllowLockpickItem && Sim->AuthoritativeState &&
-				Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Item_LockpickSet")), 1);
+			const bool bHasLockpick = bAllowLockpickItem && HasPlayerLockpickTool(Sim->AuthoritativeState);
 			if (!HasRequiredKey(Sim) && !bHasLockpick)
 			{
 				OutFailReason = FString::Printf(TEXT("宝箱上锁，需要【%s】或开锁工具！"),
@@ -479,10 +475,11 @@ void ACWInteractableActor::EnsureContainerInitialized(UCWWorldSimulation* Sim)
 			PrimaryStack.ItemID = ContainedItemID;
 			PrimaryStack.Count = ContainedItemCount;
 			PrimaryStack.UnitWeight = ContainedItemWeight;
-			PrimaryStack.UnitValue = (ContainedItemID == FName(TEXT("Item_Silver_Candlestick"))) ? 85 : 25;
+			const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this);
+			const FCWContentItemSpec* ItemSpec = Registry ? Registry->FindItemSpec(ContainedItemID) : nullptr;
+			PrimaryStack.UnitValue = ItemSpec ? ItemSpec->UnitValue : 25;
 			PrimaryStack.bIsStolen = bContainedItemStolen;
 			PrimaryStack.OriginalOwnerID = ContainedItemOwnerID;
-			const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this);
 			PrimaryStack.bCanPlant = Registry ? Registry->CanPlantItem(ContainedItemID) : false;
 			Sim->AddItemStack(SourceChestID, PrimaryStack);
 		}
@@ -683,8 +680,7 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 						FLinearColor(0.45f, 0.95f, 0.55f), 3.0f);
 				}
 			}
-			else if (bAllowLockpickItem && Sim->AuthoritativeState &&
-				Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Item_LockpickSet")), 1))
+			else if (bAllowLockpickItem && HasPlayerLockpickTool(Sim->AuthoritativeState))
 			{
 				bIsLocked = false;
 				UCWPreemptiveFactTracker::CaptureBreakInFact(Sim, InteractableID, DisplayName);
@@ -895,14 +891,7 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 		bool bUnlockedByStealth = false;
 		if (bIsLocked && Sim && !HasRequiredFact(Sim))
 		{
-			const bool bHasRoyalPassForStable = (InteractableID == FName(TEXT("Gate_StableExit"))) &&
-				Sim->AuthoritativeState &&
-				Sim->AuthoritativeState->HasItem(FName(TEXT("Player_Inventory")), FName(TEXT("Item_RoyalPass")), 1);
-			if (bHasRoyalPassForStable)
-			{
-				bUnlockedByKey = true;
-			}
-			else if (HasRequiredKey(Sim) && Sim->RemoveItemStack(FName(TEXT("Player_Inventory")), RequiredKeyID, 1))
+			if (HasRequiredKey(Sim) && Sim->RemoveItemStack(FName(TEXT("Player_Inventory")), RequiredKeyID, 1))
 			{
 				bUnlockedByKey = true;
 				if (Sim->AuthoritativeState)
