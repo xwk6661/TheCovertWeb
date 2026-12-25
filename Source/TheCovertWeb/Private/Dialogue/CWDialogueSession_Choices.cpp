@@ -49,27 +49,50 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 
-	// 1. 询问近况与局势
+	const UCWNPCCognitiveComponent* RootCog = NPC->GetCognitiveComponent();
+	const bool bCrisisTop = RootCog && RootCog->IsHighPriorityEventGreeting();
+	const int32 RootBounty = WS ? WS->GetBounty(FName(TEXT("Player"))) : 0;
+	const bool bWantedAuthTop = WS && CWDialogueHelper::IsPlayerWanted(WS) && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags) && RootBounty > 0;
+	const TArray<FCWDynamicInteractionHook> PreActiveHooks = (QuestWeb && WS) ? QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg) : TArray<FCWDynamicInteractionHook>();
+
+	// 0. 通缉态权威角色：把缴纳赏金销案直接置顶，避免玩家以为只能从子菜单才能销案
+	if (bWantedAuthTop)
+	{
+		FCWDialogueChoice PayTop;
+		PayTop.ChoiceID = FName(TEXT("Dyn_Action_PayBounty"));
+		const FString PayFmt = Reg ? Reg->GetMetadataString(FName(TEXT("Dialogue.Wanted.PayBounty")), TEXT("[销案：缴纳 %d 枚银币消除通缉]")) : TEXT("[销案：缴纳 %d 枚银币消除通缉]");
+		const FString BountyStr = FString::FromInt(RootBounty);
+		PayTop.ChoiceText = FText::FromString(PayFmt.Contains(TEXT("%d")) ? PayFmt.Replace(TEXT("%d"), *BountyStr) : FString::Printf(TEXT("%s (%s)"), *PayFmt, *BountyStr));
+		PayTop.RequiredMinCoins = RootBounty;
+		PayTop.EffectiveCoinCost = RootBounty;
+		Result.Add(PayTop);
+	}
+
+	auto AppendDynamicOptions = [&]()
+	{
+		for (int32 OptIdx = 0; OptIdx < DynamicAIOptions.Num(); ++OptIdx)
+		{
+			const FString& OptLabel = DynamicAIOptions[OptIdx];
+			if (OptLabel.IsEmpty() || CWDialogueHelper::ShouldSuppressDuplicateAIOption(OptLabel, Reg, PreActiveHooks))
+			{
+				continue;
+			}
+			FCWDialogueChoice DynOpt;
+			DynOpt.ChoiceID = FName(*FString::Printf(TEXT("AIDyn_%d"), OptIdx));
+			DynOpt.ChoiceText = FText::FromString(OptLabel);
+			Result.Add(DynOpt);
+		}
+	};
+
+	// 1. 高危事件（命案/毁证/失败）时动态危机追问置顶；常规语境“探询近况”在先
+	if (bCrisisTop) { AppendDynamicOptions(); }
 	{
 		FCWDialogueChoice AskStatus;
 		AskStatus.ChoiceID = FName(TEXT("Dyn_AskStatus"));
 		AskStatus.ChoiceText = FText::FromString(TEXT("探询近况与当前局势"));
 		Result.Add(AskStatus);
 	}
-
-	// 1.5 由 AI 结合当前世界状态、人物关系与可见物品动态生成的追问/回应选项
-	for (int32 OptIdx = 0; OptIdx < DynamicAIOptions.Num(); ++OptIdx)
-	{
-		const FString& OptLabel = DynamicAIOptions[OptIdx];
-		if (OptLabel.IsEmpty())
-		{
-			continue;
-		}
-		FCWDialogueChoice DynOpt;
-		DynOpt.ChoiceID = FName(*FString::Printf(TEXT("AIDyn_%d"), OptIdx));
-		DynOpt.ChoiceText = FText::FromString(OptLabel);
-		Result.Add(DynOpt);
-	}
+	if (!bCrisisTop) { AppendDynamicOptions(); }
 
 	// 2. 策划关键叙事锚点（KeyAnchors，归属任务终结自动隐藏，再按 ConditionGroups 实时求值）
 	if (Reg)
@@ -271,8 +294,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	{
 		FCWDialogueChoice SubmenuEntry;
 		SubmenuEntry.ChoiceID = SubmenuEvidenceActionsID;
-		SubmenuEntry.ChoiceText = FText::FromString(FString::Printf(
-			TEXT("出示物证 / 指证与交涉行动… (%d)"), SecondaryActions.Num()));
+		SubmenuEntry.ChoiceText = FText::FromString(CWDialogueHelper::BuildSubmenuEntryLabel(SecondaryActions));
 		SubmenuEntry.bIsSubmenuNavigation = true;
 		Result.Add(SubmenuEntry);
 	}
@@ -308,6 +330,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	{
 		if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(PlayerInv))
 		{
+			const FCWSceneNPCSpec* PresentSpec = Reg ? Reg->FindNPCSpec(NPCID) : nullptr;
+			const TArray<CWDialogueHelper::FCWItemHandoffInfo> ActiveHandoffs = (Reg)
+				? CWDialogueHelper::ResolveAllActiveItemHandoffs(WS, Reg, NPCID, PresentSpec ? PresentSpec->FactionTag : FName())
+				: TArray<CWDialogueHelper::FCWItemHandoffInfo>();
 			TSet<FName> SeenItems;
 			for (const FCWItemStack& Stk : PlayerBag->Stacks)
 			{
@@ -315,13 +341,9 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				{
 					continue;
 				}
-				if (const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(Stk.ItemID) : nullptr)
+				if (!CWDialogueHelper::ShouldShowInPresentSubmenu(Reg, Stk.ItemID, ActiveHandoffs))
 				{
-					if (ItemSpec->Category == ECWItemCategory::Consumable
-						&& ItemSpec->Rarity != ECWItemRarity::KeyItem)
-					{
-						continue;
-					}
+					continue;
 				}
 				if (SeenItems.Contains(Stk.ItemID))
 				{
@@ -598,18 +620,18 @@ bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallb
 
 	const CWDialogueHelper::FCWItemHandoffInfo Handoff =
 		CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPC->NPCID, MyFaction);
-	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
+	if (!Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName);
 		return true;
 	}
-	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
+	if (!Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"),
 			*Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
 		return true;
 	}
-	if (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook)
+	if (!Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook)
 	{
 		OutFallbackGreeting = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName);
 		return true;

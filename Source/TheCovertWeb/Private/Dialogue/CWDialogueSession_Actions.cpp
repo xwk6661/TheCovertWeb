@@ -206,27 +206,22 @@ bool UCWDialogueSession::ExecuteAnchorChoice(
 	FString& OutLine,
 	ECWEmotion& OutMood)
 {
-	if (!Reg || !NPC)
-	{
-		return false;
-	}
+	if (!Reg || !NPC) { return false; }
 	ChoicesTaken.Add(Choice.ChoiceID);
 	if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPC->NPCID))
 	{
 		for (const FCWContentDialogueAnchorSpec& Anchor : Spec->KeyAnchors)
 		{
-			if (Anchor.AnchorID == AnchorID)
+			if (Anchor.AnchorID != AnchorID) { continue; }
+			OutLine = Anchor.NPCLine;
+			if (GM && GM->WorldSimulation)
 			{
-				OutLine = Anchor.NPCLine;
-				if (GM && GM->WorldSimulation)
+				for (const FCWStructuredPredicate& Eff : Anchor.OnSelectPredicates)
 				{
-					for (const FCWStructuredPredicate& Eff : Anchor.OnSelectPredicates)
-					{
-						CWDialogueHelper::ApplyAnchorPredicateEffect(Eff, NPC->NPCID, GM->WorldSimulation);
-					}
+					CWDialogueHelper::ApplyAnchorPredicateEffect(Eff, NPC->NPCID, GM->WorldSimulation);
 				}
-				break;
 			}
+			break;
 		}
 	}
 	OutMood = ECWEmotion::Cooperative;
@@ -244,69 +239,64 @@ bool UCWDialogueSession::ExecuteHookChoice(
 	FString& OutLine,
 	ECWEmotion& OutMood)
 {
-	if (!QuestWeb || !GM || !GM->WorldSimulation)
+	if (!QuestWeb || !GM || !GM->WorldSimulation) { return false; }
+	UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
+	if (StrategySvc && NPC) { StrategySvc->SetLastMilestoneActorNPC(NPC->NPCID, Choice.ChoiceText.ToString()); }
+	bool bSkillPassed = true;
+	if (!QuestWeb->ExecuteHookSelection(HookID, FName(TEXT("Player")), GM->WorldSimulation, PlayerStats, OutLine, bSkillPassed))
 	{
+		if (StrategySvc) { StrategySvc->SetLastMilestoneActorNPC(NAME_None, FString()); }
 		return false;
 	}
-	UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
 	if (StrategySvc && NPC)
 	{
-		StrategySvc->SetLastMilestoneActorNPC(NPC->NPCID);
-	}
-	bool bSkillPassed = true;
-	if (QuestWeb->ExecuteHookSelection(HookID, FName(TEXT("Player")), GM->WorldSimulation, PlayerStats, OutLine, bSkillPassed))
-	{
-		OutMood = bSkillPassed ? ECWEmotion::Cooperative : ECWEmotion::Defensive;
-		if (bSkillPassed)
+		if (bSkillPassed && !OutLine.IsEmpty())
 		{
-			FString RuleNotification;
-			FLinearColor RuleColor = FLinearColor::White;
-			float RuleDuration = 0.0f;
-			UCWWorldActionService::HandleDialogueWorldEvent(
-				World,
-				HookID,
-				NPC,
-				CachedPlayer.Get(),
-				NAME_None,
-				RuleNotification,
-				RuleColor,
-				RuleDuration,
-				Choice.EffectiveCoinCost);
-			if (!RuleNotification.IsEmpty())
+			StrategySvc->SetLastMilestoneActorNPC(NPC->NPCID, FString::Printf(TEXT("%s：%s"), *Choice.ChoiceText.ToString(), *OutLine));
+		}
+		else if (!bSkillPassed)
+		{
+			StrategySvc->SetLastMilestoneActorNPC(NAME_None, FString());
+		}
+	}
+	OutMood = bSkillPassed ? ECWEmotion::Cooperative : ECWEmotion::Defensive;
+	if (bSkillPassed)
+	{
+		FString RuleNotification;
+		FLinearColor RuleColor = FLinearColor::White;
+		float RuleDuration = 0.0f;
+		UCWWorldActionService::HandleDialogueWorldEvent(
+			World, HookID, NPC, CachedPlayer.Get(), NAME_None,
+			RuleNotification, RuleColor, RuleDuration, Choice.EffectiveCoinCost);
+		if (!RuleNotification.IsEmpty())
+		{
+			UE_LOG(LogCW, Display, TEXT("[DialogueSession] Hook %s 规则交割: %s"), *HookID.ToString(), *RuleNotification);
+		}
+		// 任务交互钩子办结后写入当事方与同阵营近邻的 HookCompleted 局部认知；
+		// 终局任务已由单向因果扩散 1 次合并推理覆写，不再重复并发调用 PrebakeDialogueForNPC 引发风暴或竞态。
+		if (NPC)
+		{
+			const FName HookBeliefKey(*FString::Printf(TEXT("Belief.HookCompleted.%s"), *HookID.ToString()));
+			const FString BeliefVal = TEXT("completed");
+			GM->WorldSimulation->SetIsolatedNPCBelief(NPC->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, FName(TEXT("Player")));
+			const FGameplayTag MyFaction = NPC->SpecialStats ? NPC->SpecialStats->FactionTag : FGameplayTag();
+			if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
 			{
-				UE_LOG(LogCW, Display, TEXT("[DialogueSession] Hook %s 规则交割: %s"),
-					*HookID.ToString(), *RuleNotification);
-			}
-			// 任务交互钩子办结后写入当事方与同阵营近邻的 HookCompleted 局部认知；
-			// 终局任务已由单向因果扩散 1 次合并推理覆写，不再重复并发调用 PrebakeDialogueForNPC 引发风暴或竞态。
-			if (NPC)
-			{
-				const FName HookBeliefKey(*FString::Printf(TEXT("Belief.HookCompleted.%s"), *HookID.ToString()));
-				const FString BeliefVal = TEXT("completed");
-				GM->WorldSimulation->SetIsolatedNPCBelief(NPC->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, FName(TEXT("Player")));
-				const FGameplayTag MyFaction = NPC->SpecialStats ? NPC->SpecialStats->FactionTag : FGameplayTag();
-				if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
+				TArray<ACWNPCCharacter*> Nearby;
+				Spatial->QueryNPCsInRadius(NPC->GetActorLocation(), 950.0f, Nearby, true);
+				for (ACWNPCCharacter* Ally : Nearby)
 				{
-					TArray<ACWNPCCharacter*> Nearby;
-					Spatial->QueryNPCsInRadius(NPC->GetActorLocation(), 950.0f, Nearby, true);
-					for (ACWNPCCharacter* Ally : Nearby)
+					if (!Ally || Ally == NPC || Ally->IsDead()) { continue; }
+					const bool bSameFaction = MyFaction.IsValid() && Ally->SpecialStats && Ally->SpecialStats->FactionTag == MyFaction;
+					if (bSameFaction)
 					{
-						if (!Ally || Ally == NPC || Ally->IsDead())
-						{
-							continue;
-						}
-						const bool bSameFaction = MyFaction.IsValid() && Ally->SpecialStats && Ally->SpecialStats->FactionTag == MyFaction;
-						if (bSameFaction)
-						{
-							GM->WorldSimulation->SetIsolatedNPCBelief(Ally->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, NPC->NPCID);
-						}
+						GM->WorldSimulation->SetIsolatedNPCBelief(Ally->NPCID, HookBeliefKey, BeliefVal, 1.0f, ECWBeliefSource::DirectWitness, NPC->NPCID);
 					}
 				}
 			}
 		}
-		return true;
 	}
-	return false;
+	return true;
 }
 
 bool UCWDialogueSession::ExecutePresentItem(
@@ -432,6 +422,14 @@ bool UCWDialogueSession::ExecutePresentItem(
 			OutMood = ECWEmotion::Cooperative;
 		}
 		else if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient &&
+			Handoff.bSpeakerIsAdverseToHandoff)
+		{
+			OutLine = CWDialogueHelper::QueryRuleLineSafe(GM, NPC->NPCID,
+				FString::Printf(TEXT("Present_%s"), *ItemID.ToString()), RelScore, NPC->DialogueState,
+				TEXT("……这东西你从哪弄来的？少拿这种东西来试探我！"));
+			OutMood = ECWEmotion::Defensive;
+		}
+		else if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient &&
 			(Handoff.bRecipientSameFaction || Handoff.bSpeakerInSameQuest))
 		{
 			OutLine = FString::Printf(
@@ -467,10 +465,7 @@ bool UCWDialogueSession::ExecuteClaim(
 	FString& OutLine,
 	ECWEmotion& OutMood)
 {
-	if (!NPC)
-	{
-		return false;
-	}
+	if (!NPC) { return false; }
 	ChoicesTaken.Add(Choice.ChoiceID);
 	const FString Prefix = FString::Printf(TEXT("Dyn_Claim_%s_"), *NPC->NPCID.ToString());
 	const FName ClaimKey(*ChoiceIDStr.RightChop(Prefix.Len()));
@@ -513,20 +508,11 @@ bool UCWDialogueSession::TryDeliverProactiveGiftOnOpen(
 	FString& InOutOpeningLine)
 {
 	UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
-	if (!NPC || !World || !GM || !GM->WorldSimulation || !Cog || !Cog->HasActiveDealProposal())
-	{
-		return false;
-	}
+	if (!NPC || !World || !GM || !GM->WorldSimulation || !Cog || !Cog->HasActiveDealProposal()) { return false; }
 	const FCWDealProposal Proposal = Cog->ActiveDealProposal;
-	if (Proposal.PlayerGives.Num() > 0 || Proposal.NPCOffers.Num() == 0)
-	{
-		return false;
-	}
+	if (Proposal.PlayerGives.Num() > 0 || Proposal.NPCOffers.Num() == 0) { return false; }
 	FString FailReason;
-	if (!UCWWorldActionService::ExecuteDealProposal(World, Proposal, NPC, FailReason))
-	{
-		return false;
-	}
+	if (!UCWWorldActionService::ExecuteDealProposal(World, Proposal, NPC, FailReason)) { return false; }
 	TArray<FString> GiftNames;
 	for (const FCWContentInteractionEffect& Offer : Proposal.NPCOffers)
 	{
@@ -578,17 +564,10 @@ bool UCWDialogueSession::ExecuteDealTerms(
 	FString& OutLine,
 	ECWEmotion& OutMood)
 {
-	if (!NPC || !GM || !GM->WorldSimulation || !GM->WorldState)
-	{
-		return false;
-	}
+	if (!NPC || !GM || !GM->WorldSimulation || !GM->WorldState) { return false; }
 	UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent();
-	const FString AcceptedTerms = !SessionDealTerms.IsEmpty()
-		? SessionDealTerms
-		: (Cog ? Cog->ActiveDealTerms : FString());
-	const FCWDealProposal EffectiveProposal = SessionDealProposal.IsValidProposal()
-		? SessionDealProposal
-		: (Cog ? Cog->ActiveDealProposal : FCWDealProposal());
+	const FString AcceptedTerms = !SessionDealTerms.IsEmpty() ? SessionDealTerms : (Cog ? Cog->ActiveDealTerms : FString());
+	const FCWDealProposal EffectiveProposal = SessionDealProposal.IsValidProposal() ? SessionDealProposal : (Cog ? Cog->ActiveDealProposal : FCWDealProposal());
 	const int32 AgreedCost = Choice.EffectiveCoinCost;
 	const FName PlayerInv(TEXT("Player_Inventory"));
 

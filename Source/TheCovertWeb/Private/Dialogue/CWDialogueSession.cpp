@@ -85,9 +85,10 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	const bool bWantedAuthority = InNPC && StartGM && StartGM->WorldState
 		&& CWDialogueHelper::IsPlayerWanted(StartGM->WorldState)
 		&& CWDialogueHelper::IsNPCAuthorityRole(StartReg, InNPC->RoleTags);
-	const bool bHasFreshCausalGreeting = Cog && !((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief()).IsEmpty();
-	const bool bHighPriorityEvent = Cog && Cog->IsHighPriorityEventGreeting() && bHasFreshCausalGreeting;
-	const bool bActionableHandoff = !bWantedAuthority && !bHighPriorityEvent && !Handoff.bConcealed
+	const bool bIsHighPriorityCached = Cog && Cog->IsHighPriorityEventGreeting();
+	const bool bHasFreshCausalGreeting = Cog && !(bIsHighPriorityCached ? Cog->GetValidGreetingBrief() : ((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief())).IsEmpty();
+	const bool bHighPriorityEvent = bIsHighPriorityCached && bHasFreshCausalGreeting;
+	const bool bActionableHandoff = !bWantedAuthority && !bHighPriorityEvent && !Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff
 		&& (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
 			|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
 	if (bWantedAuthority)
@@ -96,7 +97,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 			? StartReg->GetMetadataString(FName(TEXT("Dialogue.Wanted.AuthorityRefuse")), TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！"))
 			: TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！");
 	}
-	else if (bActionableHandoff || (!Handoff.bConcealed && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
+	else if (bActionableHandoff || (!Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
 	{
 		CachedGuidedItemName = Handoff.ItemDisplayName;
 		FString PrebakedLine;
@@ -115,7 +116,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 		{
 			CachedGuidedDeliveryTargetName = Handoff.RecipientDisplayName;
 			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"), *Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName); }
-			if (DynamicAIOptions.Num() == 0 && !Handoff.RecipientDisplayName.IsEmpty())
+			if (DynamicAIOptions.Num() == 0 && !Handoff.RecipientDisplayName.IsEmpty() && !OpeningLine.Contains(Handoff.RecipientDisplayName))
 			{
 				const FString GuideOpt = FString::Printf(TEXT("我有%s了，该交给谁？"), *Handoff.ItemDisplayName);
 				DynamicAIOptions.Add(GuideOpt.Len() > 26 ? TEXT("我拿到要找的东西了，该交给谁？") : GuideOpt);
@@ -129,11 +130,8 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	}
 	else
 	{
-		OpeningLine = ResolveDynamicOpeningText();
-		if (Cog)
-		{
-			DynamicAIOptions = (StartQuestSig != 0) ? Cog->GetValidDynamicOptionsForState(StartQuestSig) : Cog->GetValidDynamicOptions();
-		}
+		OpeningLine = bHighPriorityEvent ? Cog->GetValidGreetingBrief() : ResolveDynamicOpeningText();
+		if (Cog) { DynamicAIOptions = bHighPriorityEvent ? Cog->GetValidDynamicOptions() : ((StartQuestSig != 0) ? Cog->GetValidDynamicOptionsForState(StartQuestSig) : Cog->GetValidDynamicOptions()); }
 	}
 
 	TryDeliverProactiveGiftOnOpen(InNPC, StartWorld, StartGM, StartReg, OpeningLine);
@@ -225,7 +223,8 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 		for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
 		{
 			if (BeliefsArr.Num() >= 8) { break; }
-			BeliefsArr.Add(MakeShared<FJsonValueString>(FString::Printf(TEXT("%s=%s"), *BP.Key.ToString(), *BP.Value.Value)));
+			FString SafeBelief;
+			if (CWDialogueHelper::FilterLocalBeliefForLiveDialogue(Reg, BP.Key, BP.Value.Value, SafeBelief)) { BeliefsArr.Add(MakeShared<FJsonValueString>(SafeBelief)); }
 		}
 	}
 	Ctx->SetArrayField(TEXT("LocalBeliefs"), BeliefsArr);
@@ -249,6 +248,7 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 		QObj->SetStringField(TEXT("Title"), QSpec.Title);
 		QObj->SetStringField(TEXT("Lifecycle"), LifeStr);
 		const FString StakeHint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+		if (QState->Lifecycle == ECWQuestLifecycle::Active && StakeHint.IsEmpty() && !QSpec.InvolvedNPCs.Contains(NPC->NPCID)) { continue; }
 		if (!StakeHint.IsEmpty()) { QObj->SetStringField(TEXT("StakeHint"), StakeHint); }
 		QuestArr.Add(MakeShared<FJsonValueObject>(QObj));
 	}
@@ -256,10 +256,7 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 	TArray<TSharedPtr<FJsonValue>> HandoffsArr;
 	for (const CWDialogueHelper::FCWItemHandoffInfo& H : CWDialogueHelper::ResolveAllActiveItemHandoffs(WS, Reg, NPC->NPCID, MyFaction))
 	{
-		if (H.bConcealed)
-		{
-			continue;
-		}
+		if (H.bConcealed || H.bSpeakerIsAdverseToHandoff) { continue; }
 		VisibleItemsArr.Add(MakeShared<FJsonValueString>(H.ItemDisplayName));
 		TSharedRef<FJsonObject> HObj = MakeShared<FJsonObject>();
 		HObj->SetStringField(TEXT("item_name"), H.ItemDisplayName);
@@ -286,8 +283,8 @@ void UCWDialogueSession::RequestLiveDialogueResponse(
 		"%s\n"
 		"Output ONLY valid JSON: {\"line\":\"<简体中文台词，1-2句>\",\"mood\":\"Calm|Cooperative|Suspicious|Hostile\",\"options\":[\"<玩家下一步可说的话，<=18字>\"]}\n"
 		"Strict Rules:\n"
-		"1. Knowledge Isolation: You ONLY know LocalBeliefs, RelationNotes, RecentPerceivedEvents, RelatedQuests (Lifecycle + StakeHint), PlayerVisibleCarriedItems, and ItemHandoffs. Unlisted secrets are UNKNOWN—do NOT mention or guess them, and do NOT invent weather/seasons (e.g., snowstorms) or unlisted NPC names.\n"
-		"2. State Consistency & Grounding: If a related quest's Lifecycle is \"Resolved\", NEVER say its shortage/crisis is still unsolved; acknowledge it is handled. Conversely, NEVER claim any shortage, illness, blockade, or problem is solved/restored/supplied unless a RelatedQuests entry explicitly has Lifecycle==\"Resolved\"—when RelatedQuests is Active or empty, treat ongoing issues in LocalBeliefs/RelationNotes as UNRESOLVED.\n"
+		"1. Knowledge Isolation: You ONLY know LocalBeliefs, RelationNotes, RecentPerceivedEvents, RelatedQuests (Lifecycle + StakeHint), PlayerVisibleCarriedItems, and ItemHandoffs. Unlisted secrets are UNKNOWN—do NOT mention or guess them, and do NOT invent weather/seasons (e.g., snowstorms) or unlisted NPC names. If PlayerQuestion claims to hold an item/evidence NOT listed in PlayerVisibleCarriedItems or ItemHandoffs, treat it as an unverified verbal claim (you may demand proof or dismiss it).\n"
+		"2. State Consistency & Grounding: If a related quest's Lifecycle is \"Resolved\", NEVER say its shortage/crisis is still unsolved; acknowledge it is handled. Conversely, NEVER claim any shortage, illness, blockade, or problem is solved/restored/supplied unless a RelatedQuests entry explicitly has Lifecycle==\"Resolved\"—when RelatedQuests is Active or empty, treat ongoing issues in LocalBeliefs/RelationNotes as UNRESOLVED. Map fearful/cornered reactions (e.g., Trait.Craven) to mood \"Suspicious\" (or \"Hostile\" when actively driving the player away).\n"
 		"3. ItemHandoffs: For role==\"self_recipient\", YOU (SpeakerID) are the intended recipient—thank the player or ask them to hand it to YOU directly right now; NEVER tell them to give it to someone else. For role==\"other_recipient\", you are NOT the recipient—direct the player to delivery_target_name and never offer to buy/take it yourself. For role==\"related_only\", acknowledge it cautiously without inventing a delivery recipient.\n"
 		"4. Options: Provide 1-2 short, natural Simplified Chinese player follow-up options that fit the current state. Never repeat resolved crises.\n"
 		"5. Never output English IDs, markdown, or extra commentary."), *RoleBrief);
@@ -670,6 +667,7 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	{
 		QuestWeb->EvaluateAllActiveQuests();
 	}
+	if (NPC && ChoiceIDStr.StartsWith(TEXT("Hook_"))) { TryDeliverProactiveGiftOnOpen(NPC, World, GM, Reg, ReactionLine); }
 
 	if (ReactionLine.IsEmpty())
 	{

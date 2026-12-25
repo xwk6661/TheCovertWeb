@@ -146,13 +146,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|Strategy")
 	void ClearAllDialogueCaches();
 
-	/** @brief 记录最近触发任务钩子的当事 NPC（供同帧单向因果扩散定位第一当事方） */
-	void SetLastMilestoneActorNPC(FName NPCID) { LastMilestoneActorNPCID = NPCID; }
+	/** @brief 记录最近触发任务钩子的当事 NPC 及实际结果摘要（供同帧单向因果扩散定位第一当事方与实际结局） */
+	void SetLastMilestoneActorNPC(FName NPCID, const FString& OutcomeSummary = FString())
+	{
+		LastMilestoneActorNPCID = NPCID;
+		LastMilestoneOutcomeSummary = OutcomeSummary;
+	}
 
 	/** @brief 检查指定里程碑事件是否已完成或入队单向因果扩散（供无头测试与防重入使用） */
 	bool HasProcessedCausalRipple(FName EventKey) const;
 
-	/** @brief 单向因果扩散主入口：一级里程碑事件 -> 1 次 AI 批量推理（或离线兜底）-> 写入 2~4 名关联角色的终端状态，绝不二次递归 */
+	/** @brief 单向因果扩散主入口：一级里程碑事件 -> 1 次 AI 批量推理（或离线兜底）-> 写入 1~4 名关联角色的终端状态，绝不二次递归 */
 	bool ScheduleOrDispatchCausalRipple(
 		FName EventKey,
 		const FString& EventCategory,
@@ -165,7 +169,9 @@ public:
 		const FString& ResolutionMethod = FString(),
 		const FString& CulpritVisibility = FString(),
 		bool bHasEventLocation = false,
-		const FVector& EventLocation = FVector::ZeroVector);
+		const FVector& EventLocation = FVector::ZeroVector,
+		const TArray<FString>& OutcomeFacts = TArray<FString>(),
+		const FString& RelatedQuestTitle = FString());
 
 	/** @brief 场景装配/初始化播种期暂停事件驱动 LLM 预烘焙与策略重规划（引用计数，支持嵌套） */
 	void PushEventSuppression() { ++EventSuppressDepth; }
@@ -231,6 +237,8 @@ private:
 		FString CulpritVisibility;
 		bool bHasEventLocation = false;
 		FVector EventLocation = FVector::ZeroVector;
+		TArray<FString> OutcomeFacts;
+		FString RelatedQuestTitle;
 	};
 
 	struct FCWRippleTarget
@@ -247,8 +255,9 @@ private:
 	/** 场景初始化播种期事件抑制计数（防止 RelatedQuests 尚未装配时发出无效 LLM 预烘焙请求） */
 	int32 EventSuppressDepth = 0;
 
-	/** 最近一次在对话钩子中直接交互的 NPC（用于精准定位因果涟漪当事方） */
+	/** 最近一次在对话钩子中直接交互的 NPC 及实际结果摘要（用于精准定位因果涟漪当事方与实际结局） */
 	FName LastMilestoneActorNPCID = NAME_None;
+	FString LastMilestoneOutcomeSummary;
 
 	/** 已处理/已入队的里程碑因果涟漪去重键（单向防重入） */
 	TSet<FName> ProcessedRippleKeys;

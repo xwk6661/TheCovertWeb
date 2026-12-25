@@ -143,3 +143,64 @@ def test_blackbox_framework_hardening_contracts() -> None:
     assert "cursor" not in guide.lower()
     assert "默认不执行" in guide
     assert "传统门禁式安全测试" in guide
+
+
+def test_round2_framework_and_data_contracts() -> None:
+    pack = json.loads((ROOT / "Content/Data/ContentPacks/BlackRiverTrade.json").read_text(encoding="utf-8"))
+    desk = next(pr for pr in pack["Props"] if pr["PropID"] == "Desk_CheckLedger")
+    assert "暗桩" not in desk["DisplayName"]
+    assert "暗桩" not in pack.get("EntityDisplayNames", {}).get("Desk_CheckLedger", "")
+    caravan = next(f for f in pack["Factions"] if f["FactionID"] == "Faction.Caravan")
+    assert caravan.get("ProtectedClass") is True
+    board = next(pr for pr in pack["Props"] if pr["PropID"] == "Board_BlackRiverDecree")
+    assert "黑河四岸" in board["DocumentBody"]
+
+    orin = next(n for n in pack["NPCs"] if n["NPCID"] == "NPC_MerchantOrin")
+    orin_cargo = next(a for a in orin["KeyAnchors"] if a["AnchorID"] == "Anchor_Orin_AskCargo")
+    assert orin_cargo.get("RelatedQuestID") == "Q1_TradeDispute"
+    porter = next(n for n in pack["NPCs"] if n["NPCID"] == "NPC_CaravanPorter")
+    porter_anchor = next(a for a in porter["KeyAnchors"] if a["AnchorID"] == "Anchor_Porter_AskCrates")
+    assert "暗桩" not in porter_anchor["PlayerOptionLabel"]
+
+    q3 = next(q for q in pack["QuestFrames"] if q["QuestID"] == "Q3_SmugglerUndercurrent")
+    q3_choose = next(o for o in q3["Objectives"] if o["ObjectiveID"] == "Q3_Obj_ChooseUndercurrentSide")
+    assert len(q3_choose["InvalidationPredicateGroups"]) == 1
+    assert len(q3_choose["InvalidationPredicateGroups"][0]["Predicates"]) == 2
+
+    handoff = (ROOT / "Source/TheCovertWeb/Public/Dialogue/CWDialogueHandoffHelper.h").read_text(encoding="utf-8")
+    assert "bSpeakerIsAdverseToHandoff" in handoff
+    assert "IsSpeakerAdverseToItemHandoff" in handoff
+    assert "const FCWSceneItemSpec& Extra : Prop.ExtraItems" in handoff
+
+    strategy = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp").read_text(encoding="utf-8")
+    assert "bMidQuestTick && TargetCog->IsHighPriorityEventGreeting()" in strategy
+    assert "OutcomeFacts" in strategy
+    assert "QSpec->Title" in strategy
+
+    ripple = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp").read_text(encoding="utf-8")
+    assert "outcome_facts" in ripple
+    assert "related_quest_title" in ripple
+    assert "relation_target_name" in ripple
+    assert "1-4 connected NPCs" in ripple
+
+    eval_py = (ROOT / "Scripts/audit/eval_live_llm_contracts.py").read_text(encoding="utf-8")
+    assert "outcome_facts" in eval_py
+    assert "relation_target_name" in eval_py
+    assert "1-4 connected NPCs" in eval_py
+
+    dlg_internal = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h").read_text(encoding="utf-8")
+    for helper_name in (
+        "FilterLocalBeliefForLiveDialogue",
+        "ShouldSuppressDuplicateAIOption",
+        "ShouldShowInPresentSubmenu",
+        "BuildSubmenuEntryLabel",
+    ):
+        assert helper_name in dlg_internal
+
+    choices = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp").read_text(encoding="utf-8")
+    assert "bWantedAuthTop" in choices
+    assert "bCrisisTop" in choices
+
+    theft = (ROOT / "Source/TheCovertWeb/Private/Simulation/Quest/CWPreemptiveFactTracker.cpp").read_text(encoding="utf-8")
+    assert "bVictimProtected" in theft
+    assert "PushRecentPerceivedEvent" in theft

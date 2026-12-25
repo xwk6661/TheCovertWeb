@@ -31,7 +31,53 @@ namespace CWDialogueHelper
 		bool bRecipientSameFaction = false;
 		bool bSpeakerInSameQuest = false;
 		bool bConcealed = false;
+		bool bSpeakerIsAdverseToHandoff = false;
 	};
+
+	inline bool IsSpeakerAdverseToItemHandoff(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName SpeakerNPCID,
+		FName ItemID,
+		FName RecipientNPCID)
+	{
+		if (!WS || SpeakerNPCID.IsNone() || ItemID.IsNone() || (!RecipientNPCID.IsNone() && SpeakerNPCID == RecipientNPCID))
+		{
+			return false;
+		}
+		// 1. 说话者与收件人存在敌对/负向关系（绝不热心替对头收证）
+		if (!RecipientNPCID.IsNone() && (WS->GetRelation(SpeakerNPCID, RecipientNPCID, 0) < 0 || WS->GetRelation(RecipientNPCID, SpeakerNPCID, 0) < 0))
+		{
+			return true;
+		}
+		// 2. 玩家刚从该角色处窃取此物品（绝不热情指引小偷把赃物交给第三方）
+		const FName TheftFactID(*FString::Printf(TEXT("Fact_Theft_%s_%s"), *SpeakerNPCID.ToString(), *ItemID.ToString()));
+		if (WS->HasGlobalFact(TheftFactID))
+		{
+			return true;
+		}
+		// 3. 说话者是内容包中持有该物品容器的所有者（如私货箱主/密信所有者）
+		if (Reg)
+		{
+			for (const TPair<FName, FCWScenePropSpec>& PropPair : Reg->GetPropSpecMap())
+			{
+				const FCWScenePropSpec& Prop = PropPair.Value;
+				if (Prop.OwnerID != SpeakerNPCID) { continue; }
+				if (Prop.PrimaryItem.ItemID == ItemID)
+				{
+					return true;
+				}
+				for (const FCWSceneItemSpec& Extra : Prop.ExtraItems)
+				{
+					if (Extra.ItemID == ItemID)
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
 
 	inline const TCHAR* FormatItemHandoffRoleCode(ECWItemHandoffRole Role)
 	{
@@ -219,6 +265,7 @@ namespace CWDialogueHelper
 						Info.bRecipientSameFaction = bSameFaction;
 						Info.bSpeakerInSameQuest = bSpeakerRelated;
 						Info.bConcealed = IsConcealedItem(Reg, Info.ItemID);
+						Info.bSpeakerIsAdverseToHandoff = !bIsSelf && IsSpeakerAdverseToItemHandoff(WS, Reg, SpeakerNPCID, Info.ItemID, Info.RecipientNPCID);
 
 						BestScoreByItem.Add(Info.ItemID, Score);
 						BestByItem.Add(Info.ItemID, MoveTemp(Info));
@@ -254,6 +301,7 @@ namespace CWDialogueHelper
 					Info.QuestID = QSpec.QuestID;
 					Info.bSpeakerInSameQuest = true;
 					Info.bConcealed = IsConcealedItem(Reg, Info.ItemID);
+					Info.bSpeakerIsAdverseToHandoff = IsSpeakerAdverseToItemHandoff(WS, Reg, SpeakerNPCID, ItemID, NAME_None);
 
 					BestScoreByItem.Add(ItemID, 100);
 					BestByItem.Add(ItemID, MoveTemp(Info));

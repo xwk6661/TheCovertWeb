@@ -170,6 +170,7 @@ void UCWNPCStrategyService::ClearAllDialogueCaches()
 	PendingCausalRipples.Reset();
 	bCausalRippleFlushScheduled = false;
 	LastMilestoneActorNPCID = NAME_None;
+	LastMilestoneOutcomeSummary.Empty();
 
 	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
 	{
@@ -210,7 +211,9 @@ bool UCWNPCStrategyService::ScheduleOrDispatchCausalRipple(
 	const FString& ResolutionMethod,
 	const FString& CulpritVisibility,
 	bool bHasEventLocation,
-	const FVector& EventLocation)
+	const FVector& EventLocation,
+	const TArray<FString>& OutcomeFacts,
+	const FString& RelatedQuestTitle)
 {
 	if (EventKey.IsNone() || ProcessedRippleKeys.Contains(EventKey))
 	{
@@ -238,6 +241,8 @@ bool UCWNPCStrategyService::ScheduleOrDispatchCausalRipple(
 	Ripple.CulpritVisibility = CulpritVisibility;
 	Ripple.bHasEventLocation = bHasEventLocation;
 	Ripple.EventLocation = EventLocation;
+	Ripple.OutcomeFacts = OutcomeFacts;
+	Ripple.RelatedQuestTitle = RelatedQuestTitle;
 
 	UCWLLMTransportClient* Transport = GM->SemanticProvider ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
 	const bool bCanUseLiveLLM = (GetCognitiveMode() == ECWCognitiveMode::LiveLLM)
@@ -388,7 +393,7 @@ void UCWNPCStrategyService::CollectRippleAudience(
 			}
 		}
 	}
-	// 物理现场目击补充：对于销毁/命案类事件，确保距事发点 18m 内的关联 NPC 直接归入 DirectWitness 而非被迫“听说”
+	// 物理现场目击补充：对于销毁/命案类事件，确保距事发点 18m 内的关联 NPC（及剩余名额内的现场旁观者）直接归入 DirectWitness 而非被迫“听说”
 	if (Ripple.bHasEventLocation && (Ripple.EventCategory.Equals(TEXT("KeyItemDestroyed"), ESearchCase::IgnoreCase) || Ripple.EventCategory.Equals(TEXT("NPCKilled"), ESearchCase::IgnoreCase)))
 	{
 		for (const FName& HintID : Ripple.HintInvolvedNPCs)
@@ -401,6 +406,23 @@ void UCWNPCStrategyService::CollectRippleAudience(
 				{
 					FCWRippleTarget Witness;
 					Witness.NPCID = HintID;
+					Witness.bIsDirect = true;
+					OutTargets.Add(Witness);
+				}
+			}
+		}
+		if (OutTargets.Num() < CWCausalRippleDetail::MaxRippleTargets)
+		{
+			if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+			{
+				TArray<ACWNPCCharacter*> NearAll;
+				Spatial->QueryNPCsInRadius(Ripple.EventLocation, 1800.0f, NearAll, true);
+				for (ACWNPCCharacter* NearNPC : NearAll)
+				{
+					if (OutTargets.Num() >= CWCausalRippleDetail::MaxRippleTargets) { break; }
+					if (!NearNPC || NearNPC->IsDead() || AlreadyPicked(NearNPC->NPCID)) { continue; }
+					FCWRippleTarget Witness;
+					Witness.NPCID = NearNPC->NPCID;
 					Witness.bIsDirect = true;
 					OutTargets.Add(Witness);
 				}
@@ -560,6 +582,16 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 	Root->SetBoolField(TEXT("IsPositiveOutcomeForPrimary"), bPositiveOutcome);
 	if (!Ripple.ResolutionMethod.IsEmpty()) { Root->SetStringField(TEXT("resolution_method"), Ripple.ResolutionMethod); }
 	if (!Ripple.CulpritVisibility.IsEmpty()) { Root->SetStringField(TEXT("culprit_visibility"), Ripple.CulpritVisibility); }
+	if (!Ripple.RelatedQuestTitle.IsEmpty()) { Root->SetStringField(TEXT("related_quest_title"), Ripple.RelatedQuestTitle); }
+	if (Ripple.OutcomeFacts.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> FactsArr;
+		for (const FString& FactLine : Ripple.OutcomeFacts)
+		{
+			if (!FactLine.IsEmpty()) { FactsArr.Add(MakeShared<FJsonValueString>(FactLine)); }
+		}
+		if (FactsArr.Num() > 0) { Root->SetArrayField(TEXT("outcome_facts"), FactsArr); }
+	}
 	const UCWQuestWebSubsystem* RippleQW = UCWQuestWebSubsystem::Get(World);
 	const FCWContentQuestFrameSpec* RelatedQSpec = (!Ripple.RelatedQuestID.IsNone() && RippleQW)
 		? RippleQW->FindQuestFrameSpec(Ripple.RelatedQuestID) : nullptr;
@@ -605,8 +637,9 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 		{
 			TObj->SetStringField(TEXT("heard_from_name"), Reg->ResolveEntityDisplayName(T.HeardFromNPCID));
 		}
-		if (!T.RelationNote.IsEmpty())
+		if (!T.RelationNote.IsEmpty() && !T.HeardFromNPCID.IsNone())
 		{
+			TObj->SetStringField(TEXT("relation_target_name"), Reg->ResolveEntityDisplayName(T.HeardFromNPCID));
 			TObj->SetStringField(TEXT("relation_note"), T.RelationNote);
 		}
 		if (const UCWNPCCognitiveComponent* CogObj = NPC->GetCognitiveComponent())
@@ -678,7 +711,7 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 
 	const FString SysPrompt = TEXT(
 		"You are the single-hop causal ripple narrator for a third-person RPG.\n"
-		"Given ONE milestone event and 2-4 connected NPCs (DirectWitness, AffectedParty, or HeardFromNPC via social RelationNotes), "
+		"Given ONE milestone event and 1-4 connected NPCs (DirectWitness, AffectedParty, or HeardFromNPC via social RelationNotes), "
 		"output ONLY valid JSON:\n"
 		"{\"npc_updates\":[{\"npc_id\":\"<ExactID>\",\"clear_beliefs\":[\"<ObsoleteKey>\"],"
 		"\"rumor_summary\":\"<简体中文一句事实摘要<=32字>\","
@@ -691,11 +724,12 @@ void UCWNPCStrategyService::ExecuteCausalRippleNow(const FPendingCausalRipple& R
 		"\"player_gives\":[]}}]}\n"
 		"Rules:\n"
 		"1. Output updates ONLY for npc_id listed in Targets.\n"
-		"2. Exposure & culprit_visibility: DirectWitness NPCs speak from firsthand experience; accuse the player ONLY when culprit_visibility==\"witnessed_player\" (when culprit_visibility==\"unknown\", treat the culprit as unknown). AffectedParty NPCs were NOT physically at the scene of destruction/crime—they react to the fallout without claiming they watched it happen with their own eyes. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name and their own relation_note (e.g., '听说……'), never pretending they were physically present.\n"
-		"3. In clear_beliefs, list ONLY keys explicitly present in that target's current_true_beliefs that are directly resolved/outdated due to this event. Never invent or include unrelated beliefs.\n"
-		"4. EventCategory & resolution_method guidance: 'QuestResolved' with resolution_method==\"public_resolved\" = positive public resolution; 'QuestResolved' with resolution_method==\"covert_deal\" = resolved via private bargain/bribery/extortion (IsPositiveOutcomeForPrimary is false—do NOT praise it as heroic public justice or offer public rewards); 'KeyItemDestroyed' = critical item/path destroyed while alternative routes still exist; 'QuestFailed' = all routes dead-ended or key person lost; 'NPCKilled' = a named local figure was killed (shock/fear/hostility/opportunity based on the target's own relation_note); 'GateOpened' = a locked passage/gate opened; 'ZoneControlChanged' = a zone changed controlling faction.\n"
-		"5. deal_proposal is OPTIONAL (omit or set null if unfitting). ONLY when IsPositiveOutcomeForPrimary==true ('QuestResolved' and NOT covert_deal) and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{\"EffectType\":\"RemoveItem\",\"KeyOrItemID\":\"Item_PlayerCoins\",\"IntValue\":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts when IsPositiveOutcomeForPrimary==false or resolution_method==\"covert_deal\".\n"
-		"6. Pure natural Simplified Chinese for all player-facing text. NEVER include English IDs (NPC_*, Item_*, Fact.*, Belief.*, Quest_*) or markdown.");
+		"2. Exposure & culprit_visibility: DirectWitness NPCs speak from firsthand experience; accuse the player ONLY when culprit_visibility==\"witnessed_player\" (when culprit_visibility==\"unknown\", treat the culprit as unknown). AffectedParty NPCs were NOT physically at the scene of destruction/crime—they react to the fallout without claiming they watched it happen with their own eyes. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name (e.g., '听说……'), never pretending they were physically present.\n"
+		"3. Grounding & relation_note: When outcome_facts is provided, stick strictly to those facts—NEVER invent unstated investigation details, innocence, or alternative resolutions. When relation_note is present, it describes THIS target's private attitude toward relation_target_name (NOT the event victim unless names match); keep hidden secrets inside relation_note guarded instead of blurting them out unprompted. Treat related_quest_title as an abstract storyline label, NEVER as a geographic place name. In rumor_summary, refer to the player consistently in third-person ('玩家'/'此人'); in greeting_brief and situation_comment, address the player directly as '你'.\n"
+		"4. In clear_beliefs, list ONLY keys explicitly present in that target's current_true_beliefs that are directly resolved/outdated due to this event. Never invent or include unrelated beliefs.\n"
+		"5. EventCategory & resolution_method guidance: 'QuestResolved' with resolution_method==\"public_resolved\" = positive public resolution; 'QuestResolved' with resolution_method==\"covert_deal\" = resolved via private bargain/bribery/extortion (IsPositiveOutcomeForPrimary is false—do NOT praise it as heroic public justice or offer public rewards); 'KeyItemDestroyed' = critical item/path destroyed while alternative routes still exist; 'QuestFailed' = all routes dead-ended or key person lost; 'NPCKilled' = a named local figure was killed (shock/fear/hostility/opportunity based on the target's role and relation_note); 'GateOpened' = a locked passage/gate opened; 'ZoneControlChanged' = a zone changed controlling faction.\n"
+		"6. deal_proposal is OPTIONAL (you may omit it or set null even when eligible if unfitting). ONLY when IsPositiveOutcomeForPrimary==true ('QuestResolved' and NOT covert_deal) and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{\"EffectType\":\"RemoveItem\",\"KeyOrItemID\":\"Item_PlayerCoins\",\"IntValue\":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts when IsPositiveOutcomeForPrimary==false or resolution_method==\"covert_deal\".\n"
+		"7. Pure natural Simplified Chinese for all player-facing text. NEVER include English IDs (NPC_*, Item_*, Fact.*, Belief.*, Quest_*) or markdown.");
 
 	++TotalLLMCallsThisSession;
 	TWeakObjectPtr<UCWNPCStrategyService> WeakThis(this);

@@ -320,4 +320,121 @@ namespace CWDialogueHelper
 		OutMood = ECWEmotion::Calm;
 		return true;
 	}
+
+	inline bool FilterLocalBeliefForLiveDialogue(
+		const UCWContentRegistrySubsystem* Reg,
+		FName BeliefKey,
+		const FString& Value,
+		FString& OutLine)
+	{
+		OutLine.Empty();
+		const FString KeyStr = BeliefKey.ToString();
+		// 传闻信念只透传纯净中文摘要，不再带英文 Belief.Ripple.* 键名
+		if (KeyStr.StartsWith(TEXT("Belief.Ripple.")))
+		{
+			if (!Value.IsEmpty() && !ContainsInternalIdentifierToken(Value))
+			{
+				OutLine = Value;
+				return true;
+			}
+			return false;
+		}
+		// 过滤纯内部布尔否值（如 Belief.Lookout.HaleBribed=false），防止在不知情角色提示词里从键名反向泄漏他人姓名
+		if (Value.Equals(TEXT("false"), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		if (!Value.Equals(TEXT("true"), ESearchCase::IgnoreCase) && !ContainsInternalIdentifierToken(Value))
+		{
+			OutLine = Value;
+			return true;
+		}
+		(void)Reg;
+		return false;
+	}
+
+	inline bool ShouldSuppressDuplicateAIOption(
+		const FString& AIOption,
+		const UCWContentRegistrySubsystem* Reg,
+		const TArray<FCWDynamicInteractionHook>& ActiveHooks)
+	{
+		if (AIOption.IsEmpty() || ActiveHooks.Num() == 0)
+		{
+			return false;
+		}
+		for (const FCWDynamicInteractionHook& Hook : ActiveHooks)
+		{
+			const FString HookText = Hook.PlayerOptionLabel.ToString();
+			const bool bIsTradeOrGive = HookText.Contains(TEXT("交易")) || HookText.Contains(TEXT("交付")) || HookText.Contains(TEXT("支付"));
+			const bool bOptionLooksLikeBuy = AIOption.Contains(TEXT("买")) || AIOption.Contains(TEXT("购")) || AIOption.Contains(TEXT("交出")) || AIOption.Contains(TEXT("交给"));
+			if (bIsTradeOrGive && bOptionLooksLikeBuy)
+			{
+				if (Reg && !Hook.TargetNPCOrPropID.IsNone())
+				{
+					const FString TargetName = Reg->ResolveEntityDisplayName(Hook.TargetNPCOrPropID);
+					if (!TargetName.IsEmpty() && TargetName.Len() >= 2 && AIOption.Contains(TargetName.Right(FMath::Min(4, TargetName.Len()))))
+					{
+						return true;
+					}
+				}
+				if (Reg)
+				{
+					for (const FCWContentInteractionRule& IR : Reg->GetAllInteractionRules())
+					{
+						if (IR.TriggerAction != Hook.HookID) { continue; }
+						const FString ItemName = Reg->ResolveEntityDisplayName(IR.TargetID);
+						if (!ItemName.IsEmpty() && AIOption.Contains(ItemName))
+						{
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	inline bool ShouldShowInPresentSubmenu(
+		const UCWContentRegistrySubsystem* Reg,
+		FName ItemID,
+		const TArray<FCWItemHandoffInfo>& ActiveHandoffs)
+	{
+		if (const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(ItemID) : nullptr)
+		{
+			if (ItemSpec->Category == ECWItemCategory::Consumable)
+			{
+				// 消耗品（含被标为 KeyItem 的回礼药剂）仅在存在活跃交付钩子或属待检毒物/未知样本时才列入“出示物证”
+				const bool bHasHook = ActiveHandoffs.ContainsByPredicate([ItemID](const FCWItemHandoffInfo& H)
+				{
+					return H.ItemID == ItemID && (H.Role == ECWItemHandoffRole::SelfIsRecipient || H.Role == ECWItemHandoffRole::OtherIsRecipient);
+				});
+				const bool bAnalyzable = Reg->ItemHasCausalTag(ItemID, TEXT("UnknownSubstance")) || Reg->ItemHasCausalTag(ItemID, TEXT("Toxic"));
+				return bHasHook || bAnalyzable;
+			}
+		}
+		return true;
+	}
+
+	inline FString BuildSubmenuEntryLabel(const TArray<FCWDialogueChoice>& SecondaryActions)
+	{
+		const bool bHasTradeOrBounty = SecondaryActions.ContainsByPredicate([](const FCWDialogueChoice& C)
+		{
+			const FString IDStr = C.ChoiceID.ToString();
+			return IDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) || IDStr == TEXT("Dyn_Action_PayBounty");
+		});
+		const bool bHasEvidenceOrClaim = SecondaryActions.ContainsByPredicate([](const FCWDialogueChoice& C)
+		{
+			const FString IDStr = C.ChoiceID.ToString();
+			return IDStr.StartsWith(TEXT("Dyn_Present_")) || IDStr.StartsWith(TEXT("Dyn_Claim_")) || IDStr.StartsWith(TEXT("Dyn_Action_InspectTarget_"));
+		});
+		if (bHasTradeOrBounty && !bHasEvidenceOrClaim)
+		{
+			return FString::Printf(TEXT("交易与事务办理… (%d)"), SecondaryActions.Num());
+		}
+		if (bHasTradeOrBounty)
+		{
+			return FString::Printf(TEXT("交易 / 出示物证与交涉… (%d)"), SecondaryActions.Num());
+		}
+		return FString::Printf(TEXT("出示物证 / 指证与交涉行动… (%d)"), SecondaryActions.Num());
+	}
 }

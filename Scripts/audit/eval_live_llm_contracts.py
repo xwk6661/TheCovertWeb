@@ -371,7 +371,7 @@ def main() -> int:
     # Mirror CWNPCStrategyServiceRipple.cpp ExecuteCausalRippleNow system prompt verbatim (incl. deal_proposal schema)
     sys_prompt = (
         "You are the single-hop causal ripple narrator for a third-person RPG.\n"
-        "Given ONE milestone event and 2-4 connected NPCs (DirectWitness, AffectedParty, or HeardFromNPC via social RelationNotes), "
+        "Given ONE milestone event and 1-4 connected NPCs (DirectWitness, AffectedParty, or HeardFromNPC via social RelationNotes), "
         "output ONLY valid JSON:\n"
         '{"npc_updates":[{"npc_id":"<ExactID>","clear_beliefs":["<ObsoleteKey>"],'
         '"rumor_summary":"<简体中文一句事实摘要<=32字>",'
@@ -384,11 +384,12 @@ def main() -> int:
         '"player_gives":[]}}]}\n'
         "Rules:\n"
         "1. Output updates ONLY for npc_id listed in Targets.\n"
-        '2. Exposure & culprit_visibility: DirectWitness NPCs speak from firsthand experience; accuse the player ONLY when culprit_visibility=="witnessed_player" (when culprit_visibility=="unknown", treat the culprit as unknown). AffectedParty NPCs were NOT physically at the scene of destruction/crime—they react to the fallout without claiming they watched it happen with their own eyes. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name and their own relation_note (e.g., \'听说……\'), never pretending they were physically present.\n'
-        "3. In clear_beliefs, list ONLY keys explicitly present in that target's current_true_beliefs that are directly resolved/outdated due to this event. Never invent or include unrelated beliefs.\n"
-        '4. EventCategory & resolution_method guidance: \'QuestResolved\' with resolution_method=="public_resolved" = positive public resolution; \'QuestResolved\' with resolution_method=="covert_deal" = resolved via private bargain/bribery/extortion (IsPositiveOutcomeForPrimary is false—do NOT praise it as heroic public justice or offer public rewards); \'KeyItemDestroyed\' = critical item/path destroyed while alternative routes still exist; \'QuestFailed\' = all routes dead-ended or key person lost; \'NPCKilled\' = a named local figure was killed (shock/fear/hostility/opportunity based on the target\'s own relation_note); \'GateOpened\' = a locked passage/gate opened; \'ZoneControlChanged\' = a zone changed controlling faction.\n'
-        '5. deal_proposal is OPTIONAL (omit or set null if unfitting). ONLY when IsPositiveOutcomeForPrimary==true (\'QuestResolved\' and NOT covert_deal) and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{"EffectType":"RemoveItem","KeyOrItemID":"Item_PlayerCoins","IntValue":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts when IsPositiveOutcomeForPrimary==false or resolution_method=="covert_deal".\n'
-        "6. Pure natural Simplified Chinese for all player-facing text. NEVER include English IDs (NPC_*, Item_*, Fact.*, Belief.*, Quest_*) or markdown."
+        '2. Exposure & culprit_visibility: DirectWitness NPCs speak from firsthand experience; accuse the player ONLY when culprit_visibility=="witnessed_player" (when culprit_visibility=="unknown", treat the culprit as unknown). AffectedParty NPCs were NOT physically at the scene of destruction/crime—they react to the fallout without claiming they watched it happen with their own eyes. HeardFromNPC NPCs MUST speak as someone who just heard the word through heard_from_name (e.g., \'听说……\'), never pretending they were physically present.\n'
+        "3. Grounding & relation_note: When outcome_facts is provided, stick strictly to those facts—NEVER invent unstated investigation details, innocence, or alternative resolutions. When relation_note is present, it describes THIS target's private attitude toward relation_target_name (NOT the event victim unless names match); keep hidden secrets inside relation_note guarded instead of blurting them out unprompted. Treat related_quest_title as an abstract storyline label, NEVER as a geographic place name. In rumor_summary, refer to the player consistently in third-person ('玩家'/'此人'); in greeting_brief and situation_comment, address the player directly as '你'.\n"
+        "4. In clear_beliefs, list ONLY keys explicitly present in that target's current_true_beliefs that are directly resolved/outdated due to this event. Never invent or include unrelated beliefs.\n"
+        '5. EventCategory & resolution_method guidance: \'QuestResolved\' with resolution_method=="public_resolved" = positive public resolution; \'QuestResolved\' with resolution_method=="covert_deal" = resolved via private bargain/bribery/extortion (IsPositiveOutcomeForPrimary is false—do NOT praise it as heroic public justice or offer public rewards); \'KeyItemDestroyed\' = critical item/path destroyed while alternative routes still exist; \'QuestFailed\' = all routes dead-ended or key person lost; \'NPCKilled\' = a named local figure was killed (shock/fear/hostility/opportunity based on the target\'s role and relation_note); \'GateOpened\' = a locked passage/gate opened; \'ZoneControlChanged\' = a zone changed controlling faction.\n'
+        '6. deal_proposal is OPTIONAL (you may omit it or set null even when eligible if unfitting). ONLY when IsPositiveOutcomeForPrimary==true (\'QuestResolved\' and NOT covert_deal) and a DirectWitness NPC has negotiable_grants, naturally decide whether to proactively GIFT an item (player_gives:[]) or offer a discount (player_gives:[{"EffectType":"RemoveItem","KeyOrItemID":"Item_PlayerCoins","IntValue":<less than standard_coins>}]) using ONLY exact IDs from negotiable_grants. If giving a free gift (player_gives:[]), weave the proactive gift offer directly into greeting_brief because the NPC will hand it to the player upon greeting. NEVER offer rewards or gifts when IsPositiveOutcomeForPrimary==false or resolution_method=="covert_deal".\n'
+        "7. Pure natural Simplified Chinese for all player-facing text. NEVER include English IDs (NPC_*, Item_*, Fact.*, Belief.*, Quest_*) or markdown."
     )
     live_probes = [
         (
@@ -399,8 +400,11 @@ def main() -> int:
                 {
                     "EventKey": "Q2_HerbShortage",
                     "EventCategory": "QuestResolved",
-                    "EventSummary": "「药材短缺」已顺利解决，玩家交付清热草药箱，药棚库存恢复。",
+                    "EventSummary": "「药材短缺」已解决：交付清热草药箱，药棚库存恢复。",
+                    "related_quest_title": "药材短缺",
+                    "outcome_facts": ["交付清热草药箱，药棚库存恢复"],
                     "IsPositiveOutcomeForPrimary": True,
+                    "resolution_method": "public_resolved",
                     "Targets": [
                         {
                             "npc_id": "NPC_HerbalistSera",
@@ -413,6 +417,8 @@ def main() -> int:
                             "display_name": "驿栈掌柜·托马",
                             "exposure": "HeardFromNPC",
                             "heard_from_name": "草药师·塞拉",
+                            "relation_target_name": "草药师·塞拉",
+                            "relation_note": "熟识的河湾邻里，常替她留心过往商旅风声",
                         },
                     ],
                 },
@@ -427,8 +433,10 @@ def main() -> int:
                 {
                     "EventKey": "Destroyed_Item_SmuggledHerbs",
                     "EventCategory": "KeyItemDestroyed",
-                    "EventSummary": "商队营地里的「走私清热草药箱」已被烧毁，原途径已断，但仍有灰市替代门路。",
+                    "EventSummary": "「走私清热草药箱」已被烧毁，原途径已断，但相关事宜仍有其他替代门路。",
+                    "related_quest_title": "药材短缺",
                     "IsPositiveOutcomeForPrimary": False,
+                    "culprit_visibility": "unknown",
                     "Targets": [
                         {"npc_id": "NPC_HerbalistSera", "display_name": "草药师·塞拉", "exposure": "AffectedParty"},
                         {
@@ -436,6 +444,8 @@ def main() -> int:
                             "display_name": "驿栈掌柜·托马",
                             "exposure": "HeardFromNPC",
                             "heard_from_name": "草药师·塞拉",
+                            "relation_target_name": "草药师·塞拉",
+                            "relation_note": "熟识的河湾邻里，常替她留心过往商旅风声",
                         },
                     ],
                 },

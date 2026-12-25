@@ -537,24 +537,77 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			if (!VanceAuth->DialogueSession) { VanceAuth->InitializeDialogue(); }
 			VanceAuth->DialogueSession->StartSession(VanceAuth, H.PlayerChar);
 			const FString WantedOpen = VanceAuth->DialogueSession->GetCurrentDialogueFullText();
+			const TArray<FCWDialogueChoice> AuthRoot = VanceAuth->DialogueSession->GetAvailableChoices();
 			const TArray<FCWDialogueChoice> AuthSec = VanceAuth->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 			VanceAuth->DialogueSession->EndSession();
+			const bool bPayAtRootTop = AuthRoot.Num() > 0 && AuthRoot[0].ChoiceID == FName(TEXT("Dyn_Action_PayBounty"));
 			const bool bHasPayChoice = AuthSec.ContainsByPredicate([](const FCWDialogueChoice& C)
 			{
 				return C.ChoiceID == FName(TEXT("Dyn_Action_PayBounty")) && C.EffectiveCoinCost == 60;
 			});
 			H.Sim()->ClearBounty(FName(TEXT("Player")));
 			bBountyClearCycle = WantedOpen.Contains(TEXT("通缉"))
+				&& bPayAtRootTop
 				&& bHasPayChoice
 				&& H.WS()->GetBounty(FName(TEXT("Player"))) == 0
 				&& !H.WS()->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed")));
 		}
 
-		Detail = FString::Printf(TEXT("NoRemedyExploit=%d ConcealedOk=%d ExtortOk=%d HostileFiltered=%d TokenConcealed=%d OutlawNoBounty=%d BountyClear=%d"),
+		// 6. 第二轮框架加固：敌对/失主视角排除交证提示、Q3 在玛伦死亡后保留告发分支、高危目击开场白不被中途任务推进冲掉、已解决任务锚点隐藏
+		H.GivePlayerItem(FName(TEXT("Item_DockBribeNote")), 1);
+		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
+		const CWDialogueHelper::FCWItemHandoffInfo MarenBribeHandoff = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), FName(TEXT("NPC_DockBossMaren")), FName(TEXT("Faction.RiverGuild")), FName(TEXT("Item_DockBribeNote")));
+		const CWDialogueHelper::FCWItemHandoffInfo OrinHerbsHandoff = CWDialogueHelper::ResolveActiveItemHandoff(
+			H.WS(), H.Reg(), FName(TEXT("NPC_MerchantOrin")), FName(TEXT("Faction.Caravan")), FName(TEXT("Item_SmuggledHerbs")));
+		const bool bAdverseHandoffOk = MarenBribeHandoff.bSpeakerIsAdverseToHandoff && OrinHerbsHandoff.bSpeakerIsAdverseToHandoff;
+
+		const FCWQuestRuntimeState* Q3AfterMarenDead = H.WS()->FindQuestState(FName(TEXT("Q3_SmugglerUndercurrent")));
+		const bool bQ3AliveAfterMarenDead = Q3AfterMarenDead && Q3AfterMarenDead->Lifecycle == ECWQuestLifecycle::Active;
+
+		bool bHighPrioritySurvivesTick = false;
+		if (ACWNPCCharacter* OrinNPC = H.FindNPC(FName(TEXT("NPC_MerchantOrin"))))
+		{
+			if (UCWNPCCognitiveComponent* OrinCog = OrinNPC->GetCognitiveComponent())
+			{
+				const uint32 SigNow = CWDialogueHelper::BuildQuestStateSignature(H.WS(), H.Reg(), OrinNPC->NPCID, FName(TEXT("Faction.Caravan")));
+				OrinCog->CacheDynamicDialogue(TEXT("刚刚这里起了大火！"), { TEXT("发生什么事了？") }, OrinCog->GetCognitiveEpochUnsigned(), NAME_None, FString(), SigNow, true);
+				if (UCWQuestWebSubsystem* QW2 = H.QuestWeb()) { QW2->EvaluateAllActiveQuests(); }
+				H.Sim()->EmitEvent(
+					FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Quest.Mutated")), false),
+					FName(TEXT("Player")), FName(TEXT("Q2_HerbShortage")), TEXT("{}"));
+				bHighPrioritySurvivesTick = OrinCog->IsHighPriorityEventGreeting()
+					&& OrinCog->GetValidGreetingBrief().Contains(TEXT("起了大火"));
+				OrinCog->InvalidateCachedBrief();
+			}
+		}
+
+		bool bQ1AnchorHiddenAfterResolve = false;
+		if (const FCWQuestRuntimeState* Q1State = H.WS()->FindQuestState(FName(TEXT("Q1_TradeDispute"))))
+		{
+			FCWQuestRuntimeState ResolvedQ1 = *Q1State;
+			ResolvedQ1.Lifecycle = ECWQuestLifecycle::Resolved;
+			H.Sim()->UpsertQuestRuntimeState(ResolvedQ1);
+			if (ACWNPCCharacter* OrinNPC = H.FindNPC(FName(TEXT("NPC_MerchantOrin"))))
+			{
+				if (!OrinNPC->DialogueSession) { OrinNPC->InitializeDialogue(); }
+				OrinNPC->DialogueSession->StartSession(OrinNPC, H.PlayerChar);
+				const TArray<FCWDialogueChoice> OrinChoices = OrinNPC->DialogueSession->GetAvailableChoices();
+				OrinNPC->DialogueSession->EndSession();
+				bQ1AnchorHiddenAfterResolve = !OrinChoices.ContainsByPredicate([](const FCWDialogueChoice& C)
+				{
+					return C.ChoiceID == FName(TEXT("Anchor_Anchor_Orin_AskCargo"));
+				});
+			}
+		}
+
+		Detail = FString::Printf(TEXT("NoRemedyExploit=%d ConcealedOk=%d ExtortOk=%d HostileFiltered=%d TokenConcealed=%d OutlawNoBounty=%d BountyClear=%d Adverse=%d Q3Alive=%d HighPrio=%d Q1AnchorHide=%d"),
 			bNoRemedyExploit ? 1 : 0, bConcealedOk ? 1 : 0, bExtortOk ? 1 : 0, bHostileFiltered ? 1 : 0,
-			bTokenConcealed ? 1 : 0, bOutlawNoBounty ? 1 : 0, bBountyClearCycle ? 1 : 0);
+			bTokenConcealed ? 1 : 0, bOutlawNoBounty ? 1 : 0, bBountyClearCycle ? 1 : 0,
+			bAdverseHandoffOk ? 1 : 0, bQ3AliveAfterMarenDead ? 1 : 0, bHighPrioritySurvivesTick ? 1 : 0, bQ1AnchorHiddenAfterResolve ? 1 : 0);
 		return bNoRemedyExploit && bConcealedOk && bExtortOk && bHostileFiltered
-			&& bTokenConcealed && bOutlawNoBounty && bBountyClearCycle;
+			&& bTokenConcealed && bOutlawNoBounty && bBountyClearCycle
+			&& bAdverseHandoffOk && bQ3AliveAfterMarenDead && bHighPrioritySurvivesTick && bQ1AnchorHiddenAfterResolve;
 	});
 
 	return OutReport.AllPassed();

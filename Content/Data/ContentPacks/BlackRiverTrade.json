@@ -67,8 +67,8 @@
       "DisplayName": "黑河行商盟",
       "InitialPlayerReputation": 0,
       "AuthorityCapabilityTags": [],
-      "ProtectedClass": false,
-      "AssaultBounty": 0
+      "ProtectedClass": true,
+      "AssaultBounty": 25
     },
     {
       "FactionID": "Faction.Herbalist",
@@ -807,7 +807,8 @@
               "TagOrKey": "Fact.BlackRiver.VanceExplainedBlockade"
             }
           ],
-          "bOneShot": false
+          "bOneShot": false,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Vance_AskEvidenceStandard",
@@ -821,7 +822,8 @@
               "TagOrKey": "Fact.BlackRiver.VanceExplainedEvidenceStandard"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Vance_AskRiverGuild",
@@ -835,7 +837,8 @@
               "TagOrKey": "Fact.BlackRiver.VanceSuspectedDelay"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         }
       ],
       "RelationNotes": {
@@ -1098,7 +1101,8 @@
               "TagOrKey": "Fact.BlackRiver.OrinExplainedCargo"
             }
           ],
-          "bOneShot": false
+          "bOneShot": false,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Orin_AskHerbs",
@@ -1112,7 +1116,8 @@
               "TagOrKey": "Fact.BlackRiver.OrinAdmittedHerbs"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Orin_AskHale",
@@ -1126,7 +1131,8 @@
               "TagOrKey": "Fact.BlackRiver.OrinSuspectedHale"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         }
       ],
       "RelationNotes": {
@@ -1394,7 +1400,8 @@
               "TagOrKey": "Fact.BlackRiver.SeraExplainedFever"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q2_HerbShortage"
         },
         {
           "AnchorID": "Anchor_Sera_AskHerbQuality",
@@ -1408,7 +1415,8 @@
               "TagOrKey": "Fact.BlackRiver.SeraComparedHerbs"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q2_HerbShortage"
         }
       ],
       "RelationNotes": {
@@ -1674,7 +1682,8 @@
               "TagOrKey": "Fact.BlackRiver.RolfMentionedPier"
             }
           ],
-          "bOneShot": false
+          "bOneShot": false,
+          "RelatedQuestID": "Q3_SmugglerUndercurrent"
         },
         {
           "AnchorID": "Anchor_Rolf_AskMarenSplit",
@@ -1688,7 +1697,8 @@
               "TagOrKey": "Fact.BlackRiver.RolfAdmittedDoubleRole"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q3_SmugglerUndercurrent"
         }
       ],
       "RelationNotes": {
@@ -2499,7 +2509,8 @@
               "ExpectedValue": "true"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Hale_AskCharterProcess",
@@ -2512,7 +2523,8 @@
               "TagOrKey": "Fact.BlackRiver.HaleHintedBribe"
             }
           ],
-          "bOneShot": false
+          "bOneShot": false,
+          "RelatedQuestID": "Q1_TradeDispute"
         },
         {
           "AnchorID": "Anchor_Hale_AskDelayReason",
@@ -2526,7 +2538,8 @@
               "TagOrKey": "Fact.BlackRiver.HaleDeflectedDelay"
             }
           ],
-          "bOneShot": true
+          "bOneShot": true,
+          "RelatedQuestID": "Q1_TradeDispute"
         }
       ],
       "ItemOrServiceCoinCost": {
@@ -2754,7 +2767,7 @@
         {
           "AnchorID": "Anchor_Porter_AskCrates",
           "ConditionGroups": [],
-          "PlayerOptionLabel": "打听营地货箱与暗桩货台里装了什么",
+          "PlayerOptionLabel": "打听营地货箱与货栈账台里装了什么",
           "NPCLine": "嘘，小声点！最里头那只封扣货箱闻着全是苦草药味，奥林执事严令不准外人靠近；货台夹层里还压着一本黄皮账册，平时只有他和罗尔夫碰过。",
           "OnSelectPredicates": [
             {
@@ -3741,7 +3754,7 @@
     {
       "PropID": "Desk_CheckLedger",
       "Type": "Chest",
-      "DisplayName": "暗桩货台",
+      "DisplayName": "货栈账台",
       "InteractVerb": "翻找",
       "Location": [
         2360,
@@ -3846,7 +3859,7 @@
       "InvestigationResult": "告示宣布北岸吊桥戒严封锁，通行须凭领主商路特许状；告示角落另有私贴警告称南岸渡口常有私渡，官府严禁无凭过水。",
       "DocumentTitle": "黑河封锁告示",
       "DocumentFactID": "Fact.BlackRiver.NoticeRead",
-      "DocumentBody": "奉领主商站令：黑河两岸即刻戒严。北岸吊桥凭领主商路特许状通行；南岸水路严禁私渡，违者以走私论处。"
+      "DocumentBody": "奉领主商站令：黑河四岸即刻戒严。北岸吊桥凭领主商路特许状通行；南岸水路严禁私渡，违者以走私论处。"
     },
     {
       "PropID": "Station_MarketCounter",
@@ -4128,7 +4141,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q1_Obj_InspectCaravan",
-          "LogSummary": "查验营地里的封扣货箱和暗桩货台，找出商队私扣货物的线索",
+          "LogSummary": "查验营地里的封扣货箱或货栈账台，找出商队滞留货物的线索",
           "JumpablePolicy": "Full",
           "CompletionPredicateGroups": [
             {
@@ -4198,7 +4211,7 @@
         },
         {
           "ObjectiveID": "Q1_Obj_ResolveBlockade",
-          "LogSummary": "打破封锁：向万斯队长举证、劝奥林补税，或找书吏黑尔弄张特许状",
+          "LogSummary": "打破封锁：向万斯队长呈交实据、与奥林周旋，或向税关书吏黑尔打听通行文书",
           "JumpablePolicy": "Partial",
           "CompletionPredicateGroups": [
             {
@@ -4273,7 +4286,7 @@
                 "SubjectID": "Zone_CaravanCamp",
                 "TargetID": "Faction.Lordship"
               },
-              "ImmediateNPCReaction": "行吧……营地交由哨卡接管核验，只要别封死我们明天的货路！",
+              "ImmediateNPCReaction": "行吧……欠下的税我认缴，营地也配合哨卡核验，只要别封死我们明天的货路！",
               "bOneShot": true,
               "RequiredSkillName": "Speech",
               "SkillCheckDC": 25
@@ -4746,7 +4759,7 @@
       "Objectives": [
         {
           "ObjectiveID": "Q3_Obj_TraceDockConnection",
-          "LogSummary": "找出渡帮贿赂税关书吏的往来字据或副印鉴",
+          "LogSummary": "追查南岸渡帮与北岸官署暗中往来的凭证或线索",
           "JumpablePolicy": "Full",
           "CompletionPredicateGroups": [
             {
@@ -4786,7 +4799,7 @@
         },
         {
           "ObjectiveID": "Q3_Obj_ChooseUndercurrentSide",
-          "LogSummary": "花钱买铜牌走水路、配合官府清剿渡帮，或拿证据去告发黑尔",
+          "LogSummary": "决定南岸水路与渡帮的走向：设法借道水门，或持据向守备队告发内鬼",
           "JumpablePolicy": "Partial",
           "CompletionPredicateGroups": [
             {
@@ -4814,11 +4827,7 @@
                 {
                   "Op": "EntityDead",
                   "SubjectID": "NPC_DockBossMaren"
-                }
-              ]
-            },
-            {
-              "Predicates": [
+                },
                 {
                   "Op": "EntityDead",
                   "SubjectID": "NPC_CaptainVance"

@@ -2,15 +2,15 @@
   "files_in_scope": 44,
   "original_bytes": 833920,
   "current_active_bytes": 6251,
-  "statements": 6469,
+  "statements": 6470,
   "classes": {
     "judgment": 3384,
     "duplicate_code": 2806,
-    "mechanism": 279
+    "mechanism": 280
   },
   "actions": {
     "removed_from_active_context": 6461,
-    "retained_in_active_context": 8
+    "retained_in_active_context": 9
   },
   "skills": 0,
   "cursor_rule_files": 0
