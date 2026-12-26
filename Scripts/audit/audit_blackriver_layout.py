@@ -34,8 +34,10 @@ lines.append("materials=" + repr(sorted(mat_counts.items(), key=lambda kv: -kv[1
 labels = {str(a.get_actor_label()) for a in actors}
 for key in ("Terrain_TradePlateau", "Water_North", "Water_East", "Water_South", "Bridge_Deck",
             "Pier_Deck", "Checkpoint_Wall_W", "Inn_Roof_SlopeN", "Warehouse_Roof_SlopeN",
-            "Station_MarketCounter_Furniture_Top", "Station_HerbalistTable_Furniture_Top",
-            "Desk_TaxOffice_Furniture_Top", "Desk_CheckLedger"):
+            "Station_MarketCounter_DealStation", "Station_HerbalistTable_DealStation",
+            "Desk_TaxOffice_DealStation", "Desk_CheckLedger",
+            "Board_BlackRiverDecree_DealShell", "Chest_SmugglerCrate_DealShell",
+            "Inn_RoofCap_Deal", "Well_Deal", "Watchtower_Deal"):
     present = any(label == key or label.startswith(key + "_") for label in labels)
     lines.append(f"feature {key}: {'YES' if present else 'NO'}")
 

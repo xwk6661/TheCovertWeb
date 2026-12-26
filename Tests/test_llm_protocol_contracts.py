@@ -41,6 +41,52 @@ def test_bake_script_uses_updated_data_content_packs_path() -> None:
     assert '"Content", "ContentPacks"' not in bake
 
 
+def test_blackriver_legacy_props_use_flat_single_colour_palette() -> None:
+    """Legacy non-Deal whitebox props must stay on M_FlatCol instances, not tiled textures."""
+    import re
+
+    bake = (ROOT / "Scripts/bake/bake_blackriver_trade.py").read_text(encoding="utf-8")
+    assert "M_BlackRiver_Textured" not in bake, "tiled-texture pass must not come back"
+    assert 'f"{PROP_MASTER_DIR}/M_FlatCol"' in bake
+    keys = re.findall(r'^\s+"([a-z_]+)":\s*ensure_prop_material\("MI_BlackRiver_', bake, re.M)
+    assert len(keys) >= 35, f"expected the full flat palette, got {len(keys)} entries"
+    assert '"timber_dark": ensure_prop_material("MI_BlackRiver_TimberDark", srgb_lin("4d3222")' in bake
+
+
+def test_blackriver_deal_packs_split_into_single_props_and_deployed() -> None:
+    """The two multi-piece Deal packs must be split into single props, imported and placed by the bake."""
+    parts_dir = ROOT / "ArtSource/Models/BlackRiverDeal/Parts"
+    report = json.loads((parts_dir / "split_report.json").read_text(encoding="utf-8"))
+    expected = {
+        "PROP_InnBed": ("SM_PACK_CampAndInnFurniture.glb", 1204),
+        "PROP_InnBench": ("SM_PACK_CampAndInnFurniture.glb", 184),
+        "PROP_RoundTable": ("SM_PACK_CampAndInnFurniture.glb", 152),
+        "PROP_RoadSignpost": ("SM_PACK_RoadAndDockSigns.glb", 72),
+        "PROP_StreetLamp": ("SM_PACK_RoadAndDockSigns.glb", 501),
+        "PROP_MooringBollard": ("SM_PACK_RoadAndDockSigns.glb", 1533),
+    }
+    assert set(report["parts"]) == set(expected)
+    for stem, (source, tris) in expected.items():
+        part = report["parts"][stem]
+        assert part["source"] == source and part["triangles"] == tris, stem
+        assert (parts_dir / part["glb"]).stat().st_size > 1000, stem
+        # Pivot rests on the ground: bounds centre sits half the height above it.
+        assert abs(part["bounds_center_rel_pivot_cm"][2] - part["mesh_size_cm"][2] * 0.5) < 0.05, stem
+    lamp = report["parts"]["PROP_StreetLamp"]
+    assert lamp["lantern_offset_cm"][1] > 0.0, "street-lamp arm must extend toward +Y at yaw 0"
+
+    bake = (ROOT / "Scripts/bake/bake_blackriver_trade.py").read_text(encoding="utf-8")
+    for retired in ("SM_PACK_CampAndInnFurniture", "SM_PACK_RoadAndDockSigns", "spawn_lantern(",
+                    '"Camp_FurniturePack_Deal"', '"Market_RoadSigns_Deal"',
+                    "CampBenchBack_", "MooringPost_", "MooringRope_"):
+        assert retired not in bake, f"bake still references retired pack/whitebox: {retired}"
+    for stem in expected:
+        assert f'"SM_{stem}"' in bake, f"{stem} is not placed by the bake"
+    assert bake.count('spawn_street_lamp("') >= 13, "all old lantern posts should now be Deal street lamps"
+    assert 'spawn_deal("6_Props_Camp", f"{label}_Bed_Deal", "SM_PROP_InnBed"' in bake
+    assert '"Herbalist_PavilionBed_Deal"' in bake
+
+
 def test_zero_level_hardcoding_in_uikit_table_and_visual_probe() -> None:
     uikit_table = (ROOT / "Source/TheCovertWeb/Private/UI/CWUIKitTable.inl").read_text(encoding="utf-8")
     for banned in ("Portrait_NPC_CaptainVance", "UI_Quest_Q1_TradeDispute", "UI_Logo_BlackRiver_Crest"):

@@ -32,6 +32,102 @@ CYLINDER = "/Engine/BasicShapes/Cylinder"
 SPHERE = "/Engine/BasicShapes/Sphere"
 CONE = "/Engine/BasicShapes/Cone"
 
+# Final low-poly "BlackRiverDeal" art set (imported by
+# Scripts/bake/import_blackriver_deal_assets.py).  Each SM_* asset carries its
+# own palette material instance, so scene placement passes mat_key=None.
+DEAL_MESH_ROOT = "/Game/World/Environments/BlackRiverDeal/Meshes"
+
+# Bounds centre of each Deal mesh relative to its pivot (cm), copied from
+# Saved/BlackRiverDeal/import_report.json.  Models rest on Z=0; placements that
+# must line up with gameplay volumes pass ``center=`` so the bounds centre
+# lands on the requested spot.
+DEAL_ORIGIN_CM = {
+    "SM_Board_BlackRiverDecree": (0.7, 0.1),
+    "SM_Chest_SmugglerCrate": (0.5, 0.0),
+    "SM_Desk_CheckLedger": (0.0, -6.1),
+    "SM_ENV_Tree_Oak": (0.4, -5.2),
+    "SM_ENV_Tree_Pine": (-0.0, 0.0),
+    "SM_ENV_Tree_Willow": (-4.0, 0.1),
+    "SM_Gate_RiverBridge": (0.1, 0.5),
+    "SM_Gate_SmugglerPier": (-2.2, 1.4),
+    "SM_INT_Dock_CargoShelf": (0.3, -3.8),
+    "SM_INT_Guard_WeaponRack": (-0.9, 0.2),
+    "SM_INT_Herb_ApothecaryCabinet": (-1.1, -3.6),
+    "SM_INT_Inn_WineRack": (-0.7, 0.0),
+    "SM_KIT_Camp_OpenTent": (0.4, 0.0),
+    "SM_KIT_Camp_WatchPlatform": (-6.2, -0.1),
+    "SM_KIT_Dock_Crane": (0.0, -12.5),
+    "SM_KIT_Dock_WaterGateTower": (-0.3, 0.0),
+    "SM_KIT_Herb_OpenPavilion": (0.9, -0.0),
+    "SM_KIT_Herb_StillFurnace": (2.3, -1.6),
+    "SM_KIT_Lord_BridgeDeck": (-3.7, -0.0),
+    "SM_KIT_Mkt_FabricStall": (2.8, 0.1),
+    "SM_KIT_Mkt_InnRoofCap": (-2.3, -1.3),
+    # Split single-prop parts of the two SM_PACK_* deliverables (built by
+    # Scripts/bake/split_blackriver_deal_packs.py + import_blackriver_deal_parts.py):
+    # InnBed / InnBench / RoundTable / RoadSignpost / StreetLamp / MooringBollard.
+    # The lamp pivot is the post foot, so its bounds centre sits 10.85 cm to +Y.
+    "SM_PROP_InnBed": (0.0, 0.0),
+    "SM_PROP_InnBench": (0.0, 0.0),
+    "SM_PROP_MooringBollard": (0.0, 0.0),
+    "SM_PROP_RoadSignpost": (0.0, 0.0),
+    "SM_PROP_RoundTable": (0.0, 0.0),
+    "SM_PROP_StreetLamp": (0.0, 10.85),
+    "SM_PROP_BarrelCoverCluster": (-0.9, 6.5),
+    "SM_PROP_CargoCoverStack": (-0.8, 1.4),
+    "SM_PROP_HerbDryingRack": (0.1, 0.5),
+    "SM_PROP_StoneWell": (1.8, -7.3),
+    "SM_Prop_CampBrazier": (0.4, -0.1),
+    "SM_Station_HerbalistTable": (-1.1, -3.6),
+    "SM_Station_MarketCounter": (6.2, -7.4),
+    "SM_VEH_CaravanWagon": (-10.0, 0.0),
+    "SM_VEH_FlatbedCart": (-18.6, 0.0),
+    "SM_VEH_SmugglerSkiff": (-4.6, 1.3),
+    "SM_WPN_GuardLongsword+LordKiteShield": (0.4, -1.4),
+    "SM_WPN_SmugglerCutlass+GreatSword": (-7.7, -0.0),
+}
+
+# Generic props whose old whitebox table visual is replaced by a Deal station
+# mesh: PropID -> (mesh, scale, bounds-centre dx, bounds-centre dy).
+DEAL_STATIONS = {
+    # Station_MarketCounter shares the inn's east veranda line (posts at x=-120,
+    # y=-120/45); the counter is pulled south to sit between veranda posts 0/1
+    # and clear of the plaza sign-post mast at (0,0) and of Innkeeper Toma.
+    "Station_MarketCounter": ("SM_Station_MarketCounter", 1.65, 0.0, -57.0),
+    "Station_HerbalistTable": ("SM_Station_HerbalistTable", 1.35, 0.0, 0.0),
+    "Desk_TaxOffice": ("SM_Desk_CheckLedger", 1.25, 0.0, 0.0),
+}
+
+# Chest interactables skinned by SM_Chest_SmugglerCrate.  The Deal chest
+# (half extents 25.6 x 42.1 x 34.9 cm; at scale 1.7 -> 87 x 143 x 119 cm)
+# fully encloses the DT "Chest" whitebox (bounds X[-37,41] Y[-55,55] Z[-1,59] cm),
+# so the gameplay actor is untouched.  Values: (mesh, scale, dx_cm, dy_cm) where
+# dx/dy shift the shell centre away from the prop pivot:
+#   Chest_SmugglerCrate at (2240,460)  -> centre (2242,460) on the whitebox centre;
+#   Chest_DockBribeBox sits in the warehouse doorway: centre (758,-2248) keeps
+#   the shell 4 cm clear of the wall-corner trim post (y >= -2172.5) and only
+#   ~1.5 cm proud of the inner wall face at x=800 (the whitebox reaches x=801).
+DEAL_CHEST_SHELLS = {
+    "Chest_SmugglerCrate": ("SM_Chest_SmugglerCrate", 1.7, 2.0, 0.0),
+    "Chest_DockBribeBox": ("SM_Chest_SmugglerCrate", 1.7, -2.0, -8.0),
+}
+
+# SM_PROP_StreetLamp at DEAL_STREET_LAMP_SCALE: 3.24 m tall timber lamp post,
+# 1.37 m arm reach, hanging lantern ~2.1-3.1 m up.  The lantern head centre
+# relative to the post-foot pivot (native mesh cm, see
+# ArtSource/Models/BlackRiverDeal/Parts/split_report.json lantern_offset_cm);
+# at yaw 0 the arm points +Y, yaw -90 points +X (east), yaw 90 -> -X, 180 -> -Y.
+DEAL_STREET_LAMP_SCALE = 4.0
+DEAL_STREET_LAMP_LANTERN_CM = (0.6, 22.8, 66.8)
+
+# Tree kind -> (Deal mesh, base actor scale).  Original tree_positions scales
+# (0.70-1.60) multiply the base, matching the old whitebox canopy heights.
+DEAL_TREES = {
+    "broadleaf": ("SM_ENV_Tree_Oak", 4.6),
+    "conifer": ("SM_ENV_Tree_Pine", 5.0),
+    "willow": ("SM_ENV_Tree_Willow", 5.6),
+}
+
 INTERACTABLE_TYPES = {
     "Generic": "GENERIC",
     "Chest": "CHEST",
@@ -59,17 +155,46 @@ def load_pack():
         return json.load(handle)
 
 
-def ensure_prop_material(mat_name, base_color, roughness=0.8, metallic=0.0):
-    """Create / update a flat-colour material instance.
+PROP_MATERIAL_DIR = "/Game/World/Materials/Instances/BlackRiver"
+PROP_MASTER_DIR = "/Game/World/Materials/Master"
 
-    M_FlatCol exposes its albedo as ``Base Color`` (with a space), whereas the
-    engine BasicShapeMaterial exposes ``Color``. The old script only wrote
-    ``Color``/``BaseColor``, so every level material silently stayed grey.
-    Set whichever parameter the parent actually exposes.
+
+def srgb_lin(hex_rgb):
+    """sRGB hex -> linear LinearColor (the palette below is authored in sRGB)."""
+    raw = hex_rgb.lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        c = int(raw[i:i + 2], 16) / 255.0
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return unreal.LinearColor(out[0], out[1], out[2], 1.0)
+
+
+def ensure_prop_material(mat_name, base_color, roughness=0.8, metallic=0.0):
+    """Create / update the canonical flat single-colour ``MI_BlackRiver_*``.
+
+    Every legacy (non-Deal) box, cylinder and sphere in the level is painted
+    from this flat palette so the remaining whitebox shell reads as one
+    low-poly art style next to the BlackRiverDeal set. The instance always
+    lives in ``/Game/World/Materials/Instances/BlackRiver`` and is re-parented
+    to ``M_FlatCol`` with an explicit ``Base Color`` on every bake: the old
+    seamless-texture pass (bind_blackriver_materials.py) is obsolete and its
+    tiled textures made leftover walls clash with the flat Deal palette.
     """
-    mat_path = f"/Game/World/Materials/{mat_name}"
+    if not unreal.EditorAssetLibrary.does_directory_exist(PROP_MATERIAL_DIR):
+        unreal.EditorAssetLibrary.make_directory(PROP_MATERIAL_DIR)
+    mat_path = f"{PROP_MATERIAL_DIR}/{mat_name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
+        mic = unreal.EditorAssetLibrary.load_asset(mat_path)
+    else:
+        mic = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            mat_name, PROP_MATERIAL_DIR, unreal.MaterialInstanceConstant,
+            unreal.MaterialInstanceConstantFactoryNew())
+    if not mic:
+        return None
+
     parent_mat = None
     for cand in (
+        f"{PROP_MASTER_DIR}/M_FlatCol",
         "/Game/World/Environments/Materials/M_FlatCol",
         "/Engine/BasicShapes/BasicShapeMaterial",
         "/Engine/EngineMaterials/DefaultMaterial",
@@ -81,36 +206,23 @@ def ensure_prop_material(mat_name, base_color, roughness=0.8, metallic=0.0):
     if not parent_mat:
         return None
 
-    if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
-        mic = unreal.EditorAssetLibrary.load_asset(mat_path)
-    else:
-        if not unreal.EditorAssetLibrary.does_directory_exist("/Game/World/Materials"):
-            unreal.EditorAssetLibrary.make_directory("/Game/World/Materials")
-        mic = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            mat_name, "/Game/World/Materials", unreal.MaterialInstanceConstant,
-            unreal.MaterialInstanceConstantFactoryNew())
-
-    if mic:
-        mic.set_editor_property("parent", parent_mat)
+    MEL = unreal.MaterialEditingLibrary
+    mic.set_editor_property("parent", parent_mat)
+    for param_name in ("Base Color", "BaseColor", "Color"):
         try:
-            vector_names = {str(n) for n in unreal.MaterialEditingLibrary.get_vector_parameter_names(parent_mat)}
+            MEL.set_material_instance_vector_parameter_value(mic, param_name, base_color)
         except Exception:
-            vector_names = {"Base Color", "Color", "BaseColor"}
-        for param_name in ("Base Color", "BaseColor", "Color"):
-            if param_name in vector_names:
-                unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(
-                    mic, param_name, base_color)
+            pass
+    for param_name, value in (("Roughness", roughness), ("Metallic", metallic)):
         try:
-            scalar_names = {str(n) for n in unreal.MaterialEditingLibrary.get_scalar_parameter_names(parent_mat)}
+            MEL.set_material_instance_scalar_parameter_value(mic, param_name, value)
         except Exception:
-            scalar_names = {"Roughness", "Metallic"}
-        if "Roughness" in scalar_names:
-            unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(
-                mic, "Roughness", roughness)
-        if "Metallic" in scalar_names:
-            unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(
-                mic, "Metallic", metallic)
-        unreal.EditorAssetLibrary.save_asset(mat_path)
+            pass
+    try:
+        MEL.update_material_instance(mic)
+    except Exception:
+        pass
+    unreal.EditorAssetLibrary.save_asset(mat_path)
     return mic
 
 
@@ -142,49 +254,62 @@ def main():
     sphere_mesh = unreal.EditorAssetLibrary.load_asset(SPHERE)
     cone_mesh = unreal.EditorAssetLibrary.load_asset(CONE)
 
+    # Flat-colour palette for every legacy (non-Deal) surface. Hues are sampled
+    # from the BlackRiverDeal palette sheets (Saved/BlackRiverDeal/palettes):
+    # warm earth, cream canvas, golden thatch, warm-grey stone, muted greens,
+    # so the leftover shell and the Deal assets share one low-poly look.
     mats = {
         # Ground / terrain
-        "dirt": ensure_prop_material("MI_BlackRiver_Mud", unreal.LinearColor(0.17, 0.135, 0.092, 1.0), 0.96),
-        "dirt_dark": ensure_prop_material("MI_BlackRiver_MudDark", unreal.LinearColor(0.095, 0.072, 0.050, 1.0), 0.97),
-        "mud_wet": ensure_prop_material("MI_BlackRiver_MudWet", unreal.LinearColor(0.085, 0.078, 0.060, 1.0), 0.92),
-        "sand": ensure_prop_material("MI_BlackRiver_Sand", unreal.LinearColor(0.36, 0.30, 0.19, 1.0), 0.95),
-        "grass": ensure_prop_material("MI_BlackRiver_Grass", unreal.LinearColor(0.115, 0.215, 0.075, 1.0), 0.96),
-        "grass_dark": ensure_prop_material("MI_BlackRiver_GrassDark", unreal.LinearColor(0.065, 0.135, 0.052, 1.0), 0.97),
-        "road": ensure_prop_material("MI_BlackRiver_Road", unreal.LinearColor(0.205, 0.172, 0.118, 1.0), 0.95),
-        "road_dark": ensure_prop_material("MI_BlackRiver_RoadDark", unreal.LinearColor(0.135, 0.112, 0.080, 1.0), 0.95),
-        "cobble": ensure_prop_material("MI_BlackRiver_Cobble", unreal.LinearColor(0.205, 0.20, 0.19, 1.0), 0.90),
+        "dirt": ensure_prop_material("MI_BlackRiver_Mud", srgb_lin("b89a73"), 0.96),
+        "dirt_dark": ensure_prop_material("MI_BlackRiver_MudDark", srgb_lin("927557"), 0.97),
+        "mud_wet": ensure_prop_material("MI_BlackRiver_MudWet", srgb_lin("7b6a55"), 0.92),
+        "sand": ensure_prop_material("MI_BlackRiver_Sand", srgb_lin("c9ad7e"), 0.95),
+        "grass": ensure_prop_material("MI_BlackRiver_Grass", srgb_lin("7c9a4e"), 0.96),
+        "grass_dark": ensure_prop_material("MI_BlackRiver_GrassDark", srgb_lin("5c7b3c"), 0.97),
+        "road": ensure_prop_material("MI_BlackRiver_Road", srgb_lin("a9845c"), 0.95),
+        "road_dark": ensure_prop_material("MI_BlackRiver_RoadDark", srgb_lin("8a6a48"), 0.95),
+        "cobble": ensure_prop_material("MI_BlackRiver_Cobble", srgb_lin("97928a"), 0.90),
         # Stone / timber / cloth
-        "stone": ensure_prop_material("MI_BlackRiver_Stone", unreal.LinearColor(0.235, 0.225, 0.205, 1.0), 0.88),
-        "stone_light": ensure_prop_material("MI_BlackRiver_StoneLight", unreal.LinearColor(0.335, 0.315, 0.275, 1.0), 0.86),
-        "stone_dark": ensure_prop_material("MI_BlackRiver_StoneDark", unreal.LinearColor(0.115, 0.115, 0.120, 1.0), 0.90),
-        "plaster": ensure_prop_material("MI_BlackRiver_Plaster", unreal.LinearColor(0.410, 0.352, 0.260, 1.0), 0.94),
-        "rock": ensure_prop_material("MI_BlackRiver_Rock", unreal.LinearColor(0.235, 0.225, 0.215, 1.0), 0.92),
-        "rock_dark": ensure_prop_material("MI_BlackRiver_RockDark", unreal.LinearColor(0.125, 0.125, 0.135, 1.0), 0.92),
-        "timber": ensure_prop_material("MI_BlackRiver_Timber", unreal.LinearColor(0.235, 0.145, 0.078, 1.0), 0.82),
-        "timber_dark": ensure_prop_material("MI_BlackRiver_TimberDark", unreal.LinearColor(0.115, 0.070, 0.038, 1.0), 0.85),
-        "wood_pale": ensure_prop_material("MI_BlackRiver_WoodPale", unreal.LinearColor(0.355, 0.245, 0.135, 1.0), 0.80),
-        "canvas": ensure_prop_material("MI_BlackRiver_Canvas", unreal.LinearColor(0.545, 0.46, 0.315, 1.0), 0.90),
-        "cloth_blue": ensure_prop_material("MI_BlackRiver_ClothBlue", unreal.LinearColor(0.075, 0.145, 0.385, 1.0), 0.88),
-        "cloth_amber": ensure_prop_material("MI_BlackRiver_ClothAmber", unreal.LinearColor(0.465, 0.275, 0.065, 1.0), 0.88),
-        "cloth_red": ensure_prop_material("MI_BlackRiver_ClothRed", unreal.LinearColor(0.385, 0.075, 0.060, 1.0), 0.88),
-        "cloth_green": ensure_prop_material("MI_BlackRiver_ClothGreen", unreal.LinearColor(0.060, 0.235, 0.130, 1.0), 0.88),
-        "herb": ensure_prop_material("MI_BlackRiver_HerbGreen", unreal.LinearColor(0.125, 0.325, 0.115, 1.0), 0.92),
-        "leaf": ensure_prop_material("MI_BlackRiver_Leaf", unreal.LinearColor(0.105, 0.255, 0.095, 1.0), 0.94),
-        "leaf_dark": ensure_prop_material("MI_BlackRiver_LeafDark", unreal.LinearColor(0.060, 0.165, 0.070, 1.0), 0.95),
-        "leaf_light": ensure_prop_material("MI_BlackRiver_LeafLight", unreal.LinearColor(0.155, 0.340, 0.125, 1.0), 0.94),
-        "grass_light": ensure_prop_material("MI_BlackRiver_GrassLight", unreal.LinearColor(0.165, 0.290, 0.100, 1.0), 0.95),
+        "stone": ensure_prop_material("MI_BlackRiver_Stone", srgb_lin("8d8b85"), 0.88),
+        "stone_light": ensure_prop_material("MI_BlackRiver_StoneLight", srgb_lin("aaa69d"), 0.86),
+        "stone_dark": ensure_prop_material("MI_BlackRiver_StoneDark", srgb_lin("64615c"), 0.90),
+        "plaster": ensure_prop_material("MI_BlackRiver_Plaster", srgb_lin("d6c3a0"), 0.94),
+        "rock": ensure_prop_material("MI_BlackRiver_Rock", srgb_lin("85837d"), 0.92),
+        "rock_dark": ensure_prop_material("MI_BlackRiver_RockDark", srgb_lin("5c5b59"), 0.92),
+        "timber": ensure_prop_material("MI_BlackRiver_Timber", srgb_lin("8a5a36"), 0.82),
+        "timber_dark": ensure_prop_material("MI_BlackRiver_TimberDark", srgb_lin("4d3222"), 0.85),
+        "wood_pale": ensure_prop_material("MI_BlackRiver_WoodPale", srgb_lin("b28358"), 0.80),
+        "canvas": ensure_prop_material("MI_BlackRiver_Canvas", srgb_lin("d9ccb4"), 0.90),
+        "cloth_blue": ensure_prop_material("MI_BlackRiver_ClothBlue", srgb_lin("405e88"), 0.88),
+        "cloth_amber": ensure_prop_material("MI_BlackRiver_ClothAmber", srgb_lin("c58a3f"), 0.88),
+        "cloth_red": ensure_prop_material("MI_BlackRiver_ClothRed", srgb_lin("a5483c"), 0.88),
+        "cloth_green": ensure_prop_material("MI_BlackRiver_ClothGreen", srgb_lin("4d7750"), 0.88),
+        "herb": ensure_prop_material("MI_BlackRiver_HerbGreen", srgb_lin("64914a"), 0.92),
+        "leaf": ensure_prop_material("MI_BlackRiver_Leaf", srgb_lin("5c8f3a"), 0.94),
+        "leaf_dark": ensure_prop_material("MI_BlackRiver_LeafDark", srgb_lin("3d682d"), 0.95),
+        "leaf_light": ensure_prop_material("MI_BlackRiver_LeafLight", srgb_lin("7fae4c"), 0.94),
+        "grass_light": ensure_prop_material("MI_BlackRiver_GrassLight", srgb_lin("97ad60"), 0.95),
         # Water / metal / light
-        "water": ensure_prop_material("MI_BlackRiver_Water", unreal.LinearColor(0.024, 0.105, 0.138, 1.0), 0.09, 0.05),
-        "water_shallow": ensure_prop_material("MI_BlackRiver_WaterShallow", unreal.LinearColor(0.050, 0.205, 0.205, 1.0), 0.14, 0.0),
-        "water_foam": ensure_prop_material("MI_BlackRiver_WaterFoam", unreal.LinearColor(0.62, 0.74, 0.72, 1.0), 0.30, 0.0),
-        "iron": ensure_prop_material("MI_BlackRiver_Iron", unreal.LinearColor(0.155, 0.165, 0.185, 1.0), 0.42, 0.85),
-        "ember": ensure_prop_material("MI_BlackRiver_Ember", unreal.LinearColor(0.98, 0.36, 0.055, 1.0), 0.28),
-        "thatch": ensure_prop_material("MI_BlackRiver_Thatch", unreal.LinearColor(0.36, 0.275, 0.105, 1.0), 0.94),
-        "rope": ensure_prop_material("MI_BlackRiver_Rope", unreal.LinearColor(0.32, 0.235, 0.115, 1.0), 0.95),
+        "water": ensure_prop_material("MI_BlackRiver_Water", srgb_lin("2f7e8e"), 0.12, 0.05),
+        "water_shallow": ensure_prop_material("MI_BlackRiver_WaterShallow", srgb_lin("4ba3a2"), 0.18, 0.0),
+        "water_foam": ensure_prop_material("MI_BlackRiver_WaterFoam", srgb_lin("d9ebe6"), 0.32, 0.0),
+        "iron": ensure_prop_material("MI_BlackRiver_Iron", srgb_lin("4f5259"), 0.42, 0.75),
+        "ember": ensure_prop_material("MI_BlackRiver_Ember", srgb_lin("ff7b30"), 0.28),
+        "thatch": ensure_prop_material("MI_BlackRiver_Thatch", srgb_lin("c69a58"), 0.94),
+        "rope": ensure_prop_material("MI_BlackRiver_Rope", srgb_lin("a8895f"), 0.95),
     }
 
     stats = {"boxes": 0, "npcs": 0, "props": 0, "trees": 0, "rocks": 0,
-             "reeds": 0, "shrubs": 0}
+             "reeds": 0, "shrubs": 0, "deal": 0}
+    deal_meshes = {}
+
+    def deal_mesh(name):
+        if name not in deal_meshes:
+            mesh = unreal.EditorAssetLibrary.load_asset(f"{DEAL_MESH_ROOT}/{name}")
+            if not mesh:
+                raise RuntimeError(f"Missing BlackRiverDeal mesh: {DEAL_MESH_ROOT}/{name}")
+            deal_meshes[name] = mesh
+        return deal_meshes[name]
     npc_points = []
     for spec in pack.get("NPCs", []):
         loc = spec.get("Location", [0, 0, 0])
@@ -293,6 +418,36 @@ def main():
         stats["boxes"] += 1
         return sma
 
+    def spawn_deal(folder, label, name, loc, yaw=0.0, scale=1.0, center=None,
+                   collision=True, cast_shadow=True):
+        """Spawn an imported BlackRiverDeal mesh with its palette material.
+
+        ``loc`` is the pivot position (cm).  When ``center=(cx, cy)`` is given
+        the actor pivot is placed so the mesh bounds centre lands exactly on
+        ``center`` instead (``loc`` is then ignored for XY; helps shells/station
+        swaps line up with gameplay volumes).  Anisotropic ``scale=(sx, sy, sz)``
+        is allowed for kit pieces that must match legacy footprints.
+        """
+        sx, sy, sz = (scale, scale, scale) if isinstance(scale, (int, float)) else scale
+        x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+        if center is not None:
+            # ``center`` is the desired world XY for the mesh bounds centre; the
+            # pivot is pulled back by the rotated bounds-centre offset so the
+            # visible mesh lands on that spot.
+            x, y = float(center[0]), float(center[1])
+            ox, oy = DEAL_ORIGIN_CM.get(name, (0.0, 0.0))
+            rad = math.radians(yaw)
+            wx = ox * sx * math.cos(rad) - oy * sy * math.sin(rad)
+            wy = ox * sx * math.sin(rad) + oy * sy * math.cos(rad)
+            x -= wx
+            y -= wy
+        actor = spawn_box(folder, label, (x, y, z), (sx, sy, sz), None, yaw=yaw,
+                          mesh=deal_mesh(name), collision=collision,
+                          cast_shadow=cast_shadow)
+        if actor:
+            stats["deal"] += 1
+        return actor
+
     def spawn_roof(folder, prefix, cx, cy, base_z, width, depth, rise, mat_key,
                    thickness=10.0):
         """Pitched roof, ridge along X. Two slabs meet at the ridge."""
@@ -392,116 +547,20 @@ def main():
                       collision=True)
 
     def spawn_tree(folder, label, x, y, scale=1.0, kind="broadleaf"):
+        """Place a Deal tree mesh.  Keeps the original clear-planting / NPC /
+        player-start guards and scale clamp of the old whitebox tree spawner."""
         if not clear_planting(x, y, 70.0) or near_npc(x, y, 230.0) or near_spawn(x, y, 420.0):
             return
         s = max(0.7, min(1.6, scale))
-        trunk_h = 3.9 if kind == "conifer" else 2.9
-        spawn_box(folder, f"{label}_Trunk", (x, y, trunk_h * 50.0 * s),
-                  (0.30 * s, 0.30 * s, trunk_h * s), "timber_dark", mesh=cyl_mesh)
-
-        if kind != "conifer":
-            for root_i in range(3):
-                ang = math.radians(root_i * 120.0 + 18.0)
-                spawn_box(folder, f"{label}_Root_{root_i}",
-                          (x + math.cos(ang) * 38.0 * s, y + math.sin(ang) * 38.0 * s, 22.0 * s),
-                          (0.58 * s, 0.42 * s, 0.30 * s), "timber_dark",
-                          mesh=sphere_mesh, collision=False, cast_shadow=False)
-            for branch_i, ang in enumerate((28.0, 148.0, 268.0)):
-                rad = math.radians(ang)
-                spawn_box(folder, f"{label}_Branch_{branch_i}",
-                          (x + math.cos(rad) * 48.0 * s, y + math.sin(rad) * 48.0 * s,
-                           250.0 * s),
-                          (0.10 * s, 0.10 * s, 1.5 * s), "timber_dark",
-                          mesh=cyl_mesh, pitch=22.0, yaw=ang, collision=False,
-                          cast_shadow=False)
-        else:
-            for root_i in range(3):
-                ang = math.radians(root_i * 120.0 + 42.0)
-                spawn_box(folder, f"{label}_Root_{root_i}",
-                          (x + math.cos(ang) * 34.0 * s, y + math.sin(ang) * 34.0 * s,
-                           20.0 * s),
-                          (0.48 * s, 0.36 * s, 0.26 * s), "timber_dark",
-                          mesh=sphere_mesh, collision=False, cast_shadow=False)
-
-        if kind == "conifer":
-            for cone_i, (oz, radius, height) in enumerate((
-                (150.0, 2.25, 1.30),
-                (232.0, 1.98, 1.42),
-                (310.0, 1.65, 1.38),
-                (386.0, 1.30, 1.30),
-                (456.0, 0.92, 1.14),
-            )):
-                spawn_box(folder, f"{label}_Cone_{cone_i}",
-                          (x, y, oz * s), (radius * s, radius * s, height * s),
-                          "leaf_dark" if cone_i % 2 == 0 else "leaf",
-                          mesh=cone_mesh, collision=False, cast_shadow=(cone_i < 2))
-            spawn_box(folder, f"{label}_Crown", (x, y, 515.0 * s),
-                      (0.48 * s, 0.48 * s, 0.62 * s), "leaf_light",
-                      mesh=cone_mesh, collision=False, cast_shadow=False)
+        mesh_name, base_scale = DEAL_TREES.get(kind, DEAL_TREES["broadleaf"])
+        # Deterministic per-tree yaw (golden-angle spread) so the forest does
+        # not look stamped; does not touch the shared RNG sequence.
+        tree_index = int(label.rsplit("_", 1)[-1]) if label.rsplit("_", 1)[-1].isdigit() else 0
+        yaw = (tree_index * 137.5 + {"broadleaf": 17.0, "conifer": 43.0, "willow": 78.0}.get(kind, 0.0)) % 360.0
+        actor = spawn_deal(folder, f"{label}_DealTree", mesh_name, (x, y, 0.0),
+                           yaw=yaw, scale=base_scale * s)
+        if actor:
             stats["trees"] += 1
-            return
-
-        if kind == "willow":
-            canopy = (
-                (0.0, 0.0, 345.0, 2.55, "leaf"),
-                (-82.0, 30.0, 360.0, 1.85, "leaf_dark"),
-                (78.0, -28.0, 365.0, 1.80, "leaf"),
-                (-38.0, 82.0, 395.0, 1.55, "leaf_light"),
-                (46.0, 72.0, 400.0, 1.50, "leaf_dark"),
-                (0.0, -86.0, 380.0, 1.65, "leaf"),
-                (-92.0, -46.0, 330.0, 1.35, "leaf_dark"),
-                (88.0, 52.0, 335.0, 1.30, "leaf_light"),
-                (-132.0, 18.0, 305.0, 0.92, "leaf"),
-                (126.0, -8.0, 312.0, 0.88, "leaf_dark"),
-            )
-            for i, (ox, oy, oz, sr, mat) in enumerate(canopy):
-                spawn_box(folder, f"{label}_Leaf_{i}",
-                          (x + ox * s, y + oy * s, oz * s),
-                          (sr * s, sr * s, sr * 0.62 * s), mat, mesh=sphere_mesh,
-                          collision=False, cast_shadow=(i < 2))
-            for i, ang in enumerate((0.0, 45.0, 90.0, 135.0, 180.0, 225.0,
-                                     270.0, 315.0)):
-                rad = math.radians(ang)
-                spawn_box(folder, f"{label}_Hang_{i}",
-                          (x + math.cos(rad) * 132.0 * s, y + math.sin(rad) * 118.0 * s,
-                           205.0 * s),
-                          (0.045 * s, 0.045 * s, 2.30 * s), "leaf_dark",
-                          collision=False, cast_shadow=False)
-                for drop_i, (dz, dr) in enumerate(((0.22, 0.24), (-0.16, 0.23),
-                                                   (-0.54, 0.21), (-0.92, 0.18))):
-                    spawn_box(folder, f"{label}_HangLeaf_{i}_{drop_i}",
-                              (x + math.cos(rad) * (130.0 + drop_i * 5.0) * s,
-                               y + math.sin(rad) * (116.0 + drop_i * 5.0) * s,
-                               (205.0 + dz * 100.0) * s),
-                              (dr * s, dr * 0.76 * s, 0.60 * s),
-                              "leaf" if drop_i == 0 else "leaf_dark",
-                              mesh=sphere_mesh, collision=False, cast_shadow=False)
-            stats["trees"] += 1
-            return
-
-        canopy = (
-            (0.0, 0.0, 360.0, 2.55, "leaf"),
-            (-68.0, 28.0, 405.0, 1.95, "leaf_dark"),
-            (64.0, -30.0, 415.0, 1.85, "leaf_light"),
-            (-28.0, 72.0, 448.0, 1.55, "leaf"),
-            (42.0, 58.0, 462.0, 1.45, "leaf_dark"),
-            (0.0, -72.0, 438.0, 1.50, "leaf"),
-            (-92.0, -38.0, 382.0, 1.30, "leaf_dark"),
-            (88.0, 46.0, 390.0, 1.25, "leaf_light"),
-            (8.0, 0.0, 505.0, 1.30, "leaf"),
-            (-42.0, -58.0, 492.0, 1.05, "leaf_dark"),
-            (34.0, 18.0, 520.0, 0.92, "leaf_light"),
-            (-128.0, 36.0, 352.0, 0.82, "leaf_dark"),
-            (118.0, -46.0, 360.0, 0.78, "leaf"),
-            (-18.0, 112.0, 378.0, 0.72, "leaf_light"),
-            (62.0, -96.0, 372.0, 0.68, "leaf_dark"),
-        )
-        for i, (ox, oy, oz, sr, mat) in enumerate(canopy):
-            spawn_box(folder, f"{label}_Leaf_{i}",
-                      (x + ox * s, y + oy * s, oz * s),
-                      (sr * s, sr * 0.92 * s, sr * 0.70 * s), mat, mesh=sphere_mesh,
-                      collision=False, cast_shadow=(i < 3))
-        stats["trees"] += 1
 
     placed_rocks = []
 
@@ -658,16 +717,24 @@ def main():
                       (tx, ty, sz + 0.06), "timber_dark", yaw=yaw,
                       collision=False)
 
-    def spawn_lantern(folder, label, x, y, z=0.0, warm_light=False):
-        spawn_box(folder, f"{label}_Post", (x, y, z + 105.0),
-                  (0.10, 0.10, 2.1), "timber_dark", mesh=cyl_mesh)
-        spawn_box(folder, f"{label}_Arm", (x + 25.0, y, z + 198.0),
-                  (0.5, 0.08, 0.08), "timber_dark", collision=False)
-        spawn_box(folder, f"{label}_Glow", (x + 48.0, y, z + 178.0),
-                  (0.16, 0.16, 0.24), "ember", collision=False, cast_shadow=False)
+    def spawn_street_lamp(folder, label, x, y, z=0.0, yaw=0.0, warm_light=False):
+        """Deal street-lamp prop (timber post, arm, hanging lantern cage).
+
+        The split mesh pivot is the centre of the post foot, so (x, y) is the
+        ground spot and yaw swings the arm: 0 -> +Y, -90 -> +X, 90 -> -X,
+        180 -> -Y.  ``warm_light`` adds the point light the old whitebox
+        lantern carried, placed on the hanging lantern head.
+        """
+        scale = DEAL_STREET_LAMP_SCALE
+        spawn_deal(folder, label, "SM_PROP_StreetLamp", (x, y, z), yaw=yaw, scale=scale)
         if warm_light:
+            rad = math.radians(yaw)
+            ox, oy, oz = DEAL_STREET_LAMP_LANTERN_CM
+            lx = x + scale * (ox * math.cos(rad) - oy * math.sin(rad))
+            ly = y + scale * (ox * math.sin(rad) + oy * math.cos(rad))
+            lz = z + scale * oz
             pl = unreal.EditorLevelLibrary.spawn_actor_from_class(
-                unreal.PointLight, unreal.Vector(x + 48.0, y, z + 185.0), rot())
+                unreal.PointLight, unreal.Vector(lx, ly, lz), rot())
             if pl:
                 pl.set_actor_label(f"Light_{label}")
                 pl.set_folder_path("0_Lighting")
@@ -927,14 +994,16 @@ def main():
             spawn_box("1_Architecture", f"EastWaterGate_RailPost_{side}_{i}",
                       (px, py, -45.0), (0.10, 0.10, 0.90),
                       "timber_dark", mesh=cyl_mesh)
+    # Deal water-gate watchtowers (stone foot + timber turret + pennant).  The
+    # model is 1.03 m tall at scale 1 and its roof plate sits at ~70 % height, so
+    # the timber lintel is lowered from Z=338 to Z=235 to rest on the two roofs.
     for side, py in (("N", -270.0), ("S", 270.0)):
-        spawn_box("1_Architecture", f"EastWaterGate_Tower_{side}",
-                  (2935.0, py, 175.0), (0.34, 0.34, 3.50), "stone")
-        spawn_box("1_Architecture", f"EastWaterGate_TowerCap_{side}",
-                  (2935.0, py, 365.0), (0.46, 0.46, 0.22), "stone_light")
-    spawn_box("1_Architecture", "EastWaterGate_Lintel", (2935.0, 0.0, 338.0),
-              (0.42, 5.75, 0.36), "timber_dark")
-    spawn_box("1_Architecture", "EastWaterGate_Banner", (2935.0, 0.0, 292.0),
+        spawn_deal("1_Architecture", f"EastWaterGate_Tower_{side}_Deal",
+                   "SM_KIT_Dock_WaterGateTower", (2905.0, py, 0.0),
+                   yaw=0.0, scale=3.3)
+    spawn_box("1_Architecture", "EastWaterGate_Lintel", (2935.0, 0.0, 235.0),
+              (0.42, 6.4, 0.36), "timber_dark")
+    spawn_box("1_Architecture", "EastWaterGate_Banner", (2935.0, 0.0, 190.0),
               (0.06, 1.65, 0.55), "cloth_blue", collision=False,
               cast_shadow=False)
     spawn_boat("11_RiverDetail", "Boat_EastFerry", 3410.0, 0.0, -112.0, yaw=90.0)
@@ -979,8 +1048,8 @@ def main():
     for i, (px, py) in enumerate(((-190.0, -1080.0), (270.0, -1080.0))):
         spawn_box("1_Architecture", f"Spawn_Waystone_{i}", (px, py, 55.0),
                   (0.30, 0.30, 1.10), "stone")
-    spawn_lantern("1_Architecture", "Spawn_Lantern_W", -240.0, -1090.0, 0.0, True)
-    spawn_lantern("1_Architecture", "Spawn_Lantern_E", 320.0, -1090.0, 0.0, True)
+    spawn_street_lamp("1_Architecture", "Spawn_Lantern_W", -240.0, -1090.0, 0.0, -90.0, True)
+    spawn_street_lamp("1_Architecture", "Spawn_Lantern_E", 320.0, -1090.0, 0.0, 90.0, True)
 
     # =========================================================================
     # 3. North: lord's checkpoint, wall, gatehouse and bridge
@@ -1072,6 +1141,12 @@ def main():
                       (1.2, 1.1, 0.02), "water_foam", mesh=cyl_mesh,
                       collision=False, cast_shadow=False)
 
+    # Deal river-bridge stone arch gate (portcullis grille) framing the far
+    # (north bank) bridgehead.  It stands off the bridge deck end (Y=3650) on
+    # the far bank strip so the walkable bridge stays exactly as baked above.
+    spawn_deal("5_Props_Checkpoint", "Bridge_RiverGateArch_Deal", "SM_Gate_RiverBridge",
+               (0.0, 3720.0, 0.0), yaw=90.0, scale=4.2)
+
     spawn_box("5_Props_Checkpoint", "GuardHouse_Floor", (-930.0, 2320.0, 6.0),
               (6.0, 4.8, 0.12), "stone_light", collision=False)
     spawn_box("5_Props_Checkpoint", "GuardHouse_Wall_S", (-930.0, 2080.0, 145.0),
@@ -1090,7 +1165,12 @@ def main():
                "thatch", thickness=12.0)
     spawn_box("5_Props_Checkpoint", "GuardHouse_Chimney", (-1120.0, 2480.0, 360.0),
               (0.42, 0.42, 1.40), "stone_dark")
-    spawn_lantern("5_Props_Checkpoint", "Checkpoint_GuardLantern", -600.0, 2240.0, 0.0, True)
+    # Street lamp beside the guard-house east door: the 58 cm base plinth spans
+    # x -598.8..-541.2 / y 2208.6..2265.3, 14 cm off the wall face (x -612.5)
+    # and 31 cm east of the floor slab; arm reaches south (yaw 180) so the
+    # lantern (y 2128..2171, z 211..314) hangs beside the corner instead of in
+    # front of the doorway (y 2290..2350) or the door lintel (x -650..-610).
+    spawn_street_lamp("5_Props_Checkpoint", "Checkpoint_GuardLantern", -570.0, 2240.0, 0.0, 180.0, True)
 
     for i, (px, py) in enumerate(((100.0, 1840.0), (460.0, 1840.0),
                                    (100.0, 2210.0), (460.0, 2210.0))):
@@ -1110,29 +1190,36 @@ def main():
     spawn_box("5_Props_Checkpoint", "TaxPavilion_Notice", (455.0, 2025.0, 180.0),
               (0.06, 1.0, 0.9), "canvas", collision=False)
 
-    for lx in (-95.0, 95.0):
-        for ly in (-95.0, 95.0):
-            spawn_box("5_Props_Checkpoint", f"Watchtower_Leg_{int(lx)}_{int(ly)}",
-                      (820.0 + lx, 2380.0 + ly, 200.0), (0.24, 0.24, 4.0), "timber_dark")
-    spawn_box("5_Props_Checkpoint", "Watchtower_Platform", (820.0, 2380.0, 402.0),
-              (2.4, 2.4, 0.18), "timber")
-    for i, (ox, oy) in enumerate(((-110.0, -110.0), (110.0, -110.0), (-110.0, 110.0), (110.0, 110.0))):
-        spawn_box("5_Props_Checkpoint", f"Watchtower_Rail_{i}", (820.0 + ox, 2380.0 + oy, 455.0),
-                  (0.10, 0.10, 0.90), "timber_dark")
-    spawn_roof("5_Props_Checkpoint", "Watchtower_Roof", 820.0, 2380.0, 490.0, 280.0, 280.0, 85.0,
-               "thatch", thickness=10.0)
-    spawn_box("5_Props_Checkpoint", "Watchtower_RoofCeiling", (820.0, 2380.0, 486.0),
-              (2.7, 2.7, 0.05), "wood_pale", collision=False, cast_shadow=False)
-    for i in range(7):
-        spawn_box("5_Props_Checkpoint", f"Watchtower_Ladder_{i}", (700.0, 2380.0, 30.0 + i * 58.0),
-                  (0.55, 0.08, 0.08), "timber", collision=False)
+    # Deal camp watch platform (ladder on its -X face, matching the old ladder side).
+    # Kept clear of the east checkpoint wall-walk ("Checkpoint_Hoarding_E" plank
+    # at y>=2460, rail at y>=2456) by standing 40 cm further south than the old tower.
+    spawn_deal("5_Props_Checkpoint", "Watchtower_Deal", "SM_KIT_Camp_WatchPlatform",
+               (850.0, 2290.0, 0.0), yaw=0.0, scale=5.4)
+
+    # Deal iron brazier warms the checkpoint forecourt east of the tax pavilion
+    # and 1.5 m south of the watch platform base: footprint x 508..642,
+    # y 1848..1982 (clears the pavilion roof eave x <= 503 and the tower
+    # y >= 2132).
+    spawn_deal("5_Props_Checkpoint", "Checkpoint_Brazier_Deal", "SM_Prop_CampBrazier",
+               (575.0, 1915.0, 0.0), yaw=0.0, scale=1.9)
+
+    # Deal guard-house interior: weapon rack + lord's longsword & kite shield.
+    spawn_deal("5_Props_Checkpoint", "GuardHouse_WeaponRack_Deal", "SM_INT_Guard_WeaponRack",
+               (-1137.0, 2210.0, 0.0), yaw=90.0, scale=2.0)
+    spawn_deal("5_Props_Checkpoint", "GuardHouse_GuardArms_Deal", "SM_WPN_GuardLongsword+LordKiteShield",
+               (-1197.0, 2400.0, 0.0), yaw=90.0, scale=1.7)
 
     spawn_crate("5_Props_Checkpoint", "Checkpoint_Crate_A", -520.0, 2450.0, 0.0, 1.2, 1.1, 0.95, 18.0)
     spawn_crate("5_Props_Checkpoint", "Checkpoint_Crate_B", -400.0, 2380.0, 0.0, 0.85, 0.85, 0.7, -12.0)
     spawn_barrel("5_Props_Checkpoint", "Checkpoint_Barrel_A", -1080.0, 2430.0)
     spawn_barrel("5_Props_Checkpoint", "Checkpoint_Barrel_B", -1150.0, 2350.0, r=0.48, h=0.82)
-    spawn_lantern("5_Props_Checkpoint", "Checkpoint_GateLantern_L", -380.0, 2610.0, 0.0, False)
-    spawn_lantern("5_Props_Checkpoint", "Checkpoint_GateLantern_R", 380.0, 2610.0, 0.0, False)
+    # Gate lamps stand on the plaza in front of the flanking gate towers, arms
+    # toward the gateway opening so the lanterns hang under the gate roof
+    # (eave z 432).  y 2584 keeps the 58 cm base plinths (y 2555.2..2612.8)
+    # 4.7 cm clear of the tower plinths (y >= 2617.5); the lanterns
+    # (y 2562..2601.6) clear the tower slits (y >= 2627.5) by 25 cm.
+    spawn_street_lamp("5_Props_Checkpoint", "Checkpoint_GateLantern_L", -380.0, 2584.0, 0.0, -90.0, False)
+    spawn_street_lamp("5_Props_Checkpoint", "Checkpoint_GateLantern_R", 380.0, 2584.0, 0.0, 90.0, False)
 
     for i, bx in enumerate((-760.0, 760.0)):
         spawn_box("5_Props_Checkpoint", f"BannerPole_{i}", (bx, 2490.0, 230.0),
@@ -1166,48 +1253,39 @@ def main():
               (0.50, 3.1, 0.55), "timber_dark")
     spawn_box("6_Props_Camp", "CampGate_Sign", (1420.0, 300.0, 315.0),
               (0.08, 1.6, 0.62), "cloth_amber", collision=False)
-    spawn_lantern("6_Props_Camp", "CampGate_Lantern", 1360.0, 300.0, 0.0, True)
+    # Street lamp beside the camp gate, south of the east-west road (kerb strip
+    # at y 118..126): the 58 cm base plinth (y 58.7..115.4) stops 2.6 cm short
+    # of the kerb and keeps the 2.1 m gateway opening free; the arm reaches
+    # north (yaw 0) so the lantern (x 1342..1382, y 153..196, z 211..314)
+    # hangs beside the south gate post (x >= 1397.5, 15 cm clear).
+    spawn_street_lamp("6_Props_Camp", "CampGate_Lantern", 1360.0, 84.0, 0.0, 0.0, True)
 
-    def spawn_tent(label, cx, cy, width, depth, yaw=0.0):
-        spawn_box("6_Props_Camp", f"{label}_Floor", (cx, cy, 5.0),
-                  (width / 100.0, depth / 100.0, 0.10), "canvas", yaw=yaw, collision=False)
-        for i, (ox, oy) in enumerate((
-            (-width * 0.46, -depth * 0.44), (width * 0.46, -depth * 0.44),
-            (-width * 0.46, depth * 0.44), (width * 0.46, depth * 0.44)
-        )):
-            spawn_box("6_Props_Camp", f"{label}_Pole_{i}", (cx + ox, cy + oy, 95.0),
-                      (0.12, 0.12, 1.9), "timber_dark", mesh=cyl_mesh)
-        spawn_box("6_Props_Camp", f"{label}_Back", (cx, cy + depth * 0.46, 88.0),
-                  (width / 100.0, 0.10, 1.62), "canvas", yaw=yaw)
-        spawn_box("6_Props_Camp", f"{label}_SideW", (cx - width * 0.47, cy, 88.0),
-                  (0.10, depth / 100.0 * 0.92, 1.62), "canvas", yaw=yaw)
-        spawn_box("6_Props_Camp", f"{label}_SideE", (cx + width * 0.47, cy, 88.0),
-                  (0.10, depth / 100.0 * 0.92, 1.62), "canvas", yaw=yaw)
-        spawn_roof("6_Props_Camp", f"{label}_Roof", cx, cy, 175.0, width * 1.06, depth * 1.04, 70.0,
-                   "canvas", thickness=8.0)
-        spawn_box("6_Props_Camp", f"{label}_Bedroll", (cx + width * 0.18, cy + depth * 0.10, 18.0),
-                  (1.7, 0.72, 0.22), "cloth_blue", yaw=yaw)
-        spawn_box("6_Props_Camp", f"{label}_Blanket", (cx + width * 0.18, cy + depth * 0.10, 31.0),
-                  (1.1, 0.64, 0.06), "canvas", yaw=yaw, collision=False)
+    # Deal canvas tents: each opening (model front) turned toward the camp fire.
+    # Tent 03 is pulled west to (2600,-140) so its footprint clears the plaza's
+    # east-west road (y <= 130) by 1.4 m; Tent 02 stays 18 cm off the east fence.
+    for label, cx, cy, yaw in (
+        ("Tent_Canvas_01", 2250.0, 800.0, 335.0),
+        ("Tent_Canvas_02", 2562.0, 790.0, 315.0),
+        ("Tent_Canvas_03", 2600.0, -140.0, 266.0),
+        ("Tent_Canvas_04", 1760.0, -110.0, 145.0),
+    ):
+        spawn_deal("6_Props_Camp", f"{label}_DealTent", "SM_KIT_Camp_OpenTent",
+                   (cx, cy, 0.0), yaw=yaw, scale=3.5)
 
-    spawn_tent("Tent_Canvas_01", 2250.0, 800.0, 300.0, 230.0, 8.0)
-    spawn_tent("Tent_Canvas_02", 2580.0, 790.0, 280.0, 220.0, -12.0)
-    spawn_tent("Tent_Canvas_03", 2600.0, 110.0, 280.0, 240.0, -8.0)
-    spawn_tent("Tent_Canvas_04", 1760.0, -110.0, 260.0, 220.0, 14.0)
+    # Split Deal beds (1.54 x 0.84 m at scale 3.2; 1.44 x 0.79 m at 3.0), one
+    # per tent on the floor inside the 2.38 m tent walls, clear of the doorway.
+    for label, bx, by, bscale in (
+        ("Tent_Canvas_01", 2265.0, 798.0, 3.2),
+        ("Tent_Canvas_02", 2578.0, 802.0, 3.2),
+        ("Tent_Canvas_03", 2580.0, -165.0, 3.2),
+        ("Tent_Canvas_04", 1760.0, -150.0, 3.0),
+    ):
+        spawn_deal("6_Props_Camp", f"{label}_Bed_Deal", "SM_PROP_InnBed",
+                   (bx, by, 0.0), yaw=0.0, scale=bscale)
 
-    spawn_box("6_Props_Camp", "Wagon_Bed", (1660.0, 820.0, 105.0),
-              (2.9, 1.5, 0.24), "timber")
-    spawn_box("6_Props_Camp", "Wagon_Side_L", (1660.0, 745.0, 160.0),
-              (2.9, 0.10, 0.70), "wood_pale")
-    spawn_box("6_Props_Camp", "Wagon_Side_R", (1660.0, 895.0, 160.0),
-              (2.9, 0.10, 0.70), "wood_pale")
-    spawn_box("6_Props_Camp", "Wagon_Canopy", (1660.0, 820.0, 225.0),
-              (2.5, 1.45, 0.10), "canvas", collision=False)
-    for wx in (1560.0, 1760.0):
-        for wy in (730.0, 910.0):
-            spawn_box("6_Props_Camp", f"Wagon_Wheel_{int(wx)}_{int(wy)}",
-                      (wx, wy, 52.0), (0.9, 0.9, 0.12), "timber_dark",
-                      mesh=cyl_mesh, roll=90.0)
+    # Deal caravan wagon (covered wagon, tail shafts to -X).
+    spawn_deal("6_Props_Camp", "Wagon_Deal", "SM_VEH_CaravanWagon",
+               (1680.0, 820.0, 0.0), yaw=0.0, scale=3.3)
 
     for i, (px, py) in enumerate(((2070.0, 360.0), (2330.0, 360.0), (2330.0, 110.0), (2330.0, 300.0))):
         spawn_box("6_Props_Camp", f"CheckDesk_Post_{i}", (px, py, 130.0),
@@ -1227,24 +1305,38 @@ def main():
         spawn_box("6_Props_Camp", f"Campfire_Stone_{i}",
                   (1950.0 + math.cos(rad) * 112.0, 160.0 + math.sin(rad) * 112.0, 15.0),
                   (0.32, 0.32, 0.30), "stone_dark", yaw=ang)
-    for i, (ox, oy, yaw) in enumerate(((-150.0, 0.0, 90.0), (0.0, -170.0, 0.0), (0.0, 170.0, 0.0))):
-        spawn_box("6_Props_Camp", f"CampBench_{i}", (1950.0 + ox, 160.0 + oy, 24.0),
-                  (1.25, 0.34, 0.40), "timber", yaw=yaw)
-        spawn_box("6_Props_Camp", f"CampBenchBack_{i}", (1950.0 + ox, 160.0 + oy, 52.0),
-                  (1.25, 0.08, 0.44), "timber_dark", yaw=yaw, collision=False)
+    # Split Deal benches (1.08 x 0.36 m, 41 cm tall at scale 2.5).  Only the
+    # south side of the fire ring is open ground: the east-west road slab runs
+    # through the yard at y 118..482 and Tent 04 fills the west side.  Bench 1
+    # sits south of the ring facing the fire (37 cm off the stones, 25 cm
+    # clear of the road kerb); bench 0 waits inside the camp gate along the
+    # west fence (4 cm south of the kerb, 50 cm east of the fence rail);
+    # bench 2 faces the fire from the road's north edge (60 cm north of the
+    # kerb, 80 cm from CaravanGuard Gareth at 1980,470).
+    for i, (bx, by, yaw) in enumerate(((1522.0, 60.0, 90.0), (1950.0, -14.0, 0.0), (1890.0, 560.0, 180.0))):
+        spawn_deal("6_Props_Camp", f"CampBench_{i}_Deal", "SM_PROP_InnBench",
+                   (bx, by, 0.0), yaw=yaw, scale=2.5)
 
+    # Cargo crates unloaded beside the check desk: a tidy stack on the yard
+    # south of the desk (was jammed against the east fence and the road).
     for i, (cx, cy, cz, sx, sy, sz, yaw) in enumerate((
-        (2570.0, 415.0, 0.0, 1.25, 1.05, 0.95, 16.0),
-        (2610.0, 330.0, 0.0, 1.05, 0.95, 0.75, -12.0),
-        (2510.0, 520.0, 0.0, 1.40, 1.05, 1.10, 8.0),
-        (2680.0, 520.0, 1.10, 0.95, 0.85, 0.70, 24.0),
+        (2090.0, -90.0, 0.0, 1.25, 1.05, 0.95, 8.0),
+        (2095.0, -215.0, 0.0, 1.05, 0.95, 0.75, -6.0),
+        (2245.0, -110.0, 0.0, 1.40, 1.05, 1.10, 0.0),
+        (2260.0, -128.0, 1.10, 0.95, 0.85, 0.70, 24.0),
     )):
         spawn_crate("6_Props_Camp", f"CargoStack_{i}", cx, cy, cz, sx, sy, sz, yaw)
-    spawn_barrel("6_Props_Camp", "Camp_Barrel_A", 1515.0, 440.0)
-    spawn_barrel("6_Props_Camp", "Camp_Barrel_B", 1585.0, 420.0, r=0.46, h=0.82)
+    spawn_barrel("6_Props_Camp", "Camp_Barrel_A", 1525.0, 545.0)
+    spawn_barrel("6_Props_Camp", "Camp_Barrel_B", 1595.0, 525.0, r=0.46, h=0.82)
     spawn_barrel("6_Props_Camp", "Camp_Barrel_C", 2420.0, 500.0, r=0.52, h=0.88)
-    spawn_lantern("6_Props_Camp", "Camp_Lantern_Center", 2180.0, 500.0, 0.0, True)
-    spawn_lantern("6_Props_Camp", "Camp_Lantern_North", 2040.0, 940.0, 0.0, False)
+    # Street lamps: centre lamp stands south-east of the fire ring in the open
+    # yard south of the check desk.  Its 58 cm base plinth (2028-2210 x,
+    # -25..33 y) clears CargoStack_0 (y <= -26.9) by 2 cm and the desk roof
+    # eave (y >= 35) by 2 cm, while the lantern (z 211..314) hangs 9 cm south
+    # of the eave and 18 cm clear of the roof slope.  North lamp east of the
+    # wagon with its arm over the tent-row approach.
+    spawn_street_lamp("6_Props_Camp", "Camp_Lantern_Center", 2185.0, 4.0, 0.0, 90.0, True)
+    spawn_street_lamp("6_Props_Camp", "Camp_Lantern_North", 1915.0, 960.0, 0.0, -90.0, False)
 
     # =========================================================================
     # 5. West: herbalist shed and garden
@@ -1295,12 +1387,6 @@ def main():
     for i, hx in enumerate((-2290.0, -2190.0, -1990.0, -1890.0)):
         spawn_box("7_Props_Herbalist", f"Shed_HangingHerb_{i}", (hx, 420.0, 250.0),
                   (0.10, 0.10, 0.72), "herb", collision=False, cast_shadow=False)
-    for i, (bx, by) in enumerate(((-2240.0, 430.0), (-1960.0, 430.0))):
-        spawn_box("7_Props_Herbalist", f"SickBed_{i}", (bx, by, 42.0),
-                  (1.65, 0.86, 0.42), "canvas")
-        spawn_box("7_Props_Herbalist", f"SickBed_Pillow_{i}", (bx + 50.0, by, 67.0),
-                  (0.35, 0.62, 0.10), "cloth_green", collision=False)
-
     for i, (gx, gy) in enumerate(((-2450.0, 60.0), (-1780.0, 60.0))):
         spawn_box("7_Props_Herbalist", f"HerbPlot_{i}_Soil", (gx, gy, 5.0),
                   (2.0, 1.6, 0.08), "dirt_dark", collision=False)
@@ -1324,18 +1410,36 @@ def main():
                          gx + 100.0, gy + 82.0, height=55.0, spacing=100.0,
                          mat_post="timber", mat_rail="timber")
 
-    for i, rx in enumerate((-2600.0, -2540.0)):
-        spawn_box("7_Props_Herbalist", f"DryingRack_{i}_PostA", (rx, 330.0, 100.0),
-                  (0.10, 0.10, 2.0), "timber", mesh=cyl_mesh)
-        spawn_box("7_Props_Herbalist", f"DryingRack_{i}_PostB", (rx, 500.0, 100.0),
-                  (0.10, 0.10, 2.0), "timber", mesh=cyl_mesh)
-        spawn_box("7_Props_Herbalist", f"DryingRack_{i}_Beam", (rx, 415.0, 195.0),
-                  (0.10, 1.8, 0.10), "timber")
-        for k in range(5):
-            spawn_box("7_Props_Herbalist", f"DryingRack_{i}_Herb_{k}", (rx, 345.0 + k * 35.0, 155.0),
-                      (0.09, 0.09, 0.62), "herb", collision=False, cast_shadow=False)
+    # Deal herb-garden dressing: drying racks where the whitebox poles stood
+    # (their tops stay below the oak crown foliage at ~180 cm), the still furnace
+    # at the yard's north edge clear of the oak crown (x <= -2423) and the shed
+    # north eave (y <= 575), the open pavilion south of the shed between the two
+    # herb plots, and the apothecary cabinet inside the shed.
+    for i, rx in enumerate((-2610.0, -2510.0)):
+        spawn_deal("7_Props_Herbalist", f"DryingRack_{i}_Deal", "SM_PROP_HerbDryingRack",
+                   (rx, 415.0, 0.0), yaw=0.0, scale=2.0, center=(rx, 415.0))
+    spawn_deal("7_Props_Herbalist", "Herbalist_StillFurnace_Deal", "SM_KIT_Herb_StillFurnace",
+               (-2320.0, 700.0, 0.0), yaw=90.0, scale=2.4)
+    spawn_deal("7_Props_Herbalist", "Herbalist_OpenPavilion_Deal", "SM_KIT_Herb_OpenPavilion",
+               (-2050.0, -90.0, 0.0), yaw=0.0, scale=4.0)
+    spawn_deal("7_Props_Herbalist", "Herbalist_ApothecaryCabinet_Deal", "SM_INT_Herb_ApothecaryCabinet",
+               (-2280.0, 300.0, 0.0), yaw=90.0, scale=1.9)
     spawn_barrel("7_Props_Herbalist", "Herbalist_WaterBarrel", -1750.0, 700.0, r=0.52, h=0.92)
-    spawn_lantern("7_Props_Herbalist", "Herbalist_Lantern", -1860.0, 560.0, 0.0, True)
+    # Deal sickbed inside the open herb pavilion (the whitebox SickBed_0/1 and
+    # their pillows in the shed are retired: 1 bed fits the 2.7 m pavilion, the
+    # shed keeps its floor clear for the herbalist table, cabinet and shelves).
+    # The pavilion walls span x -2183..-1910, y -227..47; the 1.54 x 0.84 m bed
+    # at (-2050,-90) sits 56-95 cm inside them.  The pavilion ships its own
+    # raised floor slab (mesh top surface at 5.8 cm, x4 scale, base z -1.1),
+    # so the bed rests on the deck at z 24.0 instead of sinking into it.
+    spawn_deal("7_Props_Herbalist", "Herbalist_PavilionBed_Deal", "SM_PROP_InnBed",
+               (-2050.0, -90.0, 24.0), yaw=0.0, scale=3.2)
+    # Street lamp east of the shed's front corner, clear of the roof overhang
+    # (slope x <= -1820, eave x <= -1807) and of the east-west road kerb strip
+    # north of the yard (y 474..482): base plinth x -1800.3..-1743.6,
+    # y 487.2..544.8 (20 cm off the slope, 5 cm north of the kerb); arm
+    # reaches east so the lantern (x -1706..-1663) lights the yard.
+    spawn_street_lamp("7_Props_Herbalist", "Herbalist_Lantern", -1775.0, 516.0, 0.0, -90.0, True)
 
     # =========================================================================
     # 6. Center: crossroad market / inn / stalls / well
@@ -1393,90 +1497,87 @@ def main():
                   (0.18, 0.18, 3.0), "timber")
     spawn_box("8_Props_Market", "Inn_VerandaBeam", (-120.0, 155.0, 295.0),
               (0.18, 6.2, 0.22), "timber")
+    # Whitebox rafters stay beneath the Deal roof as a hidden inner carcass (also
+    # keeps the Inn_Roof_SlopeN layout-audit feature).  The visible roof is the
+    # Deal thatch cap: ridge along X, stretched to the old 5.8 x 6.6 m footprint
+    # and 1.8 m rise, base resting on the 3.1 m wall plate.  The old whitebox
+    # chimney is removed because the cap ships its own.
     spawn_roof("8_Props_Market", "Inn_Roof", -340.0, 155.0, 315.0, 580.0, 660.0, 150.0,
                "thatch", thickness=12.0)
-    spawn_box("8_Props_Market", "Inn_Chimney", (-545.0, 390.0, 410.0),
-              (0.52, 0.52, 2.4), "stone_dark")
+    spawn_deal("8_Props_Market", "Inn_RoofCap_Deal", "SM_KIT_Mkt_InnRoofCap",
+               (-321.0, 163.0, 312.0), yaw=0.0, scale=(7.6, 8.1, 3.6))
     spawn_box("8_Props_Market", "Inn_HangingSign_Arm", (-110.0, 500.0, 260.0),
               (0.8, 0.10, 0.10), "timber_dark")
     spawn_box("8_Props_Market", "Inn_HangingSign", (-60.0, 500.0, 205.0),
               (0.08, 0.8, 0.6), "cloth_amber", collision=False)
-    for i, (tx, ty) in enumerate(((-430.0, 250.0), (-240.0, 250.0), (-430.0, 40.0))):
-        spawn_box("8_Props_Market", f"Inn_Table_{i}", (tx, ty, 42.0),
-                  (1.3, 0.75, 0.10), "wood_pale")
-        for leg_i, (ox, oy) in enumerate(((-55.0, -28.0), (55.0, -28.0), (-55.0, 28.0), (55.0, 28.0))):
-            spawn_box("8_Props_Market", f"Inn_Table_{i}_Leg_{leg_i}", (tx + ox, ty + oy, 20.0),
-                      (0.08, 0.08, 0.40), "timber_dark", collision=False)
-        spawn_box("8_Props_Market", f"Inn_Bench_{i}", (tx, ty - 75.0, 22.0),
-                  (1.2, 0.30, 0.38), "timber")
+    # Split Deal round tables (0.96 m top, 69 cm tall at scale 2.8) with one
+    # backless Deal bench each (1.08 x 0.36 m, 41 cm tall at 2.5), set 72 cm
+    # south of the table centre so the bench front clears the table edge by
+    # ~6 cm.  All six pieces stand on the inn floor slab (top z 10), not on
+    # the terrain under it.  The old whitebox tabletops/legs/benches are retired.
+    INN_FLOOR_Z = 10.0
+    for i, (tx, ty, by) in enumerate(((-430.0, 250.0, 178.0), (-240.0, 250.0, 178.0), (-430.0, 40.0, -32.0))):
+        spawn_deal("8_Props_Market", f"Inn_Table_{i}_Deal", "SM_PROP_RoundTable",
+                   (tx, ty, INN_FLOOR_Z), yaw=0.0, scale=2.8)
+        spawn_deal("8_Props_Market", f"Inn_Bench_{i}_Deal", "SM_PROP_InnBench",
+                   (tx, by, INN_FLOOR_Z), yaw=0.0, scale=2.5)
     spawn_box("8_Props_Market", "Inn_Barrel", (-535.0, 60.0, 42.0),
               (0.48, 0.48, 0.84), "timber_dark", mesh=cyl_mesh)
+    # Deal wine rack against the west wall, north of the barrel and tables
+    # (x=-535 keeps a ~5 cm gap to the wall plinth / rails and the table tops).
+    spawn_deal("8_Props_Market", "Inn_WineRack_Deal", "SM_INT_Inn_WineRack",
+               (-535.0, 370.0, 0.0), yaw=90.0, scale=1.9)
 
-    for i, (sx, sy) in enumerate(((360.0, 170.0), (360.0, -180.0))):
-        for j, (ox, oy) in enumerate(((-90.0, -80.0), (90.0, -80.0), (-90.0, 80.0), (90.0, 80.0))):
-            spawn_box("8_Props_Market", f"Stall{i}_Post_{j}", (sx + ox, sy + oy, 120.0),
-                      (0.14, 0.14, 2.4), "timber")
-        spawn_box("8_Props_Market", f"Stall{i}_Table", (sx, sy, 42.0),
-                  (1.8, 1.05, 0.12), "wood_pale")
-        spawn_roof("8_Props_Market", f"Stall{i}_Canopy", sx, sy, 235.0, 230.0, 210.0, 40.0,
-                   "cloth_amber" if i == 0 else "cloth_blue", thickness=5.0)
-        spawn_box("8_Props_Market", f"Stall{i}_Ceiling", (sx, sy, 232.0),
-                  (2.2, 2.0, 0.05), "wood_pale", collision=False, cast_shadow=False)
-        spawn_box("8_Props_Market", f"Stall{i}_Crate", (sx + 70.0, sy + 55.0, 0.0),
-                  (0.55, 0.55, 0.45), "timber")
-        for k in range(4):
-            spawn_box("8_Props_Market", f"Stall{i}_Goods_{k}",
-                      (sx - 55.0 + k * 35.0, sy + 5.0, 57.0),
-                      (0.16, 0.16, 0.20), "herb" if i == 0 else "cloth_red",
-                      collision=False, cast_shadow=False)
+    # Deal fabric stalls replace the old whitebox stalls.  Front (serving side)
+    # faces west toward the north-south road; both stalls stand in one tidy
+    # column along the east edge of the south-east market quadrant, off the
+    # east-west road (y >= 130) and clear of the Deal stone well
+    # (x max 337): stall 0 at (505,20) bounds x 382..628, y -55..95 (35 cm to
+    # the road, 45 cm to the well); stall 1 at (505,-170) bounds x 382..628,
+    # y -245..-95 (40 cm to stall 0, 10 cm clear of the dock road at y -255).
+    for i, (sx, sy) in enumerate(((505.0, 20.0), (505.0, -170.0))):
+        spawn_deal("8_Props_Market", f"Stall{i}_Deal", "SM_KIT_Mkt_FabricStall",
+                   (sx, sy, 0.0), yaw=270.0, scale=3.0, center=(sx, sy))
 
-    spawn_box("8_Props_Market", "Well_Base", (250.0, -260.0, 42.0),
-              (1.5, 1.5, 0.84), "stone", mesh=cyl_mesh)
-    spawn_box("8_Props_Market", "Well_Ring", (250.0, -260.0, 78.0),
-              (1.62, 1.62, 0.12), "stone_light", mesh=cyl_mesh, collision=False)
-    spawn_box("8_Props_Market", "Well_Water", (250.0, -260.0, 86.0),
-              (1.06, 1.06, 0.02), "water", mesh=cyl_mesh, collision=False, cast_shadow=False)
-    for i, px in enumerate((170.0, 330.0)):
-        spawn_box("8_Props_Market", f"Well_Post_{i}", (px, -260.0, 120.0),
-                  (0.14, 0.14, 2.0), "timber_dark")
-    spawn_roof("8_Props_Market", "Well_Roof", 250.0, -260.0, 225.0, 200.0, 160.0, 55.0,
-               "thatch", thickness=8.0)
-    spawn_box("8_Props_Market", "Well_Ceiling", (250.0, -260.0, 221.0),
-              (1.9, 1.5, 0.04), "wood_pale", collision=False, cast_shadow=False)
+    # Deal stone well (roofed, bucket) centred on the old whitebox well.
+    spawn_deal("8_Props_Market", "Well_Deal", "SM_PROP_StoneWell",
+               (250.0, -260.0, 0.0), yaw=0.0, scale=2.4, center=(250.0, -260.0))
 
-    for i, (px, py) in enumerate(((-225.0, -90.0), (65.0, -90.0),
-                                   (-225.0, 145.0), (65.0, 145.0))):
-        spawn_box("8_Props_Market", f"MarketCounter_Post_{i}", (px, py, 142.0),
-                  (0.16, 0.16, 2.84), "timber")
-    spawn_roof("8_Props_Market", "MarketCounter_Canopy", -80.0, 28.0, 292.0,
-               320.0, 260.0, 58.0, "thatch", thickness=9.0)
-    spawn_box("8_Props_Market", "MarketCounter_Ceiling", (-80.0, 28.0, 288.0),
-              (3.12, 2.52, 0.05), "wood_pale", collision=False,
-              cast_shadow=False)
-    spawn_box("8_Props_Market", "MarketCounter_Sign", (-80.0, -100.0, 248.0),
-              (2.2, 0.08, 0.52), "cloth_amber", collision=False,
-              cast_shadow=False)
-    spawn_box("8_Props_Market", "MarketCounter_Lantern", (40.0, -92.0, 222.0),
-              (0.16, 0.16, 0.24), "ember", collision=False, cast_shadow=False)
+    # The old whitebox market-counter canopy block (posts/canopy/ceiling/sign/
+    # lantern) is retired: Station_MarketCounter is now dressed by the Deal
+    # counter station, and the big whitebox canopy would cut through the Deal
+    # inn roof eaves that overhang this spot.
+    # The whitebox centre-junction signpost mast (mast/arms/texts at 0,0, which
+    # stood in the middle of the crossroads) is retired in favour of the split
+    # Deal road signpost (three boards on a timber post, 0.87 x 1.14 x 1.91 m
+    # at scale 3.2) on the open plaza corner 26 cm west of the main road at
+    # (-260,-640), beside the south entry of the market.
+    spawn_deal("8_Props_Market", "Market_Signpost_Deal", "SM_PROP_RoadSignpost",
+               (-260.0, -640.0, 0.0), yaw=25.0, scale=3.2)
+    # The NoticeBoard interactable keeps its own whitebox (posts, board, placard);
+    # the Deal thatched decree board (2.21 x 1.15 x 2.28 m at scale 2.75) fully
+    # encloses it in place, so the shell is visual-only (no collision, never
+    # intercepts interaction traces).  The old platform/posts/cap are removed.
+    # Centre y=-246 and a 200 cm width (sy=2.5) keep the shell's back (y max
+    # -191.7) clear of the inn south wall, corner plinth (y>=-185.5) and window
+    # bar (y>=-190), and its west edge (x min -220) clear of the porch post at
+    # (-230,-300); the DT board spans x -217.5..-22.5, y -245..-195, z 0..220.
+    spawn_deal("3_Interactables", "Board_BlackRiverDecree_DealShell", "SM_Board_BlackRiverDecree",
+               (-120.0, -246.0, 0.0), yaw=90.0, scale=(2.6, 2.5, 2.78),
+               center=(-120.0, -246.0), collision=False)
 
-    spawn_box("8_Props_Market", "Signpost_Mast", (0.0, 0.0, 150.0),
-              (0.16, 0.16, 3.0), "timber_dark")
-    for i, yaw in enumerate((0.0, 90.0, 180.0, 270.0)):
-        spawn_box("8_Props_Market", f"Signpost_Arm_{i}", (0.0, 0.0, 255.0),
-                  (1.5, 0.11, 0.24), "wood_pale", yaw=yaw, collision=False)
-        spawn_box("8_Props_Market", f"Signpost_Text_{i}", (0.0, 0.0, 255.0),
-                  (1.3, 0.04, 0.16), "canvas", yaw=yaw, collision=False, cast_shadow=False)
-    spawn_box("8_Props_Market", "NoticePlatform", (-120.0, -220.0, 5.0),
-              (1.6, 1.0, 0.10), "stone_light")
-    for i, px in enumerate((-225.0, -15.0)):
-        spawn_box("8_Props_Market", f"NoticeBoard_Post_{i}", (px, -220.0, 110.0),
-                  (0.13, 0.13, 2.20), "timber_dark")
-    spawn_roof("8_Props_Market", "NoticeBoard_Cap", -120.0, -220.0, 224.0,
-               250.0, 80.0, 24.0, "thatch", thickness=6.0)
-    spawn_lantern("8_Props_Market", "Market_Lantern_West", -720.0, -40.0, 0.0, True)
-    spawn_lantern("8_Props_Market", "Market_Lantern_East", 700.0, 80.0, 0.0, True)
-    spawn_barrel("8_Props_Market", "Market_Barrel_A", 620.0, -420.0)
-    spawn_barrel("8_Props_Market", "Market_Barrel_B", 680.0, -360.0, r=0.45, h=0.82)
+    # Deal street lamps on the plaza edges (no longer the old combined signs pack).
+    # West lamp: the pole stands 1 m west of the inn's west wall frame
+    # (x >= -625.5), so its arm points north (yaw 0, lantern x -737.6..-698,
+    # y 29..72) instead of reaching east into the wall top rail (z 250..261).
+    # East lamp: pole at the plaza's east rim; arm points east (yaw -90,
+    # lantern x 769..812) so the lantern (z 211..314) clears Stall0_Deal
+    # (x <= 628, top z 233.5) by 141 cm instead of hanging over its corner.
+    spawn_street_lamp("8_Props_Market", "Market_Lantern_West", -720.0, -40.0, 0.0, 0.0, True)
+    spawn_street_lamp("8_Props_Market", "Market_Lantern_East", 700.0, 80.0, 0.0, -90.0, True)
+    # Barrels stacked beside the dock-road mouth, 33 cm east of the road edge.
+    spawn_barrel("8_Props_Market", "Market_Barrel_A", 815.0, -330.0)
+    spawn_barrel("8_Props_Market", "Market_Barrel_B", 885.0, -285.0, r=0.45, h=0.82)
     spawn_crate("8_Props_Market", "Market_Crate_A", -760.0, 520.0, 0.0, 0.9, 0.9, 0.8, 20.0)
     spawn_crate("8_Props_Market", "Market_Crate_B", -680.0, 580.0, 0.0, 0.65, 0.65, 0.6, -15.0)
 
@@ -1528,7 +1629,13 @@ def main():
     for i, py in enumerate((-2390.0, -2110.0)):
         spawn_box("9_Props_Dock", f"Warehouse_AwningPost_{i}", (735.0, py, 130.0),
                   (0.14, 0.14, 2.6), "timber")
-    spawn_lantern("9_Props_Dock", "Warehouse_Lantern", 760.0, -2250.0, 0.0, True)
+    # Street lamp west of the dock bribe chest shell (x >= 714.5): base plinth
+    # spans x 643.2..700.8 (14 cm clear of the shell, 30+ cm east of
+    # DockBoss Maren at 620,-2140), arm points south (yaw 180) so the lantern
+    # (x 650..690, y -2362..-2319.2, z 211..314) hangs below the shell top
+    # (z 118.6) and clear of the warehouse awning (x >= 730, z 269..281) and
+    # awning post at (735,-2390).
+    spawn_street_lamp("9_Props_Dock", "Warehouse_Lantern", 672.0, -2250.0, 0.0, 180.0, True)
 
     spawn_box("9_Props_Dock", "Pier_Deck", (600.0, -3130.0, 2.0),
               (4.8, 7.0, 0.14), "timber")
@@ -1549,38 +1656,80 @@ def main():
                       (0.12, 0.12, 1.10), "timber_dark", mesh=cyl_mesh)
         spawn_box("9_Props_Dock", f"Pier_RailBeam_{side}", (px, -3130.0, 102.0),
                   (0.08, 6.5, 0.08), "timber")
-    for i, (px, py) in enumerate(((300.0, -2890.0), (900.0, -2890.0), (250.0, -3280.0))):
-        spawn_box("9_Props_Dock", f"MooringPost_{i}", (px, py, 88.0),
-                  (0.22, 0.22, 1.7), "timber_dark", mesh=cyl_mesh)
-        spawn_box("9_Props_Dock", f"MooringRope_{i}", (px, py + 90.0, 35.0),
-                  (0.06, 1.8, 0.06), "rope", yaw=8.0, collision=False)
+    # Split Deal mooring bollards replace the old whitebox mooring posts+ropes,
+    # which floated mid-air above the river (z 0..170 over water at z -120).
+    # At scale 3.0 each bollard is a 56.7 x 51.7 x 91.5 cm stone post (AABB
+    # centre XY, bottom at pivot z).  They stand on solid decking, axis
+    # aligned with the planks/rails so every corner stays on the walking
+    # surface:
+    #   0: west quay cap top z 13, between the south rail (y <= -2816.2) and
+    #      the cap's north edge (-2757.5): footprint x 201.7..258.4,
+    #      y -2812.8..-2761.2 (3.4 / 3.7 cm margins);
+    #   1: pier head east side on plank 0 (y -2826..-2754, top z 12):
+    #      footprint x 751.7..808.4, y -2817.8..-2766.2, 22 cm inside the
+    #      east rail beam (x >= 831) and 80 cm north of Dock_Crate_A;
+    #   2: pier west side on plank 7 (y -3442..-3370, top z 12) north of the
+    #      landing stage (y <= -3433) and 65 cm clear of the overhanging
+    #      willow canopy (Tree_34 bbox y >= -3496.9): footprint
+    #      x 391.7..448.4, y -3431.8..-3380.2.
+    for i, (px, py, pz) in enumerate((
+        (230.0, -2787.0, 13.0),
+        (780.0, -2792.0, 12.0),
+        (420.0, -3406.0, 12.0),
+    )):
+        spawn_deal("9_Props_Dock", f"MooringBollard_{i}_Deal", "SM_PROP_MooringBollard",
+                   (px, py, pz), yaw=0.0, scale=3.0)
 
     spawn_crate("9_Props_Dock", "Dock_Crate_A", 730.0, -2950.0, 12.0, 0.9, 0.85, 0.8, 16.0)
     spawn_crate("9_Props_Dock", "Dock_Crate_B", 760.0, -3060.0, 12.0, 0.7, 0.7, 0.6, -10.0)
     spawn_barrel("9_Props_Dock", "Dock_Barrel_A", 455.0, -3020.0, 8.0)
     spawn_barrel("9_Props_Dock", "Dock_Barrel_B", 470.0, -3120.0, 8.0, r=0.46, h=0.82)
 
-    spawn_box("9_Props_Dock", "Crane_Mast", (260.0, -2360.0, 210.0),
-              (0.24, 0.24, 4.2), "timber_dark")
-    spawn_box("9_Props_Dock", "Crane_Boom", (410.0, -2360.0, 395.0),
-              (3.2, 0.18, 0.18), "timber")
-    spawn_box("9_Props_Dock", "Crane_Rope", (560.0, -2360.0, 285.0),
-              (0.06, 0.06, 2.3), "rope", collision=False)
-    spawn_box("9_Props_Dock", "Crane_Hook", (560.0, -2360.0, 160.0),
-              (0.20, 0.20, 0.20), "iron", collision=False, cast_shadow=False)
-    spawn_box("9_Props_Dock", "Crane_Base", (260.0, -2360.0, 20.0),
-              (0.9, 0.9, 0.36), "stone")
+    # Deal dock dressing: cargo cover stack + cargo shelf + smuggler arms inside
+    # the warehouse, flatbed cart on the dock road, barrel cover cluster at the
+    # quay-west corner of the dock plaza.
+    spawn_deal("9_Props_Dock", "Warehouse_CargoCover_Deal", "SM_PROP_CargoCoverStack",
+               (1180.0, -2350.0, 0.0), yaw=0.0, scale=2.2)
+    spawn_deal("9_Props_Dock", "Warehouse_CargoShelf_Deal", "SM_INT_Dock_CargoShelf",
+               (1372.0, -2180.0, 0.0), yaw=270.0, scale=2.2)
+    spawn_deal("9_Props_Dock", "Warehouse_SmugglerArms_Deal", "SM_WPN_SmugglerCutlass+GreatSword",
+               (1300.0, -2075.0, 0.0), yaw=0.0, scale=1.8)
+    # Flatbed cart pulled 45 cm further east (bounds x 196..501) so it no longer
+    # overlaps the north-south road edge (x 170); the crane mast likewise sits
+    # at x 394 (bounds x 189..495) instead of clipping the road by 31 cm.
+    spawn_deal("9_Props_Dock", "Dock_FlatbedCart_Deal", "SM_VEH_FlatbedCart",
+               (395.0, -1990.0, 0.0), yaw=15.0, scale=2.6)
+    # Barrel cover cluster moved off the dock-road mouth (was at 185,-2635 on
+    # the road corner): stacked on the open bank 17 cm west of the road end,
+    # bounds x -383..-187, y -2640..-2450.
+    spawn_deal("9_Props_Dock", "Dock_BarrelCluster_Deal", "SM_PROP_BarrelCoverCluster",
+               (-285.0, -2545.0, 0.0), yaw=0.0, scale=2.0)
 
-    for side, px in (("L", 515.0), ("R", 685.0)):
-        spawn_box("9_Props_Dock", f"PierGate_Post_{side}", (px, -2620.0, 185.0),
-                  (0.28, 0.28, 3.7), "timber_dark")
-    spawn_box("9_Props_Dock", "PierGate_Lintel", (600.0, -2620.0, 385.0),
-              (1.85, 0.35, 0.45), "timber_dark")
-    spawn_box("9_Props_Dock", "PierGate_Sign", (600.0, -2620.0, 320.0),
-              (1.25, 0.08, 0.42), "cloth_red", collision=False)
-    spawn_lantern("9_Props_Dock", "PierGate_Lantern", 450.0, -2620.0, 0.0, True)
+    # Deal dock crane: pivot placed so the mast lands near the old 260,-2360 spot
+    # and the jib + hook reach east over the quay (bounds x 189..495).
+    spawn_deal("9_Props_Dock", "Crane_Deal", "SM_KIT_Dock_Crane",
+               (394.0, -2360.0, 0.0), yaw=270.0, scale=4.2)
 
-    spawn_boat("11_RiverDetail", "Boat_Smuggler", 930.0, -3220.0, -112.0, yaw=8.0)
+    # Deal smuggler-pier timber gateway (double doors shown open) replaces the
+    # whitebox posts/lintel/sign; the WoodDoor interactable frame + swinging leaf
+    # stay inside its 1.7 m opening.  The lantern stands 64 cm west of the gate
+    # footprint so its arm/glow never enters the open door leaves.
+    spawn_deal("9_Props_Dock", "PierGate_DealGate", "SM_Gate_SmugglerPier",
+               (600.0, -2620.0, 0.0), yaw=90.0, scale=4.0)
+    # Street lamp 62 cm west of the gate footprint, arm pointing north (+Y) so
+    # the lantern hangs over the quay walkway, never into the open door leaves.
+    spawn_street_lamp("9_Props_Dock", "PierGate_Lantern", 360.0, -2620.0, 0.0, 0.0, True)
+
+    # Deal smuggler skiff moored east of the pier (pier edge / piles reach x=840;
+    # the skiff bounds start at x~851), same yaw and water level as the old boat.
+    spawn_deal("11_RiverDetail", "Boat_Smuggler_Deal", "SM_VEH_SmugglerSkiff",
+               (1045.0, -3220.0, -112.0), yaw=8.0, scale=3.0)
+
+    # Deal roped landing stage on the pier tip: two anchor posts stand 21 cm
+    # inside the deck end, planks flush with the deck (z~10) and reach 1.2 m
+    # past it, leaving a 48 cm gap to the south bank (y=-3650).
+    spawn_deal("9_Props_Dock", "Pier_LandingStage_Deal", "SM_KIT_Lord_BridgeDeck",
+               (600.0, -3510.0, -16.0), yaw=90.0, scale=(2.0, 2.2, 2.2))
     spawn_boat("11_RiverDetail", "Boat_Ferry", -1250.0, -3210.0, -112.0, yaw=-12.0)
     spawn_box("11_RiverDetail", "DriftLog_A", (2050.0, -3260.0, -108.0),
               (2.2, 0.22, 0.22), "timber_dark", yaw=22.0, collision=False, cast_shadow=False)
@@ -1659,7 +1808,10 @@ def main():
         (2750.0, 2150.0, 1.05, "conifer"),
         (2600.0, -2450.0, 1.00, "broadleaf"),
         (-1600.0, 2550.0, 1.00, "broadleaf"),
-        (1080.0, 2480.0, 0.95, "willow"),
+        # Moved 3.2 m east along the wall: the 0.95-scale Deal willow crown
+        # (radius ~2.9 m, drooping to z~100) at 1080,2480 would pass through
+        # the Deal watchtower that stands at 850,2290.
+        (1400.0, 2510.0, 0.95, "willow"),
         (3760.0, -900.0, 0.90, "willow"),
         (3760.0, 900.0, 0.90, "conifer"),
         (-2600.0, -3740.0, 0.85, "broadleaf"),
@@ -1848,19 +2000,41 @@ def main():
         type_name = INTERACTABLE_TYPES.get(spec.get("Type", "Generic"), "GENERIC")
         prop.set_interactable_type(getattr(unreal.CWInteractableType, type_name, unreal.CWInteractableType.GENERIC))
 
+        prop_id = spec.get("PropID", "")
+        px, py = float(spec["Location"][0]), float(spec["Location"][1])
+        pyaw = float(spec.get("Yaw", 0.0))
         if spec.get("Type", "Generic") == "Generic":
             # Generic props have no built-in visual styling; the default cube used
             # to sit half-buried and cut through NPCs. Keep a correctly sized
-            # invisible interaction volume and bake a readable counter around it.
+            # invisible interaction volume and dress it with a station mesh.
             mesh_comp = prop.get_editor_property("MeshComponent")
             if mesh_comp:
                 mesh_comp.set_visibility(False, True)
                 mesh_comp.set_relative_location(
                     unreal.Vector(0.0, 0.0, 45.0), False, False)
                 mesh_comp.set_relative_scale3d(unreal.Vector(1.8, 0.72, 0.90))
-            spawn_table_visual("3_Interactables", f"{spec['PropID']}_Furniture",
-                               float(spec["Location"][0]), float(spec["Location"][1]),
-                               0.0, float(spec.get("Yaw", 0.0)))
+            station = DEAL_STATIONS.get(prop_id)
+            if station:
+                # Deal station mesh replaces the whitebox table; visual-only so
+                # the gameplay interaction volume on the prop keeps handling
+                # collision and traces.
+                mesh_name, station_scale, dx, dy = station
+                spawn_deal("3_Interactables", f"{prop_id}_DealStation", mesh_name,
+                           (px, py, 0.0), yaw=pyaw, scale=station_scale,
+                           center=(px + dx, py + dy), collision=False)
+            else:
+                spawn_table_visual("3_Interactables", f"{prop_id}_Furniture",
+                                   px, py, 0.0, pyaw)
+        elif spec.get("Type") == "Chest" and prop_id in DEAL_CHEST_SHELLS:
+            # Skin the DT "Chest" whitebox with the Deal chest: visual-only shell
+            # centred on the whitebox bounds, the interactable stays untouched.
+            mesh_name, shell_scale, ox, oy = DEAL_CHEST_SHELLS[prop_id]
+            rad = math.radians(pyaw)
+            cx = px + ox * math.cos(rad) - oy * math.sin(rad)
+            cy = py + ox * math.sin(rad) + oy * math.cos(rad)
+            spawn_deal("3_Interactables", f"{prop_id}_DealShell", mesh_name,
+                       (px, py, 0.0), yaw=pyaw, scale=shell_scale,
+                       center=(cx, cy), collision=False)
         stats["props"] += 1
 
     nav = unreal.EditorLevelLibrary.spawn_actor_from_class(
@@ -1871,7 +2045,7 @@ def main():
 
     unreal.EditorLevelLibrary.save_current_level()
     print(
-        f"[BakeBlackRiver] Boxes={stats['boxes']} NPCs={stats['npcs']} Props={stats['props']} "
+        f"[BakeBlackRiver] Boxes={stats['boxes']} Deal={stats['deal']} NPCs={stats['npcs']} Props={stats['props']} "
         f"Trees={stats['trees']} Rocks={stats['rocks']} Reeds={stats['reeds']} "
         f"Shrubs={stats['shrubs']} -> {MAP_PATH}")
 

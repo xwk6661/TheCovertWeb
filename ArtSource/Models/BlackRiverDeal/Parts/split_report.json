@@ -1,0 +1,137 @@
+{
+ "source_dir": "E:\\llmUsage\\TheCovertWeb\\ArtSource\\Models\\BlackRiverDeal",
+ "cluster_gap_m": 0.008,
+ "parts": {
+  "PROP_InnBed": {
+   "triangles": 1204,
+   "vertices": 3612,
+   "mesh_size_cm": [
+    48.15,
+    26.27,
+    17.8
+   ],
+   "bounds_center_rel_pivot_cm": [
+    0.0,
+    0.0,
+    8.9
+   ],
+   "glb": "SM_PROP_InnBed.glb",
+   "source": "SM_PACK_CampAndInnFurniture.glb",
+   "pivot_gltf_m": [
+    -0.0605,
+    0.0539,
+    -0.1531
+   ]
+  },
+  "PROP_InnBench": {
+   "triangles": 184,
+   "vertices": 552,
+   "mesh_size_cm": [
+    43.11,
+    14.49,
+    16.36
+   ],
+   "bounds_center_rel_pivot_cm": [
+    0.0,
+    0.0,
+    8.18
+   ],
+   "glb": "SM_PROP_InnBench.glb",
+   "source": "SM_PACK_CampAndInnFurniture.glb",
+   "pivot_gltf_m": [
+    -0.087,
+    0.0406,
+    0.2653
+   ]
+  },
+  "PROP_RoundTable": {
+   "triangles": 152,
+   "vertices": 456,
+   "mesh_size_cm": [
+    34.14,
+    34.14,
+    24.67
+   ],
+   "bounds_center_rel_pivot_cm": [
+    -0.0,
+    0.0,
+    12.33
+   ],
+   "glb": "SM_PROP_RoundTable.glb",
+   "source": "SM_PACK_CampAndInnFurniture.glb",
+   "pivot_gltf_m": [
+    0.3175,
+    0.0,
+    0.4304
+   ]
+  },
+  "PROP_MooringBollard": {
+   "triangles": 1533,
+   "vertices": 4599,
+   "mesh_size_cm": [
+    18.9,
+    17.22,
+    30.51
+   ],
+   "bounds_center_rel_pivot_cm": [
+    0.0,
+    0.0,
+    15.26
+   ],
+   "glb": "SM_PROP_MooringBollard.glb",
+   "source": "SM_PACK_RoadAndDockSigns.glb",
+   "pivot_gltf_m": [
+    0.1048,
+    -0.0005,
+    0.0463
+   ]
+  },
+  "PROP_StreetLamp": {
+   "triangles": 501,
+   "vertices": 1503,
+   "mesh_size_cm": [
+    14.41,
+    34.35,
+    80.98
+   ],
+   "bounds_center_rel_pivot_cm": [
+    -0.0,
+    10.85,
+    40.49
+   ],
+   "glb": "SM_PROP_StreetLamp.glb",
+   "source": "SM_PACK_RoadAndDockSigns.glb",
+   "pivot_gltf_m": [
+    -0.1317,
+    -0.0015,
+    -0.2064
+   ],
+   "lantern_offset_cm": [
+    0.6,
+    22.8,
+    66.8
+   ]
+  },
+  "PROP_RoadSignpost": {
+   "triangles": 72,
+   "vertices": 216,
+   "mesh_size_cm": [
+    27.13,
+    35.76,
+    59.68
+   ],
+   "bounds_center_rel_pivot_cm": [
+    0.0,
+    0.0,
+    29.84
+   ],
+   "glb": "SM_PROP_RoadSignpost.glb",
+   "source": "SM_PACK_RoadAndDockSigns.glb",
+   "pivot_gltf_m": [
+    -0.3597,
+    0.0,
+    -0.4202
+   ]
+  }
+ }
+}
