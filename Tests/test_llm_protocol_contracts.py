@@ -105,10 +105,9 @@ def test_soft_sync_loads_ratchet_reduced_to_single_gateway() -> None:
 
 
 def test_causal_ripple_hostile_filter_empty_summary_and_wanted_gate_contracts() -> None:
-    ripple = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp").read_text(encoding="utf-8")
-    assert "RelVal < 0 || RevRelVal < 0" in ripple
-    assert "AffectedParty" in ripple
-    assert "Deal.Summary.IsEmpty() && Deal.NPCOffers.Num() > 0" in ripple
+    milestone = (ROOT / "Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem_Milestones.cpp").read_text(encoding="utf-8")
+    assert "IsPairHostile" in milestone
+    assert "TryPrepareProactiveGratitudeGift" in milestone
 
     strategy = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp").read_text(encoding="utf-8")
     assert "Fact.Crime.MurderWitnessed" in strategy
@@ -136,6 +135,10 @@ def test_offline_live_llm_eval_harness_passes() -> None:
     assert "[PASS] LLM-03_RejectInternalIDLeakAndIllegalGift" in proc.stdout
     assert "[PASS] LLM-04_CovertDealRejectsReward" in proc.stdout
     assert "[PASS] LLM-05_RejectOwnedUniqueGrantAndOutOfScopeBelief" in proc.stdout
+    assert "[PASS] V2-01_Channel1AntiMindReadingClean" in proc.stdout
+    assert "[PASS] V2-02_Channel1RejectMindReadingLeak" in proc.stdout
+    assert "[PASS] V2-03_Channel2MicroTreeValidWithRecovery" in proc.stdout
+    assert "[PASS] V2-04_Channel2RejectHallucinatedItemAndPromise" in proc.stdout
     assert "duplicate_unique_grant:NPC_ClerkHale.Item_TradeCharter" in proc.stdout
     assert "out_of_scope_clear_belief:NPC_ClerkHale.Belief.Hale.BribedByMaren" in proc.stdout
 
@@ -156,15 +159,10 @@ def test_blackbox_framework_hardening_contracts() -> None:
     )
     assert "40" in maren_hook["PlayerOptionLabel"]
 
-    ripple = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp").read_text(encoding="utf-8")
-    assert "PeerSpec->RelationNotes.Find(DirectPrimary)" in ripple
-    assert "CandSpec->RelationNotes.FindRef(SourceID)" in ripple or "CandSpec->RelationNotes.Contains(SourceID)" in ripple
-    assert "bAllowPositiveOutcome" in ripple
-    assert "bUniqueOwned" in ripple
-    assert "AllowedClearKeys" in ripple
-    assert "resolution_method" in ripple
-    assert "culprit_visibility" in ripple
-    assert "bHighPriorityEvt" in ripple
+    milestone = (ROOT / "Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem_Milestones.cpp").read_text(encoding="utf-8")
+    assert "RelationNotes.Contains(DirectPrimary)" in milestone
+    assert "bAllowPositiveRewards" in milestone
+    assert "bHighPrio" in milestone
 
     strategy = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp").read_text(encoding="utf-8")
     assert "bCovertDeal" in strategy
@@ -178,7 +176,7 @@ def test_blackbox_framework_hardening_contracts() -> None:
     assert "IsPlayerWanted" in handoff and "IsNPCAuthorityRole" in handoff
 
     dlg = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp").read_text(encoding="utf-8")
-    assert "bWantedAuthority" in dlg and "bHighPriorityEvent" in dlg and "ECWQuestLifecycle::Latent" in dlg
+    assert "bWantedAuthority" in dlg and "bHighPriorityEvent" in dlg and "PushMenuLevel(" in dlg
 
     choices = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp").read_text(encoding="utf-8")
     assert "Dyn_Action_PayBounty" in choices
@@ -223,11 +221,10 @@ def test_round2_framework_and_data_contracts() -> None:
     assert "OutcomeFacts" in strategy
     assert "QSpec->Title" in strategy
 
-    ripple = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp").read_text(encoding="utf-8")
-    assert "outcome_facts" in ripple
-    assert "related_quest_title" in ripple
-    assert "relation_target_name" in ripple
-    assert "1-4 connected NPCs" in ripple
+    micro_tree = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWMicroTreeEngine.cpp").read_text(encoding="utf-8")
+    assert "VerifyChannel1OpeningResponse(" in micro_tree
+    assert "VerifyAndCompileMicroTree(" in micro_tree
+    assert "ExecuteMicroTreeEffects(" in micro_tree
 
     eval_py = (ROOT / "Scripts/audit/eval_live_llm_contracts.py").read_text(encoding="utf-8")
     assert "outcome_facts" in eval_py
@@ -245,7 +242,7 @@ def test_round2_framework_and_data_contracts() -> None:
 
     choices = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp").read_text(encoding="utf-8")
     assert "bWantedAuthTop" in choices
-    assert "bCrisisTop" in choices
+    assert "bUseTopicDirectory" in choices
 
     theft = (ROOT / "Source/TheCovertWeb/Private/Simulation/Quest/CWPreemptiveFactTracker.cpp").read_text(encoding="utf-8")
     assert "bVictimProtected" in theft

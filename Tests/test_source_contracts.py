@@ -82,8 +82,8 @@ def test_htn_tasks_match_cpp() -> None:
 
 
 def test_zone_flags_match_cpp_whitelist() -> None:
-    text = source("Source/TheCovertWeb/Private/Interaction/CWActionValidatorQuest.cpp")
-    match = re.search(r"GValidZoneFlagKeys\[\].*?\{(.*?)\};", text, re.S)
+    text = source("Source/TheCovertWeb/Private/Simulation/CWWorldState.cpp")
+    match = re.search(r"IsAllowedZoneFlagKey\(FName FlagKey\)\s*\{(.*?)\}", text, re.S)
     assert match, "zone flag whitelist not found"
     cpp_values = set(re.findall(r'TEXT\("([^"]+)"\)', match.group(1)))
     assert cpp_values == contracts.ZONE_FLAGS
@@ -103,10 +103,7 @@ def test_line_limits_match_cpp() -> None:
 
 
 def test_protocol_budget_constants_match_cpp() -> None:
-    arbiter = source("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
     strategy = source("Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceInternal.h")
-    assert "ArbiterMaxTokens = 1536" in arbiter
-    assert "MaxInFlightConcurrent = 2" in arbiter
     assert "MaxInFlightConcurrent = 4" in strategy
     assert "BaseSessionSoftBudgetCap = 24" in strategy
     assert "MaxCorrectionRetries = 1" in strategy
@@ -129,19 +126,20 @@ def test_real_pipeline_shapes_are_present_in_cpp() -> None:
         "deal_terms",
     ):
         assert f'TEXT("{field}")' in cognitive
-    quest = source("Source/TheCovertWeb/Private/Interaction/CWActionValidatorQuest.cpp")
+    micro_tree = source("Source/TheCovertWeb/Private/Dialogue/CWMicroTreeEngine.cpp")
     for field in (
-        "QuestID",
-        "QuestEpoch",
-        "SnapshotSeqID",
-        "Actions",
-        "CrossQuestSignals",
-        "VisibilityHooks",
-        "FactsToCommit",
-        "InvalidationPredicateGroups",
-        "CompletionPredicateGroups",
+        "opening_line",
+        "mood",
+        "nodes",
+        "node_id",
+        "kind",
+        "player_text",
+        "on_success_effects",
+        "on_fail_recovery",
+        "journal_summary",
+        "anchor_ids",
     ):
-        assert f'TEXT("{field}")' in quest
+        assert f'TEXT("{field}")' in micro_tree
 
 
 def test_world_state_authority_boundary_is_not_widened() -> None:
@@ -167,6 +165,10 @@ def test_retired_subsystems_are_not_implemented() -> None:
         "ECWOfferTray",
         "FCWTopicCard",
         "DialogueScriptRelativePath",
+        "UCWQuestArbiterService",
+        "PendingEscalations",
+        "ScheduleOrDispatchCausalRipple",
+        "CWActionValidatorQuest",
     }
     hits: list[str] = []
     for path in sorted((ROOT / "Source").rglob("*")):
@@ -185,13 +187,9 @@ def test_protocol_failures_have_deterministic_fallbacks() -> None:
     strategy = code_without_comments(
         "Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp"
     )
-    arbiter = code_without_comments("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
     assert strategy.count("EvaluateDeterministicUtilityPlan(Snapshot)") >= 4
     for mode_or_failure in ("DeterministicUtility", "bCircuitOpen", "!bHasApiKey"):
         assert mode_or_failure in strategy
-    assert "DeterministicUtility" in arbiter
-    assert "bCircuitOpen" in arbiter
-    assert "!bHasApiKey" in arbiter
 
 
 def test_configured_ui_widget_classes_resolve_to_saved_assets() -> None:
@@ -1164,17 +1162,8 @@ def test_llm_transport_lifecycle_and_cancellation_are_safe() -> None:
     strategy_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp"
     )
-    arbiter_cpp = code_without_comments(
-        "Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp"
-    )
     assert "GM->SemanticProvider->CancelRequest(ReqId)" in strategy_cpp
     assert "Cog->bHasInFlightRequest = false" in strategy_cpp
-    assert "GM->SemanticProvider->CancelRequest(ReqId)" in arbiter_cpp
-    assert (
-        "GM->SemanticProvider->GetOrCreateTransportClient() && "
-        "GM->SemanticProvider->GetOrCreateTransportClient()->HasConfiguredApiKey()"
-        in arbiter_cpp
-    )
 
 
 def test_save_load_integrity_fixes_are_locked() -> None:
@@ -1206,7 +1195,7 @@ def test_save_load_integrity_fixes_are_locked() -> None:
     quest_web = code_without_comments(
         "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp"
     )
-    assert "PendingEscalations.Empty();" in quest_web
+    assert "DeferredReentrancyEvents.Empty();" in quest_web
 
 
 def test_dialogue_csv_path_currency_parser_and_legacy_names_fixed() -> None:
@@ -1325,7 +1314,7 @@ def test_v4_root_cause_fixes_are_locked() -> None:
         )
     )
     assert 'TEXT("Claim_SuspectContraband")' not in ds
-    assert 'TEXT("SuspectContrabandRuleKey")' in ds
+    assert 'TEXT("Dyn_ClaimCandidate")' not in ds
 
     perc = code_without_comments("Source/TheCovertWeb/Private/Character/CWNPCPerceptionComponent.cpp")
     for trace_name in ("NPCSoundTrace", "NPCVisionTrace", "PerceptionVisTrace"):
@@ -1335,9 +1324,7 @@ def test_v4_root_cause_fixes_are_locked() -> None:
     assert "MaxTraceLogBytes" in llm
 
     strat_p = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp")
-    arb = code_without_comments("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
     assert "RecordLLMFailure(NowTime);" not in strat_p.split("ECWCognitiveRejectReason::SchemaInvalid", 1)[0][-80:]
-    assert "RecordNetworkFailure(NowTime);" not in arb.split("if (!Verdict.bApproved)", 1)[1][:220]
 
     sp = code_without_comments("Source/TheCovertWeb/Private/Simulation/CWSpatialRegistrySubsystem.cpp")
     prune = sp.split("void UCWSpatialRegistrySubsystem::PruneStaleEntriesIfNeeded() const", 1)[1]
@@ -1377,8 +1364,6 @@ def test_v5_audit_fixes_are_locked() -> None:
     strat_p = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyServicePipeline.cpp")
     assert "bCallbackCompleted" in strat_p
     assert "bDispatchReturned" in strat_p
-    arb_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp")
-    assert "bDispatchReturned" in arb_cpp
 
     mem_h = code_without_comments("Source/TheCovertWeb/Public/AI/CWNPCMemoryComponent.h")
     mem_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCMemoryComponent.cpp")
@@ -1454,13 +1439,15 @@ def test_v7_fnv_dialogue_ui_and_two_level_menu_locked() -> None:
     root_fn = choices_cpp.split("BuildRootChoices() const", 1)[1].split("BuildSecondaryActionChoices() const", 1)[0]
     sec_fn = choices_cpp.split("BuildSecondaryActionChoices() const", 1)[1]
     assert "SubmenuEvidenceActionsID" in root_fn
-    for hidden_action in ("Dyn_Present_", "Dyn_Claim_", "Dyn_Action_InspectTarget_", "Dyn_Action_ProvokeRival"):
+    for hidden_action in ("Dyn_Present_", "Dyn_Action_InspectTarget_", "Dyn_Action_ProvokeRival"):
         assert hidden_action not in root_fn, f"{hidden_action} must not be exposed in root dialogue choices"
         assert hidden_action in sec_fn, f"{hidden_action} must be inside BuildSecondaryActionChoices"
+    assert "Dyn_Claim_" not in root_fn and "Dyn_Claim_" not in sec_fn
 
     input_cpp = code_without_comments("Source/TheCovertWeb/Private/Character/CWCharacter_Input.cpp")
     assert "IsInSubmenu()" in input_cpp
-    assert "ReturnToRootMenu()" in input_cpp
+    assert "PopMenuLevel()" in input_cpp
+    assert "OnKeyFive" in input_cpp and "OnKeySix" in input_cpp
 
 
 def test_v7_god_class_refactors_and_dead_modal_cleanup_locked() -> None:
@@ -1551,13 +1538,14 @@ def test_global_dialogue_handoff_status_and_inventory_tab_alignment_locked() -> 
 
     session_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
     assert "ResolveActiveItemHandoff(" in session_cpp
-    assert "ResolveAllActiveItemHandoffs(" in session_cpp
-    assert "self_recipient" in session_cpp and "other_recipient" in session_cpp
+    assert "RequestLiveDialogueResponse" not in session_cpp
+
+    micro_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWMicroTreeEngine.cpp")
+    assert "ResolveAllActiveItemHandoffs(" in micro_cpp
 
     strategy_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
-    assert "ResolveActiveItemHandoff(" in strategy_cpp
-    assert "CapturedEpoch" in strategy_cpp and "situation_comment" in strategy_cpp
-    assert "%s:%s:%u" in strategy_cpp
+    assert "RequestDualChannelMicroTreeForNPC(" in strategy_cpp
+    assert "CapturedEpoch" in strategy_cpp
     assert "EventSuppressDepth > 0" in strategy_cpp
 
     setup_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/Scene/CWSceneSetupSubsystem.cpp")
@@ -1618,24 +1606,23 @@ def test_global_dialogue_handoff_status_and_inventory_tab_alignment_locked() -> 
 
 
 def test_one_shot_causal_ripple_and_dialogue_freeze_locked() -> None:
-    ripple_cpp = code_without_comments(
-        "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceRipple.cpp"
+    milestone_cpp = code_without_comments(
+        "Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem_Milestones.cpp"
     )
     for token in (
-        "ClearAllDialogueCaches()",
-        "ScheduleOrDispatchCausalRipple(",
-        "CollectRippleAudience(",
-        "ApplyCausalRippleJson(",
-        "ApplyDeterministicCausalRipple(",
-        "bSuppressEventReentrancy = true;",
+        "PropagateWorldMilestoneEvent(",
+        "HasPropagatedMilestone(",
+        "ClearSessionMilestoneState()",
+        "TryPrepareProactiveGratitudeGift(",
         "Belief.Ripple.",
     ):
-        assert token in ripple_cpp, f"Missing {token} in CWNPCStrategyServiceRipple.cpp"
+        assert token in milestone_cpp, f"Missing {token} in CWKnowledgePropagationSubsystem_Milestones.cpp"
 
     strategy_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp"
     )
-    assert "ScheduleOrDispatchCausalRipple(" in strategy_cpp
+    assert "ClearAllDialogueCaches()" in strategy_cpp
+    assert "PropagateWorldMilestoneEvent(" in strategy_cpp
     assert "ContainsInternalIdentifierToken(" in strategy_cpp
     assert 'TEXT("Q1_")' not in strategy_cpp
 
@@ -1689,7 +1676,6 @@ def test_one_shot_causal_ripple_and_dialogue_freeze_locked() -> None:
         "Source/TheCovertWeb/Private/Core/Scene/CWSceneSetupSubsystem.cpp"
     )
     assert "ClearAllDialogueCaches()" in setup_cpp
-    assert "ClearReplayCacheForNewSession()" in setup_cpp
 
     quest_web_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp"
@@ -1699,16 +1685,12 @@ def test_one_shot_causal_ripple_and_dialogue_freeze_locked() -> None:
     assert "Outcome.FailedByInvalidation" in quest_web_cpp
     assert "KeyItemDestroyed" in strategy_cpp
 
-    arbiter_cpp = code_without_comments(
-        "Source/TheCovertWeb/Private/AI/CWQuestArbiterService.cpp"
-    )
-    assert "HasActiveSalvageObjective" in arbiter_cpp
     assert "TryDeliverProactiveGiftOnOpen" in session_cpp
     assert "TryDeliverProactiveGiftOnOpen" in actions_cpp
     assert "SeenHookLabels" in choices_cpp
     assert "IsAnchorQuestEnded" in choices_cpp
     for cat in ("QuestResolved", "QuestFailed", "KeyItemDestroyed", "NPCKilled", "GateOpened", "ZoneControlChanged"):
-        assert f'TEXT("{cat}")' in strategy_cpp or f'TEXT("{cat}")' in ripple_cpp
+        assert f'TEXT("{cat}")' in strategy_cpp or f'TEXT("{cat}")' in milestone_cpp
 
 
 def test_runtime_has_no_level_specific_hardcoding_or_price_multiplier() -> None:

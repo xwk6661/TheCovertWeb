@@ -83,6 +83,17 @@ INTERACTABLE_TYPES = {
     "VentHatch",
 }
 LIFECYCLES = {"Latent", "Active", "Resolved", "Failed"}
+PERISHABLE_PERSONA_PATTERNS = (
+    "目前被封",
+    "正在扣押",
+    "正捂盘",
+    "眼下断供",
+    "已经封锁",
+    "只剩半天",
+    "已经被烧",
+    "昨天刚",
+    "刚刚失窃",
+)
 FORBIDDEN_LINE_TOKENS = (
     "NPC_",
     "Item_",
@@ -312,6 +323,11 @@ def validate_predicate(predicate: dict[str, Any], path: str, report: Report, ids
             report.error(f"{path}.Threshold", "relation threshold must be in [-100, 100]")
     if op == "ContainerHasItem" and ids and _nonempty(tag) and tag not in ids.items and tag != "Item_PlayerCoins":
         report.error(f"{path}.TagOrKey", f"unknown item {tag!r}")
+    if op == "ContainerHasTag":
+        if not _nonempty(tag):
+            report.error(f"{path}.TagOrKey", "ContainerHasTag requires a non-empty causal tag")
+        elif ids and ids.item_tags and tag not in ids.item_tags:
+            report.error(f"{path}.TagOrKey", f"unknown item causal tag {tag!r}")
     if op == "ZoneControlledBy" and ids:
         if _nonempty(subject) and subject not in ids.zones:
             report.error(f"{path}.SubjectID", f"unknown zone {subject!r}")
@@ -368,6 +384,7 @@ class PackIds:
     factions: set[str] = field(default_factory=set)
     zones: set[str] = field(default_factory=set)
     items: set[str] = field(default_factory=set)
+    item_tags: set[str] = field(default_factory=set)
     npcs: set[str] = field(default_factory=set)
     props: set[str] = field(default_factory=set)
     quests: set[str] = field(default_factory=set)
@@ -399,6 +416,12 @@ def _collect_ids(data: dict[str, Any], report: Report) -> PackIds:
     for index, item in enumerate(data.get("ItemOntologies") or []):
         if isinstance(item, dict):
             _unique(ids.items, item.get("ItemID", ""), f"ItemOntologies[{index}].ItemID", report)
+            for tag_val in (item.get("CausalTags") or []):
+                if isinstance(tag_val, str) and tag_val.strip():
+                    ids.item_tags.add(tag_val.strip())
+            for prop_val in (item.get("CausalProperties") or []):
+                if isinstance(prop_val, str) and prop_val.strip():
+                    ids.item_tags.add(prop_val.strip())
     for index, npc in enumerate(data.get("NPCs") or []):
         if isinstance(npc, dict):
             _unique(ids.npcs, npc.get("NPCID", ""), f"NPCs[{index}].NPCID", report)
@@ -528,8 +551,9 @@ def validate_content_pack(data: dict[str, Any]) -> Report:
         "Props",
     }
     _check_keys(data, top_allowed, "ContentPack", report)
-    if _expect(data, "SchemaVersion", int, "ContentPack", report, required=True) != 2:
-        report.error("ContentPack.SchemaVersion", "must be 2")
+    schema_version = _expect(data, "SchemaVersion", int, "ContentPack", report, required=True)
+    if schema_version not in {2, 3}:
+        report.error("ContentPack.SchemaVersion", "must be 2 or 3")
     for required in ("PackID", "SceneName"):
         if not _nonempty(data.get(required)):
             report.error(f"ContentPack.{required}", "must be a non-empty string")
@@ -722,6 +746,7 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         "HTNMethodTableID",
         "InitialRelations",
         "RelationNotes",
+        "TimelessPersona",
         "SpecialStats",
         "bPreferDynamicDialogueContext",
         "AvatarColor",
@@ -851,6 +876,25 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
             if not -100 <= relation <= 100:
                 report.error(f"{path}.InitialRelations", "relation values must be in [-100, 100]")
         _string_map(npc, "RelationNotes", path, report)
+        timeless_persona = _expect(npc, "TimelessPersona", str, path, report)
+        if timeless_persona is not None:
+            if not timeless_persona.strip():
+                report.error(f"{path}.TimelessPersona", "must be non-empty when specified")
+            else:
+                for token in ("NPC_", "Item_", "Belief.", "Truth.", "Fact."):
+                    if token in timeless_persona:
+                        report.error(
+                            f"{path}.TimelessPersona",
+                            f"must not leak internal identifier token {token!r}",
+                        )
+                        break
+                for stale in PERISHABLE_PERSONA_PATTERNS:
+                    if stale in timeless_persona:
+                        report.error(
+                            f"{path}.TimelessPersona",
+                            f"contains perishable crisis prose {stale!r}; keep persona timeless",
+                        )
+                        break
         _int_map(npc, "SpecialStats", path, report)
         _expect(npc, "bPreferDynamicDialogueContext", bool, path, report)
         _vector(npc, "AvatarColor", path, report, 4)
@@ -1253,18 +1297,28 @@ def _validate_rules(data: dict[str, Any], ids: PackIds, report: Report) -> None:
 
 
 def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None:
+    schema_version = data.get("SchemaVersion", 2)
     quest_allowed = {
         "QuestID",
         "Title",
         "Summary",
+        "MainObjectiveText",
         "InitialLifecycle",
         "InvolvedNPCs",
+        "ScopeNPCs",
+        "RequiredBeneficiaryNPCs",
         "InvolvedFactions",
+        "ScopeFactions",
         "KeyItemTags",
+        "ScopeItemTags",
         "KeyZones",
+        "ScopeZones",
         "WatchedFacts",
         "HardInvariants",
         "ResolutionPredicateGroups",
+        "ResolveConditionGroups",
+        "FailConditionGroups",
+        "OnConvergeWorldFacts",
         "Objectives",
         "NPCStakeHints",
         "ResolvedNPCStakeHints",
@@ -1291,24 +1345,59 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
         for key in ("QuestID", "Title", "Summary"):
             if not _nonempty(quest.get(key)):
                 report.error(f"{path}.{key}", "must be non-empty")
+        main_obj = _expect(quest, "MainObjectiveText", str, path, report)
+        if schema_version == 3 and not _nonempty(main_obj):
+            report.error(f"{path}.MainObjectiveText", "Schema v3 quests must define non-empty MainObjectiveText")
         lifecycle = _expect(quest, "InitialLifecycle", str, path, report)
         if lifecycle is not None and lifecycle not in LIFECYCLES:
             report.error(f"{path}.InitialLifecycle", f"unknown lifecycle {lifecycle!r}")
-        for key in ("InvolvedNPCs", "InvolvedFactions", "KeyItemTags", "KeyZones", "WatchedFacts"):
+        for key in (
+            "InvolvedNPCs",
+            "ScopeNPCs",
+            "RequiredBeneficiaryNPCs",
+            "InvolvedFactions",
+            "ScopeFactions",
+            "KeyItemTags",
+            "ScopeItemTags",
+            "KeyZones",
+            "ScopeZones",
+            "WatchedFacts",
+        ):
             _string_array(quest, key, path, report)
-        for npc_index, npc_id in enumerate(quest.get("InvolvedNPCs") or []):
-            if npc_id not in ids.npcs:
-                report.error(f"{path}.InvolvedNPCs[{npc_index}]", f"unknown NPC {npc_id!r}")
-        for faction_index, faction_id in enumerate(quest.get("InvolvedFactions") or []):
-            if faction_id not in ids.factions:
-                report.error(f"{path}.InvolvedFactions[{faction_index}]", f"unknown faction {faction_id!r}")
-        for zone_index, zone_id in enumerate(quest.get("KeyZones") or []):
-            if zone_id not in ids.zones:
-                report.error(f"{path}.KeyZones[{zone_index}]", f"unknown zone {zone_id!r}")
+        for npc_field in ("InvolvedNPCs", "ScopeNPCs", "RequiredBeneficiaryNPCs"):
+            for npc_index, npc_id in enumerate(quest.get(npc_field) or []):
+                if npc_id not in ids.npcs:
+                    report.error(f"{path}.{npc_field}[{npc_index}]", f"unknown NPC {npc_id!r}")
+        for fac_field in ("InvolvedFactions", "ScopeFactions"):
+            for faction_index, faction_id in enumerate(quest.get(fac_field) or []):
+                if faction_id not in ids.factions:
+                    report.error(f"{path}.{fac_field}[{faction_index}]", f"unknown faction {faction_id!r}")
+        for zone_field in ("KeyZones", "ScopeZones"):
+            for zone_index, zone_id in enumerate(quest.get(zone_field) or []):
+                if zone_id not in ids.zones:
+                    report.error(f"{path}.{zone_field}[{zone_index}]", f"unknown zone {zone_id!r}")
         if ids.items:
-            for item_index, item_id in enumerate(quest.get("KeyItemTags") or []):
-                if item_id.startswith("Item_") and item_id not in ids.items:
-                    report.error(f"{path}.KeyItemTags[{item_index}]", f"unknown item {item_id!r}")
+            for item_field in ("KeyItemTags", "ScopeItemTags"):
+                for item_index, item_id in enumerate(quest.get(item_field) or []):
+                    if item_id.startswith("Item_") and item_id not in ids.items:
+                        report.error(f"{path}.{item_field}[{item_index}]", f"unknown item {item_id!r}")
+        converge_facts = quest.get("OnConvergeWorldFacts")
+        if converge_facts is not None:
+            if not isinstance(converge_facts, list):
+                report.error(f"{path}.OnConvergeWorldFacts", "expected array")
+            else:
+                for fact_idx, fact_entry in enumerate(converge_facts):
+                    f_path = f"{path}.OnConvergeWorldFacts[{fact_idx}]"
+                    if isinstance(fact_entry, str):
+                        if not fact_entry.strip():
+                            report.error(f_path, "must be non-empty string")
+                    elif isinstance(fact_entry, dict):
+                        _check_keys(fact_entry, {"EntryID", "DisplayName"}, f_path, report)
+                        if not _nonempty(fact_entry.get("EntryID")):
+                            report.error(f"{f_path}.EntryID", "must be non-empty")
+                        _expect(fact_entry, "DisplayName", str, f_path, report)
+                    else:
+                        report.error(f_path, "expected string or {EntryID, DisplayName}")
         world_truth = data.get("WorldTruth") if isinstance(data.get("WorldTruth"), dict) else {}
         if world_truth:
             for fact_index, fact_key in enumerate(quest.get("WatchedFacts") or []):
@@ -1341,11 +1430,21 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
                 report.error(f"{entry_path}.BeliefKey", "must be non-empty")
             _expect(entry, "Value", str, entry_path, report)
             _expect(entry, "bPropagateToFaction", bool, entry_path, report)
+        res_groups = quest.get("ResolutionPredicateGroups")
+        if res_groups is None and quest.get("ResolveConditionGroups") is not None:
+            res_groups = quest.get("ResolveConditionGroups")
         validate_predicate_groups(
-            quest.get("ResolutionPredicateGroups"),
+            res_groups,
             f"{path}.ResolutionPredicateGroups",
             report,
             required=True,
+            ids=ids,
+        )
+        validate_predicate_groups(
+            quest.get("FailConditionGroups"),
+            f"{path}.FailConditionGroups",
+            report,
+            required=False,
             ids=ids,
         )
         for objective_index, objective in enumerate(_object_array(quest, "Objectives", path, report)):
@@ -1812,6 +1911,15 @@ def selftest() -> Report:
     bad_cognitive = json.loads(json.dumps(cognitive))
     bad_cognitive["relation_deltas"][0]["delta"] = 41
     negatives.append(("relation clamp", validate_npc_proposal(bad_cognitive, load_cognitive_snapshot(snapshot_data))))
+    bad_pack = json.loads(json.dumps(pack))
+    bad_pack["SchemaVersion"] = 3
+    bad_pack["NPCs"][0]["TimelessPersona"] = "眼下断供了，目前被封着"
+    negatives.append(("perishable persona prose", validate_content_pack(bad_pack)))
+    bad_pack = json.loads(json.dumps(pack))
+    bad_pack["SchemaVersion"] = 3
+    bad_pack["QuestFrames"][0]["MainObjectiveText"] = "完成测试主目标"
+    bad_pack["QuestFrames"][0]["RequiredBeneficiaryNPCs"] = ["NPC_UnknownGhost"]
+    negatives.append(("unknown beneficiary npc", validate_content_pack(bad_pack)))
     for name, negative in negatives:
         if negative.ok:
             report.error("selftest", f"negative case was not rejected: {name}")

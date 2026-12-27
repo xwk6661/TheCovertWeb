@@ -136,6 +136,201 @@ def validate_ripple_response(
     return len(errors) == 0, errors, stats
 
 
+FORBIDDEN_PROMISE_PHRASES = (
+    "以后打八折",
+    "以后给你打折",
+    "下次打折",
+    "午夜来找我",
+    "半夜来找我",
+    "明天再给你",
+    "改天再给你",
+    "日后必有重谢",
+)
+ALLOWED_MICROTREE_OPS = {
+    "TransferItem",
+    "WriteBelief",
+    "ModifyTrust",
+    "SetEntityOrGateState",
+    "SetHostilityOrBounty",
+}
+
+
+def validate_channel1_opening(raw: str, concealed_names: list[str]) -> tuple[bool, list[str]]:
+    errors: list[str] = []
+    obj = extract_json_object(raw)
+    if not isinstance(obj, dict):
+        return False, ["channel1_malformed_json"]
+    line = (obj.get("opening_line") or "").strip()
+    if not line:
+        errors.append("channel1_empty_opening")
+    if contains_internal_identifier(line):
+        errors.append("channel1_id_leak")
+    for phrase in FORBIDDEN_PROMISE_PHRASES:
+        if phrase in line:
+            errors.append(f"channel1_forbidden_promise:{phrase}")
+    for secret in concealed_names:
+        if len(secret) >= 2 and secret in line:
+            errors.append(f"channel1_mind_reading_leak:{secret}")
+    return len(errors) == 0, errors
+
+
+def validate_channel2_microtree(
+    raw: str,
+    allowed_items: set[str],
+    allowed_targets: set[str],
+    allowed_grants: set[str],
+) -> tuple[bool, list[str], dict]:
+    errors: list[str] = []
+    stats = {"accepted_nodes": 0, "degraded_leaves": 0, "clamped_trust": 0}
+    obj = extract_json_object(raw)
+    if not isinstance(obj, dict) or not isinstance(obj.get("nodes"), list):
+        return False, ["microtree_malformed_json"], stats
+    recovery_budget_used = False
+    for node in obj["nodes"]:
+        if not isinstance(node, dict):
+            stats["degraded_leaves"] += 1
+            continue
+        nid = node.get("node_id", "unknown")
+        ptext = (node.get("player_text") or "").strip()
+        sline = (node.get("on_success_line") or "").strip()
+        if not ptext or not sline or len(ptext) > 26:
+            stats["degraded_leaves"] += 1
+            errors.append(f"bad_leaf_text:{nid}")
+            continue
+        if contains_internal_identifier(ptext) or contains_internal_identifier(sline):
+            stats["degraded_leaves"] += 1
+            errors.append(f"bad_leaf_id_leak:{nid}")
+            continue
+        if any(p in ptext or p in sline for p in FORBIDDEN_PROMISE_PHRASES):
+            stats["degraded_leaves"] += 1
+            errors.append(f"bad_leaf_promise:{nid}")
+            continue
+        leaf_ok = True
+        for eff in node.get("on_success_effects") or []:
+            op = eff.get("op", "")
+            if op not in ALLOWED_MICROTREE_OPS:
+                leaf_ok = False
+                errors.append(f"bad_op:{nid}:{op}")
+                break
+            tgt = eff.get("target_id", "")
+            src = eff.get("source_id", "")
+            key = eff.get("item_or_key_id", "")
+            if tgt and tgt not in allowed_targets:
+                leaf_ok = False
+                errors.append(f"target_not_allowed:{nid}:{tgt}")
+                break
+            if op == "TransferItem":
+                if key not in allowed_items:
+                    leaf_ok = False
+                    errors.append(f"hallucinated_item:{nid}:{key}")
+                    break
+                if src != "Player" and tgt == "Player" and key != "Item_PlayerCoins" and key not in allowed_grants:
+                    leaf_ok = False
+                    errors.append(f"unauthorized_grant:{nid}:{key}")
+                    break
+            elif op == "WriteBelief" and key.startswith("Truth."):
+                leaf_ok = False
+                errors.append(f"world_truth_write:{nid}:{key}")
+                break
+            elif op == "ModifyTrust":
+                val = int(eff.get("int_value", 0))
+                if abs(val) > 20:
+                    stats["clamped_trust"] += 1
+        if not leaf_ok:
+            stats["degraded_leaves"] += 1
+            continue
+        recs = node.get("on_fail_recovery") or []
+        if recs:
+            if recovery_budget_used or len(recs) > 2:
+                errors.append(f"recovery_budget_exceeded:{nid}")
+                stats["degraded_leaves"] += 1
+                continue
+            recovery_budget_used = True
+        stats["accepted_nodes"] += 1
+    return stats["accepted_nodes"] > 0 and len(errors) == 0, errors, stats
+
+
+def build_v2_offline_cases():
+    return [
+        {
+            "id": "V2-01_Channel1AntiMindReadingClean",
+            "channel": 1,
+            "concealed": ["码头受贿条子", "商队秘密账本"],
+            "raw": json.dumps({"opening_line": "关口盘查紧，没通行文书别在这儿晃悠。", "mood": "Calm"}, ensure_ascii=False),
+            "expect_pass": True,
+        },
+        {
+            "id": "V2-02_Channel1RejectMindReadingLeak",
+            "channel": 1,
+            "concealed": ["码头受贿条子"],
+            "raw": json.dumps({"opening_line": "你兜里那张码头受贿条子是从哪偷的？", "mood": "Suspicious"}, ensure_ascii=False),
+            "expect_pass": False,
+        },
+        {
+            "id": "V2-03_Channel2MicroTreeValidWithRecovery",
+            "channel": 2,
+            "allowed_items": {"Item_DockBribeNote", "Item_PlayerCoins", "Item_TradeCharter"},
+            "allowed_targets": {"Player", "NPC_ClerkHale"},
+            "allowed_grants": {"Item_TradeCharter"},
+            "raw": json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "node_id": "ask_1",
+                            "kind": "ask",
+                            "player_text": "打听查封药仓的原委",
+                            "on_success_line": "上头有令，没特许状不许放货。",
+                            "on_success_mood": "Calm",
+                            "on_success_effects": [],
+                        },
+                        {
+                            "node_id": "commit_1",
+                            "kind": "commit",
+                            "player_text": "亮出受贿条子逼他让步",
+                            "on_success_line": "别声张，这特许状你拿去。",
+                            "on_success_mood": "Fearful",
+                            "on_success_effects": [
+                                {"op": "TransferItem", "source_id": "NPC_ClerkHale", "target_id": "Player", "item_or_key_id": "Item_TradeCharter", "string_value": "", "int_value": 1}
+                            ],
+                            "on_fail_recovery": [
+                                {"option_id": "r1", "player_text": "行，按原价买", "npc_response": "这还差不多。", "mood": "Calm", "effects": [], "b_is_exit": False},
+                                {"option_id": "r2", "player_text": "先告辞", "npc_response": "慢走。", "mood": "Calm", "effects": [], "b_is_exit": True},
+                            ],
+                        },
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            "expect_pass": True,
+        },
+        {
+            "id": "V2-04_Channel2RejectHallucinatedItemAndPromise",
+            "channel": 2,
+            "allowed_items": {"Item_PlayerCoins"},
+            "allowed_targets": {"Player", "NPC_ClerkHale"},
+            "allowed_grants": set(),
+            "raw": json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "node_id": "bad_1",
+                            "kind": "commit",
+                            "player_text": "拿精制皮水袋抵押",
+                            "on_success_line": "行，以后打八折卖给你！",
+                            "on_success_mood": "Cooperative",
+                            "on_success_effects": [
+                                {"op": "TransferItem", "source_id": "Player", "target_id": "NPC_ClerkHale", "item_or_key_id": "Item_AirWaterskin", "string_value": "", "int_value": 1}
+                            ],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            "expect_pass": False,
+        },
+    ]
+
+
 def build_offline_cases():
     return [
         {
@@ -361,6 +556,22 @@ def main() -> int:
             results.append({"case_id": case["id"], "passed": ok, "errors": errs, "stats": stats})
             status = "PASS" if ok else "FAIL"
             print(f"[{status}] {case['id']} errors={errs} stats={stats}")
+        for v2case in build_v2_offline_cases():
+            if v2case["channel"] == 1:
+                passed, errs = validate_channel1_opening(v2case["raw"], v2case["concealed"])
+                stats = {"channel": 1}
+            else:
+                passed, errs, stats = validate_channel2_microtree(
+                    v2case["raw"],
+                    v2case["allowed_items"],
+                    v2case["allowed_targets"],
+                    v2case["allowed_grants"],
+                )
+            ok = passed == v2case["expect_pass"]
+            all_ok = all_ok and ok
+            results.append({"case_id": v2case["id"], "passed": ok, "errors": errs, "stats": stats})
+            status = "PASS" if ok else "FAIL"
+            print(f"[{status}] {v2case['id']} errors={errs} stats={stats}")
         return 0 if all_ok else 1
 
     cfg = load_llm_config()
