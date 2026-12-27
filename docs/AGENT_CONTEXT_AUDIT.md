@@ -1,5 +1,6 @@
 # Agent Context Audit
 
+> 2026-12-26 注：本文档为 2026-12-16 历史上下文消融审计定稿记录。自 2026-12-26 起，仓库在 `docs/` 下正式维护三份精简核心文档：[PROJECT_GOALS.md](PROJECT_GOALS.md)（项目目标与预期）、[FRAMEWORK_DESIGN.md](FRAMEWORK_DESIGN.md)（v2 架构总纲与旧框架清理路线）与 [TODO.md](TODO.md)（带时间记录的统一待办），并同步纳入仓库策略白名单。
 > 2026-12-19 注：本仓库是私有工程（非开源项目，GitHub 仅用于让 Gemini 网页版访问并协助完成任务），根目录已精简：测试配置迁至 `Scripts/pytest.ini` 与 `Scripts/requirements-test.txt`，原根目录 `docs_audit_inventory.csv` 迁至 `docs/agent_context_inventory.csv`，不再保留 `LICENSE`。同日已加入黑河商路数据契约测试、`blackriver_trade` 无头基准套件与 11 机位探针（含 UI 截图与 NPC 健康检查），并对 `bShowUI`/对话机位切换做了回归锁定。以下字节数与文件计数为 2026-12-16 审计时点快照。
 
 Date: 2026-12-16. Scope: root agent instructions, repository Markdown under `docs/A_*`,

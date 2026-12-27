@@ -4,6 +4,8 @@
 
 Unreal Engine 5.9 C++ single-player prototype（仓库/项目名、内部 Unreal 工程与 C++ 模块名统一为 **`TheCovertWeb`**）。Use `Run_BlackRiver_Trade.bat` as the primary playable entry point; additional scene launchers, visual probes, and headless benchmarks live under `Scripts/launch/`.
 
+> **启动前 LLM API Key 强要求**：本作以大模型（LLM）深度结合为核心玩法，**已抛弃无 LLM 游玩通道**。启动前必须先配置有效 API Key（复制 `Config/aiworld_llm.json.example` 为本地已忽略的 `Config/aiworld_llm.json` 并填写真实 `api_key`，或设置环境变量 `CW_LLM_API_KEY`）；未配置有效 Key（含未替换占位符）时，`Run_BlackRiver_Trade.bat` 与引擎入口 `ACWGameModeBase::StartPlay()` 均会在游戏开始前弹出说明并阻止进入游戏（仅自动化无头测试与视觉探针豁免）。
+
 ## Validate
 
 ```powershell
@@ -19,8 +21,8 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 
 ## 自动化测试与探针
 
-- `Tests/test_content_contracts.py` 锁定黑河商路数据契约（12 NPC / 10 道具 / 5 区域 / 4 主线 / 80 银币 / 6 个初始真相开关、三条买卖规则、对话覆盖）；`Scripts/audit/validate_content_packs.py` 交叉校验说话人、任务物品、`WatchedFacts`、`RelatedQuestID` 与效果道具引用；`Tests/test_source_contracts.py` 锁定运行时零关卡硬编码、零区域物价倍率及 `DefaultGameplayTags.ini` `+GameplayTagList=` 契约。
-- `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 八组用例（含半破坏转替代药、正向因果扩散与主动赠礼、全破坏自动失败与负向扩散，以及反漏洞/隐蔽密件/把柄要挟/敌对过滤 `BR-08`），输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`。
+- `Tests/test_content_contracts.py` 与 `Tests/test_v2_phase1_contracts.py` ~ `test_v2_phase4_contracts.py` 锁定黑河商路 Schema v3 数据契约与 v2 全链路架构红线（12 NPC / 10 道具 / 5 区域 / 4 主线 / 80 银币 / 6 个初始真相开关、三条买卖规则、永恒短文案防过时、双通道物理隔离微树、四抽屉对话与去步骤锁任务收敛）；`Scripts/audit/validate_content_packs.py` 交叉校验说话人、任务物品、`ContainerHasTag`、`WatchedFacts`、`RelatedQuestID`、`TimelessPersona` 与效果道具引用；`Tests/test_source_contracts.py` 锁定运行时零关卡硬编码、零区域物价倍率、`UCWWorldState` 双友元边界及 `DefaultGameplayTags.ini` `+GameplayTagList=` 契约。
+- `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 八组用例（含半破坏转替代药、统一传播总线单向扩散与主动赠礼、全破坏自动失败与负向扩散，以及反漏洞/隐蔽密件/把柄要挟/敌对过滤 `BR-08`），输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`；另内置 v2 专项无头回归场景 `phase1_foundation`、`phase2_dialogue_v2`、`phase3_quests_v3`（与 `Scripts/launch/Run_Immersion_Benchmark.bat` 的 Step 1 + WP-05~WP-10 协同验收）。
 - `Scripts/launch/Run_BlackRiver_Probe.bat`：抓取 14 机位截图（01–07 场景、08–13 UI、14 贴地战斗校验），写出 `Saved/TheCovertWeb/Probe_BlackRiver_Summary.json`，并按当前内容包动态校验全部 NPC 无缺位、无掉出地面。
 
 ## 关卡归档
@@ -53,8 +55,9 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 
 ## Sources
 
-- Behavior and types: `Source/TheCovertWeb/`
+- Behavior and types (v2 UE 5.9 C++ implementation): `Source/TheCovertWeb/`
 - Content and acceptance fixtures: `Content/`, `Tests/`
 - Parser and protocol specification: `Scripts/audit/validate_content_packs.py`
 - Non-mechanical judgment calls: [AGENTS.md](AGENTS.md)
+- Project goals, v2 framework spec (with legacy cleanup & migration plan), and unified backlog: [docs/PROJECT_GOALS.md](docs/PROJECT_GOALS.md), [docs/FRAMEWORK_DESIGN.md](docs/FRAMEWORK_DESIGN.md), [docs/TODO.md](docs/TODO.md)
 - Context audit and blind scorecard: [docs/AGENT_CONTEXT_AUDIT.md](docs/AGENT_CONTEXT_AUDIT.md)
