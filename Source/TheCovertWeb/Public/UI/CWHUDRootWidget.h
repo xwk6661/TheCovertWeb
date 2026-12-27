@@ -49,6 +49,8 @@ class UCWHUDVitalsWidget;
 class UCWHUDCombatOverlayWidget;
 class UCWHUDNotificationStackWidget;
 class UCWLootingController;
+class UCWTradeController;
+class UCWTradeWidget;
 class UCWOverheadBarkWidget;
 class UCWPauseMenuController;
 class UCWQuestLogController;
@@ -116,7 +118,8 @@ public:
 		bool bPauseOpen, bool bPauseUMGActive,
 		bool bInventoryOpen, bool bInventoryUMGActive,
 		bool bDocumentOpen, bool bDocumentUMGActive,
-		bool bCharacterSheetOpen, bool bCharacterSheetUMGActive);
+		bool bCharacterSheetOpen, bool bCharacterSheetUMGActive,
+		bool bTradeOpen = false);
 
 	/** @brief WidgetTree 是否已成功构建 */
 	bool IsTreeBuilt() const { return bProgrammaticTreeBuilt; }
@@ -254,6 +257,7 @@ private:
 	void BuildMap();
 	void BuildDialogue();
 	void BuildLooting();
+	void BuildTrade();
 	void BuildPauseMenu();
 	void BuildInventory();
 	void BuildDocument();
@@ -499,6 +503,14 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCWLootingController> LootingController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWTradeController> TradeController = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UCWTradeWidget> CustomTradeWidget = nullptr;
+
+	bool bLastTradeVisible = false;
 
 	UPROPERTY()
 	TObjectPtr<UCWPauseMenuController> PauseMenuController = nullptr;

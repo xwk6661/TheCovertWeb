@@ -323,6 +323,75 @@ namespace CWDialogueHelper
 		return true;
 	}
 
+	inline bool TryExecuteSurrenderBountyAction(
+		ACWGameModeBase* GM,
+		const UCWContentRegistrySubsystem* Reg,
+		ACWNPCCharacter* NPC,
+		FString& OutLine,
+		ECWEmotion& OutMood)
+	{
+		if (!GM || !GM->WorldState || !GM->WorldSimulation || !NPC)
+		{
+			return false;
+		}
+		const FName PlayerID(TEXT("Player"));
+		const FName PlayerInv(TEXT("Player_Inventory"));
+		const FName CoinID(TEXT("Item_PlayerCoins"));
+		const int32 Bounty = GM->WorldState->GetBounty(PlayerID);
+		if (Bounty <= 0)
+		{
+			OutLine = TEXT("你眼下并没有在案悬赏，无需自首服役。");
+			OutMood = ECWEmotion::Calm;
+			return true;
+		}
+
+		// 1. 没收背包内所有赃物（防带着赃物白嫖销案）
+		int32 ConfiscatedStacks = 0;
+		TMap<FName, int32> StolenToRemove;
+		if (const FCWItemStackContainer* Inv = GM->WorldState->GetContainers().Find(PlayerInv))
+		{
+			for (const FCWItemStack& Stack : Inv->Stacks)
+			{
+				if (Stack.Count > 0 && Stack.bIsStolen && Stack.ItemID != CoinID)
+				{
+					StolenToRemove.FindOrAdd(Stack.ItemID) += Stack.Count;
+				}
+			}
+		}
+		for (const TPair<FName, int32>& Pair : StolenToRemove)
+		{
+			if (GM->WorldSimulation->RemoveItemStack(PlayerInv, Pair.Key, Pair.Value, /*bStolenOnly=*/true))
+			{
+				++ConfiscatedStacks;
+			}
+		}
+
+		// 2. 扣除现有银币（上限为悬赏额），剩余部分以服役抵债
+		const int32 OwnedCoins = GM->WorldState->GetItemCount(PlayerInv, CoinID);
+		const int32 PaidCoins = FMath::Min(OwnedCoins, Bounty);
+		if (PaidCoins > 0)
+		{
+			GM->WorldSimulation->RemoveItemStack(PlayerInv, CoinID, PaidCoins);
+		}
+
+		// 3. 清除通缉并记录自首服役事实
+		GM->WorldSimulation->ClearBounty(PlayerID);
+		GM->WorldSimulation->ModifyRelation(NPC->NPCID, PlayerID, -5, false);
+
+		FCWSemanticEntry SurrenderFact;
+		SurrenderFact.EntryID = FName(TEXT("Fact.Justice.PlayerSurrenderedBounty"));
+		SurrenderFact.DisplayName = FText::FromString(TEXT("已向守备官自首并服役抵债销案"));
+		GM->WorldSimulation->AddGlobalFact(SurrenderFact);
+
+		OutLine = FString::Printf(
+			TEXT("既肯认罪伏法，便按律没收赃物%d项、抵扣银币%d枚，余款以劳役折抵。今日起你的通缉令作废，日后好自为之。"),
+			ConfiscatedStacks,
+			PaidCoins);
+		OutMood = ECWEmotion::Calm;
+		return true;
+	}
+
+
 	inline bool FilterLocalBeliefForLiveDialogue(
 		const UCWContentRegistrySubsystem* Reg,
 		FName BeliefKey,
@@ -438,5 +507,41 @@ namespace CWDialogueHelper
 			return FString::Printf(TEXT("交易 / 出示物证与交涉… (%d)"), SecondaryActions.Num());
 		}
 		return FString::Printf(TEXT("出示物证 / 指证与交涉行动… (%d)"), SecondaryActions.Num());
+	}
+
+	inline void AppendSurrenderBountyChoiceIfUnaffordable(
+		const UCWWorldState* WS,
+		int32 Bounty,
+		TArray<FCWDialogueChoice>& OutChoices)
+	{
+		if (!WS || Bounty <= 0) { return; }
+		const int32 CoinsNow = WS->GetItemCount(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")));
+		if (CoinsNow < Bounty)
+		{
+			FCWDialogueChoice SurrenderChoice;
+			SurrenderChoice.ChoiceID = FName(TEXT("Dyn_Action_SurrenderBounty"));
+			SurrenderChoice.ChoiceText = FText::FromString(TEXT("[自首服役：交出赃物并服役抵债消除通缉]"));
+			OutChoices.Add(MoveTemp(SurrenderChoice));
+		}
+	}
+
+	inline void AppendOpenTradeChoiceIfEligible(
+		const ACWGameModeBase* GM,
+		FName NPCID,
+		bool bHostileLocked,
+		TArray<FCWDialogueChoice>& OutChoices)
+	{
+		if (!GM || !GM->WorldSimulation || bHostileLocked) { return; }
+		FString TradeReject;
+		if (GM->WorldSimulation->CanMerchantTradeWithPlayer(NPCID, TradeReject))
+		{
+			const bool bIsFence = GM->WorldSimulation->IsOutlawOrFenceMerchant(NPCID);
+			FCWDialogueChoice OpenTradeChoice;
+			OpenTradeChoice.ChoiceID = FName(TEXT("Dyn_Action_OpenTrade"));
+			OpenTradeChoice.ChoiceText = FText::FromString(bIsFence
+				? TEXT("[暗渡黑市 / 销赃交易]")
+				: TEXT("[交易 / 以物易物]"));
+			OutChoices.Add(MoveTemp(OpenTradeChoice));
+		}
 	}
 }

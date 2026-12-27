@@ -51,7 +51,7 @@ public:
 	 * @return 转移成功返回 true；若源容器库存不足则回滚返回 false
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Simulation|Actions")
-	bool MoveItem(FName SourceContainerID, FName DestContainerID, FName ItemID, int32 Quantity, bool bWitnessPresent = false, FName ActorID = NAME_None);
+	bool MoveItem(FName SourceContainerID, FName DestContainerID, FName ItemID, int32 Quantity, bool bWitnessPresent = false, FName ActorID = NAME_None, bool bAuthorizedTransfer = false);
 
 	/**
 	 * 向指定容器直接注入物品堆叠 (支持同属性堆叠合并)
@@ -69,7 +69,7 @@ public:
 	 * @return 成功消耗扣除返回 true；若余量不足则回滚返回 false
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Simulation|Actions")
-	bool RemoveItemStack(FName ContainerID, FName ItemID, int32 Quantity);
+	bool RemoveItemStack(FName ContainerID, FName ItemID, int32 Quantity, bool bStolenOnly = false);
 
 	/**
 	 * 向全局事实库注册一条新的既定因果事实
@@ -361,6 +361,47 @@ public:
 		const TArray<FName>& WitnessNPCIDs,
 		bool bInstigatorUnidentified = false,
 		FName FactionInstigator = NAME_None);
+
+
+	// -----------------------------------------------------------------------
+	// 容器驱动的商店 / 交易 / 以物易物系统 (FNV/Skyrim 风格单写者结算)
+	// -----------------------------------------------------------------------
+
+	/** 判断指定 NPC 是否属于黑市/销赃/暗渡类商人（允许通缉期交易与收赃） */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	bool IsOutlawOrFenceMerchant(FName MerchantNPCID) const;
+
+	/** 检查指定 NPC 当前是否允许与玩家开启交易面板 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	bool CanMerchantTradeWithPlayer(FName MerchantNPCID, FString& OutRejectReason) const;
+
+	/** 检查指定商人是否愿意收购指定物品（拦截银币本身及守法商贩拒收赃物/违禁品） */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	bool CanMerchantBuyItem(FName MerchantNPCID, FName ItemID, bool bItemIsStolen, FString& OutRejectReason) const;
+
+	/** 获取商人当前可出售的指定物品数量（排除玩家栽赃堆，未标价的 KeyItem 不进入普通货架） */
+	UFUNCTION(BlueprintPure, Category = "Simulation|Barter")
+	int32 GetMerchantStockCount(FName MerchantNPCID, FName ItemID) const;
+
+	/** 计算单件物品在当前议价技能与好感度下的实时买入/卖出单价（严格保证卖出价 < 买入价防刷钱） */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	int32 CalculateBarterUnitPrice(FName MerchantNPCID, FName ItemID, bool bPlayerBuying, int32 PlayerBarterSkill = 20) const;
+
+	/** 预演以物易物购物车报价，返回差额、双方银币与可成交状态（零状态写入） */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	FCWBarterQuote EvaluateBarterOffer(
+		FName MerchantNPCID,
+		const TArray<FCWBarterLineItem>& BuyFromMerchant,
+		const TArray<FCWBarterLineItem>& SellToMerchant,
+		int32 PlayerBarterSkill = 20) const;
+
+	/** 原子执行商店/以物易物结算（校验失败时零写入；成功时同步转移物品、差额银币、交易事实与事件） */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Barter")
+	FCWBarterTransactionResult ExecuteBarterTransaction(
+		FName MerchantNPCID,
+		const TArray<FCWBarterLineItem>& BuyFromMerchant,
+		const TArray<FCWBarterLineItem>& SellToMerchant,
+		int32 PlayerBarterSkill = 20);
 
 private:
 	static constexpr int32 MaxEventEmitDepth = 16;

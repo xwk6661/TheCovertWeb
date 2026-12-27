@@ -10,6 +10,7 @@
 #include "Dialogue/CWDialogueSessionInternal.h"
 #include "Dialogue/CWLLMTransportClient.h"
 #include "Interaction/CWInteractableActor.h"
+#include "Interaction/CWWorldActionService.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -347,15 +348,16 @@ namespace CWMicroTreeDetail
 			OutClampedEff.SourceID = EffectiveSrc;
 			OutClampedEff.TargetID = EffectiveTgt;
 
-			// 若由 NPC 交给玩家：严禁搬运抽屉 1 常规商店零售品；严禁搬运未授权口袋秘物；严禁唯一物品重复赠予
+			// 若由 NPC 交给玩家：非授权常规零售品归抽屉 1/交易面板；若同时属于 NegotiableGrants 则允许经叙事交涉/检定授予，后续经济校验再拦截纯现金重复售卖
 			if (EffectiveSrc == Allowlist.NPCID && EffectiveTgt == FName(TEXT("Player")))
 			{
-				if (Allowlist.RoutineRetailItems.Contains(RawEff.ItemOrKeyID))
+				const bool bIsNegotiableGrant = Allowlist.NPCAuthorizedGrants.Contains(RawEff.ItemOrKeyID);
+				if (Allowlist.RoutineRetailItems.Contains(RawEff.ItemOrKeyID) && !bIsNegotiableGrant)
 				{
 					OutReason = FString::Printf(TEXT("routine_retail_belongs_to_drawer1:%s"), *RawEff.ItemOrKeyID.ToString());
 					return false;
 				}
-				const bool bAuthorized = Allowlist.NPCAuthorizedGrants.Contains(RawEff.ItemOrKeyID) ||
+				const bool bAuthorized = bIsNegotiableGrant ||
 					RawEff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins"));
 				if (!bAuthorized)
 				{
@@ -494,10 +496,32 @@ namespace CWMicroTreeDetail
 			return false;
 		}
 		// 2. 禁止 NPC 在玩家未交出任何实物时凭空倒贴银币（根治买货写反源/目标倒贴钱 Bug）
+		//    例外：当玩家持有要挟/实证筹码（BlackmailLeverage/IncriminatingEvidence）且并非声称买货时，允许上限 150 银币的封口费/和解金
 		if (NPCCoinsPaid > 0 && !bPlayerGaveNonCoinItem)
 		{
-			OutReason = TEXT("unilateral_npc_coin_payout");
-			return false;
+			const bool bAllowedLeveragePayout = Allowlist.bPlayerHasBlackmailLeverage &&
+				!IsClaimingItemPurchaseText(PlayerText) &&
+				NPCCoinsPaid <= 150;
+			if (!bAllowedLeveragePayout)
+			{
+				OutReason = TEXT("unilateral_npc_coin_payout");
+				return false;
+			}
+		}
+		// 2b. 若同时是常规商店零售品，禁止在对话中做“纯现金直购”重复抽屉 1/商店面板（叙事换物、要挟、说服让步等仍放行）
+		if (PlayerCoinsPaid > 0 && !bPlayerGaveNonCoinItem && IsClaimingItemPurchaseText(PlayerText))
+		{
+			for (const FCWMicroTreeEffect& Eff : Effects)
+			{
+				if (Eff.Op == ECWMicroTreePrimitiveOp::TransferItem &&
+					Eff.SourceID == Allowlist.NPCID &&
+					Eff.TargetID == FName(TEXT("Player")) &&
+					Allowlist.RoutineRetailItems.Contains(Eff.ItemOrKeyID))
+				{
+					OutReason = FString::Printf(TEXT("routine_retail_belongs_to_drawer1:%s"), *Eff.ItemOrKeyID.ToString());
+					return false;
+				}
+			}
 		}
 		// 3. 禁止文本声称买货却无任何真实非货币物品交割（根治“花 10 银币买空气草药”）
 		if (IsClaimingItemPurchaseText(PlayerText) && !bNPCGaveNonCoinItem)
@@ -570,13 +594,40 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 	static const TCHAR* ForbiddenPromises[] = {
 		TEXT("以后打八折"), TEXT("以后给你打折"), TEXT("下次打折"), TEXT("全场八折"),
 		TEXT("午夜来找我"), TEXT("半夜来找我"), TEXT("明天再给你"), TEXT("改天再给你"),
-		TEXT("日后必有重谢"), TEXT("以后再来领")
+		TEXT("日后必有重谢"), TEXT("以后再来领"),
+		TEXT("这就派人去抓"), TEXT("马上派人去抓"), TEXT("立刻派人去抓"), TEXT("我这就派人"),
+		TEXT("回头派人"), TEXT("马上就去办"), TEXT("我立刻让人")
 	};
 	for (const TCHAR* Phrase : ForbiddenPromises)
 	{
 		if (Text.Contains(Phrase))
 		{
 			return true;
+		}
+	}
+
+	// 结构化时间延期 + 未来回馈/行动空头支票拦截（跨措辞泛化）
+	static const TCHAR* DeferredTimeMarkers[] = {
+		TEXT("日后"), TEXT("改日"), TEXT("改天"), TEXT("回头"), TEXT("下次"),
+		TEXT("以后"), TEXT("稍后"), TEXT("明天"), TEXT("明儿"), TEXT("来日"),
+		TEXT("过两天"), TEXT("晚些"), TEXT("待风头"), TEXT("有空再")
+	};
+	static const TCHAR* DeferredRewardMarkers[] = {
+		TEXT("打折"), TEXT("让利"), TEXT("优惠"), TEXT("便宜"), TEXT("报答"),
+		TEXT("重谢"), TEXT("补偿"), TEXT("厚礼"), TEXT("分你"), TEXT("补给"),
+		TEXT("奉上"), TEXT("算你"), TEXT("还你"), TEXT("再给你"), TEXT("再来领"),
+		TEXT("再商量"), TEXT("再谈")
+	};
+	bool bHasTimeMarker = false;
+	for (const TCHAR* T : DeferredTimeMarkers)
+	{
+		if (Text.Contains(T)) { bHasTimeMarker = true; break; }
+	}
+	if (bHasTimeMarker)
+	{
+		for (const TCHAR* R : DeferredRewardMarkers)
+		{
+			if (Text.Contains(R)) { return true; }
 		}
 	}
 	return false;
@@ -586,7 +637,9 @@ bool FCWMicroTreeEngine::ContainsHollowMetaReply(const FString& Text)
 {
 	static const TCHAR* HollowPatterns[] = {
 		TEXT("你想打听什么"), TEXT("只要我知道的都可以告诉你"), TEXT("我知道的都可以告诉你"),
-		TEXT("你想问什么我都告诉你"), TEXT("有什么想问的尽管问"), TEXT("你问吧，我都会答复")
+		TEXT("你想问什么我都告诉你"), TEXT("有什么想问的尽管问"), TEXT("你问吧，我都会答复"),
+		TEXT("知无不言"), TEXT("但说无妨"), TEXT("有话直说"), TEXT("洗耳恭听"),
+		TEXT("不妨直说"), TEXT("尽可直言"), TEXT("尽管开口"), TEXT("愿闻其详")
 	};
 	for (const TCHAR* Phrase : HollowPatterns)
 	{
@@ -940,11 +993,7 @@ FCWMicroTreeDynamicAllowlist FCWMicroTreeEngine::BuildDynamicAllowlist(
 				List.AllowedItemOrKeyIDs.AddUnique(Grant);
 				continue;
 			}
-			// 常规标价零售品归抽屉 1，不作为微树商品推给 LLM
-			if (List.RoutineRetailItems.Contains(Grant))
-			{
-				continue;
-			}
+			// 即使物品在商店有标价，只要显式列入 NegotiableGrants，也保留为可经叙事/检定授予的特权筹码
 			List.NPCAuthorizedGrants.AddUnique(Grant);
 			List.AllowedItemOrKeyIDs.AddUnique(Grant);
 			List.AllowedAnchorIDs.AddUnique(Grant);
@@ -989,11 +1038,33 @@ FCWMicroTreeDynamicAllowlist FCWMicroTreeEngine::BuildDynamicAllowlist(
 		}
 	}
 
-	// 允许的通用对话信念键（跨关卡无特化）
-	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerConfessed"), *NPC->NPCID.ToString())));
-	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerBlamedOther"), *NPC->NPCID.ToString())));
-	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.AlertedByPlayer"), *NPC->NPCID.ToString())));
-	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.DealAgreed"), *NPC->NPCID.ToString())));
+	// 检测玩家是否持有要挟/实证筹码（用于合法封口费与威慑交涉校验）
+	if (Reg)
+	{
+		for (const FName& RelItem : List.RelevantPlayerItems)
+		{
+			if (const FCWContentItemSpec* Spec = Reg->FindItemSpec(RelItem))
+			{
+				if (Spec->CausalProperties.Contains(FName(TEXT("BlackmailLeverage"))) ||
+					Spec->CausalProperties.Contains(FName(TEXT("IncriminatingEvidence"))))
+				{
+					List.bPlayerHasBlackmailLeverage = true;
+					break;
+				}
+			}
+		}
+	}
+
+	// 允许的通用对话信念键（8 个跨关卡无特化语义键）
+	const FString SelfName = NPC->NPCID.ToString();
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerConfessed"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerBlamedOther"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.AlertedByPlayer"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.DealAgreed"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerReportedTarget"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerExtortedSelf"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerMediatedDispute"), *SelfName)));
+	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.TargetExposedToAuthority"), *SelfName)));
 
 	return List;
 }
@@ -1239,7 +1310,7 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 		"2. Every kind=\"ask\" MUST have empty on_success_effects=[], skill_name=\"\", skill_dc=0, required_min_coins=0, and MUST directly reveal concrete in-world facts/clues/opinions from NPCActiveStakes/NPCLocalBeliefs/RelationNotes (NEVER hollow meta-replies like '你想打听什么我都告诉你').\n"
 		"3. When PlayerRelevantItems or NPCNegotiablePrivileges is NON-EMPTY, include 1 high-impact kind=\"commit\" leveraging that item/privilege (e.g. handoff, confronting with evidence, negotiating gate access). When BOTH are empty, output ONLY 1-2 ask nodes unless a genuine persuasion/bribe directly addresses NPCActiveStakes — quality over quota!\n"
 		"4. Skill checks follow PlayerSkillScaleHint: Speech DC 25-40, Barter DC 15-30, Strength/Intelligence/Perception DC 50-80 (NEVER tiny 10!). At most 1 commit node may have a skill check with up to 2 short pre-baked on_fail_recovery options.\n"
-		"5. Economic integrity: if required_min_coins>0, on_success_effects MUST include TransferItem(Player->NPC, Item_PlayerCoins, >=required_min_coins). NPC->Player Item_PlayerCoins is ONLY allowed as payment when Player simultaneously gives a real item in PlayerRelevantItems. ModifyTrust target_id MUST be the NPCID with non-zero int_value in [-20, 20].\n"
+		"5. Economic integrity: if required_min_coins>0, on_success_effects MUST include TransferItem(Player->NPC, Item_PlayerCoins, >=required_min_coins). NPC->Player Item_PlayerCoins is allowed either when Player gives a real item in PlayerRelevantItems OR as blackmail hush-money (<=150 coins) when Player holds BlackmailLeverage/IncriminatingEvidence and is not buying an item. ModifyTrust target_id MUST be the NPCID with non-zero int_value in [-20, 20].\n"
 		"6. Every player_text <= 24 Chinese chars; on_success_line <= 45 Chinese chars; zero English IDs or markdown. Set journal_summary=\"\" unless a concrete actionable clue or major deal is learned.\n"
 		"7. Output compact single-line JSON with no extra indentation or blank lines.");
 
@@ -1283,6 +1354,8 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	RecProps->SetObjectField(TEXT("player_text"), CWMicroTreeDetail::MakeStringField());
 	RecProps->SetObjectField(TEXT("npc_response"), CWMicroTreeDetail::MakeStringField());
 	RecProps->SetObjectField(TEXT("mood"), UCWLLMTransportClient::MakeEnumStringSchema(AllowedMoods));
+	RecProps->SetObjectField(TEXT("required_item_id"), UCWLLMTransportClient::MakeEnumStringSchema(AllowedItemsAndKeys));
+	RecProps->SetObjectField(TEXT("required_min_coins"), CWMicroTreeDetail::MakeIntField());
 	RecProps->SetObjectField(TEXT("effects"), MakeEffectsArraySchema());
 	RecProps->SetObjectField(TEXT("b_is_exit"), CWMicroTreeDetail::MakeBoolField());
 	TSharedRef<FJsonObject> RecItemSchema = MakeShared<FJsonObject>();
@@ -1594,6 +1667,20 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 				RObj->TryGetStringField(TEXT("npc_response"), RResp);
 				RObj->TryGetStringField(TEXT("mood"), RMood);
 				RObj->TryGetBoolField(TEXT("b_is_exit"), RecOpt.bIsExit);
+				FString RReqItem;
+				if (RObj->TryGetStringField(TEXT("required_item_id"), RReqItem) && !RReqItem.IsEmpty())
+				{
+					const FName ReqItemName(*RReqItem);
+					if (Allowlist.RelevantPlayerItems.Contains(ReqItemName) || Allowlist.AllowedItemOrKeyIDs.Contains(ReqItemName))
+					{
+						RecOpt.RequiredItemID = ReqItemName;
+					}
+				}
+				int32 RMinCoins = 0;
+				if (RObj->TryGetNumberField(TEXT("required_min_coins"), RMinCoins) && RMinCoins > 0)
+				{
+					RecOpt.RequiredMinCoins = FMath::Clamp(RMinCoins, 0, 99999);
+				}
 				RecOpt.OptionID = RId.IsEmpty() ? FName(*FString::Printf(TEXT("Rec_%d"), r)) : FName(*RId);
 				RecOpt.PlayerText = ClampPlayerOptionText(RText);
 				RecOpt.NPCResponse = RResp.TrimStartAndEnd();
@@ -1724,7 +1811,7 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 				const FName SrcPocket = NPC->GetPocketContainerID();
 				if (WS->GetItemCount(SrcPocket, Eff.ItemOrKeyID) >= Qty)
 				{
-					Sim->MoveItem(SrcPocket, PlayerInv, Eff.ItemOrKeyID, Qty);
+					Sim->MoveItem(SrcPocket, PlayerInv, Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true);
 				}
 				else
 				{
@@ -1735,7 +1822,7 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 						Weight = Spec->UnitWeight;
 						Value = Spec->UnitValue;
 					}
-					Sim->AddItemStack(PlayerInv, FCWItemStack(Eff.ItemOrKeyID, Qty, false, NPC->NPCID, Weight, Value));
+					Sim->AddItemStack(PlayerInv, FCWItemStack(Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")), Weight, Value));
 				}
 				ReceiptParts.Add(bIsCoins
 					? FString::Printf(TEXT("获得 %d 银币"), Qty)
@@ -1763,13 +1850,35 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			else
 			{
 				const FName TgtNPC = (Eff.TargetID.IsNone() || Eff.TargetID == FName(TEXT("Player"))) ? NPC->NPCID : Eff.TargetID;
+				const FString BeliefVal = Eff.StringValue.IsEmpty() ? TEXT("true") : Eff.StringValue;
 				Sim->SetIsolatedNPCBelief(
 					TgtNPC,
 					Eff.ItemOrKeyID,
-					Eff.StringValue.IsEmpty() ? TEXT("true") : Eff.StringValue,
+					BeliefVal,
 					0.9f,
 					ECWBeliefSource::PlayerClaim,
 					FName(TEXT("Player")));
+
+				// 举报/揭发类信念写入执法角色时，实时广播世界警觉事件，避免守卫收证后原地沉默
+				const FString KeyStr = Eff.ItemOrKeyID.ToString();
+				if (KeyStr.EndsWith(TEXT(".PlayerReportedTarget")) || KeyStr.EndsWith(TEXT(".TargetExposedToAuthority")))
+				{
+					const FCWSceneNPCSpec* NSpec = Reg ? Reg->FindNPCSpec(TgtNPC) : nullptr;
+					const bool bIsAuthority = NSpec && (NSpec->RoleTags.Contains(FName(TEXT("Role.Authority"))) || NSpec->Capabilities.Contains(FName(TEXT("EnforceLaw"))));
+					if (bIsAuthority)
+					{
+						const FName AlertZoneID = (NSpec && !NSpec->TerritoryRule.ZoneID.IsNone()) ? NSpec->TerritoryRule.ZoneID : FName(TEXT("Zone_Global"));
+						Sim->SetZoneAlertState(AlertZoneID, FName(TEXT("Alert.Investigating")));
+						const FString AlertPayload = FString::Printf(
+							TEXT("{\"authority\":\"%s\",\"belief_key\":\"%s\",\"value\":\"%s\"}"),
+							*TgtNPC.ToString(), *KeyStr, *BeliefVal.ReplaceCharWithEscapedChar());
+						Sim->EmitEvent(
+							FGameplayTag::RequestGameplayTag(TEXT("Act.Zone.AlertChanged"), false),
+							TgtNPC,
+							AlertZoneID,
+							AlertPayload);
+					}
+				}
 			}
 			break;
 		}
@@ -1790,9 +1899,14 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			const FName StateKey = Eff.ItemOrKeyID.IsNone() ? FName(TEXT("Opened")) : Eff.ItemOrKeyID;
 			const FString StateVal = Eff.StringValue.IsEmpty() ? TEXT("true") : Eff.StringValue;
 			Sim->SetEntityStateFlag(TargetEntity, StateKey, StateVal);
-			if (TargetEntity.ToString().StartsWith(TEXT("Gate_")))
+			const FString KeyLow = StateKey.ToString().ToLower();
+			const FString ValLow = StateVal.ToLower();
+			const bool bIsGateCloseOrLock =
+				(((KeyLow.Contains(TEXT("lock")) && !KeyLow.Contains(TEXT("unlock"))) || KeyLow.Contains(TEXT("close"))) && ValLow != TEXT("false")) ||
+				((KeyLow.Contains(TEXT("open")) || KeyLow.Contains(TEXT("unlock"))) && ValLow == TEXT("false"));
+			if (TargetEntity.ToString().StartsWith(TEXT("Gate_")) && !bIsGateCloseOrLock)
 			{
-				// 无论模型填 Open / Unlocked / true，统一归一落盘标准门禁开启态，确保任务收敛与世界真理一致
+				// 仅当意图为开闸/解锁时，归一落盘标准门禁开启态并联动守卫让路
 				Sim->SetEntityStateFlag(TargetEntity, FName(TEXT("Opened")), TEXT("true"));
 				Sim->SetWorldTruth(FName(*FString::Printf(TEXT("Truth.GateUnlocked.%s"), *TargetEntity.ToString())), TEXT("true"));
 				if (World)
@@ -1802,10 +1916,14 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 						NPC->NPCID,
 						TargetEntity,
 						FString::Printf(TEXT("{\"GateID\":\"%s\"}"), *TargetEntity.ToString()));
+					FString IgnoredGateMsg;
+					FLinearColor IgnoredGateColor;
+					float IgnoredGateDur = 0.0f;
+					UCWWorldActionService::HandleDialogueWorldEvent(World, FName(TEXT("Act.Gate.Open")), NPC, nullptr, NAME_None, IgnoredGateMsg, IgnoredGateColor, IgnoredGateDur);
 				}
 			}
 			const FString EntDisp = Reg ? Reg->ResolveEntityDisplayName(TargetEntity) : TargetEntity.ToString();
-			ReceiptParts.Add(FString::Printf(TEXT("放行 %s"), *EntDisp));
+			ReceiptParts.Add(bIsGateCloseOrLock ? FString::Printf(TEXT("封锁 %s"), *EntDisp) : FString::Printf(TEXT("放行 %s"), *EntDisp));
 			break;
 		}
 		case ECWMicroTreePrimitiveOp::SetHostilityOrBounty:

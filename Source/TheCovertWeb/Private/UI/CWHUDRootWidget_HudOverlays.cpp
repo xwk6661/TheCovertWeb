@@ -32,6 +32,7 @@
 #include "UI/CWInventoryController.h"
 #include "UI/CWInventoryScreenWidget.h"
 #include "UI/CWLootingController.h"
+#include "UI/CWTradeController.h"
 #include "UI/CWPauseMenuController.h"
 #include "UI/CWQuestLogController.h"
 #include "UI/CWMapController.h"
@@ -174,7 +175,8 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	bool bPauseOpen, bool bPauseUMGActive,
 	bool bInventoryOpen, bool bInventoryUMGActive,
 	bool bDocumentOpen, bool bDocumentUMGActive,
-	bool bCharacterSheetOpen, bool bCharacterSheetUMGActive)
+	bool bCharacterSheetOpen, bool bCharacterSheetUMGActive,
+	bool bTradeOpen)
 {
 	if (!HUD)
 	{
@@ -224,9 +226,10 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 	const bool bShowInventoryPanel = bInventoryOpen && bInventoryUMGActive && !bDocumentOpen;
 	const bool bShowDocumentPanel = bDocumentOpen && bDocumentUMGActive;
 	const bool bShowCharacterSheetPanel = bCharacterSheetOpen && bCharacterSheetUMGActive;
+	const bool bShowTradePanel = bTradeOpen && CustomTradeWidget != nullptr;
 	ModalLayer->SetVisibility((bShowQuestLogPanel || bShowDialoguePanel || bShowLootPanel ||
 		bShowPickpocketPanel || bShowPausePanel || bShowInventoryPanel || bShowDocumentPanel ||
-		bShowCharacterSheetPanel || bShowMapPanel)
+		bShowCharacterSheetPanel || bShowMapPanel || bShowTradePanel)
 		? ESlateVisibility::SelfHitTestInvisible
 		: ESlateVisibility::Collapsed);
 
@@ -505,6 +508,15 @@ void UCWHUDRootWidget::RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
 		LootingController->Refresh(HUD, bShowLootPanel, bShowPickpocketPanel);
 		RefreshLooting(LootingController->GetLootingViewModel(), ViewW, ViewH, S);
 		RefreshPickpocketing(LootingController->GetPickpocketViewModel(), ViewW, ViewH, S);
+	}
+	if (TradeController && (bShowTradePanel || bLastTradeVisible))
+	{
+		if (CustomTradeWidget)
+		{
+			TradeController->BindTradeWidget(CustomTradeWidget);
+		}
+		TradeController->Refresh(HUD, bShowTradePanel);
+		bLastTradeVisible = bShowTradePanel;
 	}
 	if (PauseMenuController && (bShowPausePanel || bLastPauseVisible))
 	{

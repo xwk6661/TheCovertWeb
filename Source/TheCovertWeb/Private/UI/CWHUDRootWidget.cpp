@@ -24,6 +24,8 @@
 #include "UI/CWUITheme.h"
 #include "UI/CWOverheadBarkWidget.h"
 #include "UI/CWLootingController.h"
+#include "UI/CWTradeController.h"
+#include "UI/CWTradeWidget.h"
 #include "UI/CWPauseMenuController.h"
 #include "UI/CWDocumentController.h"
 #include "UI/CWQuestLogController.h"
@@ -91,6 +93,15 @@ void UCWHUDRootWidget::EnsureControllersInitialized()
 		LootingController = NewObject<UCWLootingController>(this);
 		LootingController->Initialize(this);
 	}
+	if (!TradeController)
+	{
+		TradeController = NewObject<UCWTradeController>(this);
+		TradeController->Initialize(this);
+	}
+	if (TradeController && CustomTradeWidget)
+	{
+		TradeController->BindTradeWidget(CustomTradeWidget);
+	}
 	if (!MapController)
 	{
 		MapController = NewObject<UCWMapController>(this);
@@ -122,6 +133,7 @@ void UCWHUDRootWidget::EnsureModalSubWidgetsMounted()
 	if (!CustomMapWidget) { BuildMap(); }
 	if (!CustomDialogueWidget) { BuildDialogue(); }
 	if (!CustomLootingWidget) { BuildLooting(); }
+	if (!CustomTradeWidget) { BuildTrade(); }
 	if (!CustomPauseMenuWidget) { BuildPauseMenu(); }
 	if (!CustomInventoryScreenWidget) { BuildInventory(); }
 	if (!CustomDocumentReaderWidget) { BuildDocument(); }
@@ -452,6 +464,7 @@ void UCWHUDRootWidget::EnsureProgrammaticWidgetTree()
 	BuildMap();
 	BuildDialogue();
 	BuildLooting();
+	BuildTrade();
 	BuildPauseMenu();
 	BuildInventory();
 	BuildDocument();
@@ -777,6 +790,8 @@ void UCWHUDRootWidget::DumpProbeJson(const TSharedRef<FJsonObject>& Out) const
 	Out->SetBoolField(TEXT("map_wbp_active"), CustomMapWidget != nullptr);
 	Out->SetBoolField(TEXT("pause_menu_wbp_active"), CustomPauseMenuWidget != nullptr);
 	Out->SetBoolField(TEXT("looting_wbp_active"), CustomLootingWidget != nullptr);
+	Out->SetBoolField(TEXT("trade_wbp_active"), CustomTradeWidget != nullptr);
+	Out->SetBoolField(TEXT("trade_visible"), bLastTradeVisible);
 	Out->SetBoolField(TEXT("character_sheet_wbp_active"), CustomCharacterSheetWidget != nullptr);
 	Out->SetBoolField(TEXT("all_modal_wbp_active"),
 		CustomDialogueWidget != nullptr
@@ -785,6 +800,7 @@ void UCWHUDRootWidget::DumpProbeJson(const TSharedRef<FJsonObject>& Out) const
 		&& CustomQuestLogWidget != nullptr
 		&& CustomPauseMenuWidget != nullptr
 		&& CustomLootingWidget != nullptr
+		&& CustomTradeWidget != nullptr
 		&& CustomCharacterSheetWidget != nullptr);
 	Out->SetNumberField(TEXT("overhead_bark_wbp_count"), CustomOverheadBarkWidgets.Num());
 	int32 VisibleOverheadBarkCount = 0;

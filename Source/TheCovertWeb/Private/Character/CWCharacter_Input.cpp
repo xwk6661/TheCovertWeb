@@ -401,6 +401,12 @@ void ACWCharacter::OnInteract()
 			UE_LOG(LogCW, Log, TEXT("[Player] Key [E] closed pickpocket modal."));
 			return;
 		}
+		if (AIHUD->IsTradeOpen())
+		{
+			AIHUD->CloseTrade();
+			UE_LOG(LogCW, Log, TEXT("[Player] Key [E] closed trade modal."));
+			return;
+		}
 		if (AIHUD->IsLootingOpen())
 		{
 			AIHUD->CloseLooting();
@@ -565,6 +571,11 @@ void ACWCharacter::OnKeyEscape()
 				AIHUD->CloseDialogue();
 				UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed dialogue modal."));
 			}
+		}
+		else if (AIHUD->IsTradeOpen())
+		{
+			AIHUD->CloseTrade();
+			UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed trade modal."));
 		}
 		else if (AIHUD->IsPauseMenuOpen())
 		{

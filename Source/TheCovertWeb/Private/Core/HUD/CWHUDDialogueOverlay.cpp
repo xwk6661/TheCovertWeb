@@ -651,6 +651,12 @@ void UCWHUDDialogueOverlay::ExecuteChannelOption(ACWHUD* HUD, int32 OptionIndex)
 		const int32 ChoiceIdx = ExecutableIndices[VisibleIdx];
 		const FCWDialogueChoice ChosenCopy = OrderedChoices[VisibleIdx];
 		bool bOk = HUD->CurrentDialogueNPC->DialogueSession->ChooseOption(ChoiceIdx);
+		// 动作内部可能已关闭对话并切入其他模态（如 Dyn_Action_OpenTrade 打开以物易物商店），必须立即安全返回避免空指针解引用
+		if (!HUD->bIsDialogueActive || !HUD->CurrentDialogueNPC || !HUD->CurrentDialogueNPC->DialogueSession)
+		{
+			HUD->HoveredOptionIndex = -1;
+			return;
+		}
 		if (bOk)
 		{
 			HUD->DialogueScrollOffset = 0;

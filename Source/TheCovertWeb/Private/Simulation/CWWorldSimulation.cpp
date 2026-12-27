@@ -12,7 +12,7 @@
 UCWWorldSimulation::UCWWorldSimulation() { AuthoritativeState = nullptr; }
 void UCWWorldSimulation::Initialize(UCWWorldState* InState) { AuthoritativeState = InState; }
 
-bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID, FName ItemID, int32 Quantity, bool bWitnessPresent, FName ActorID)
+bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID, FName ItemID, int32 Quantity, bool bWitnessPresent, FName ActorID, bool bAuthorizedTransfer)
 {
 	CW_PROFILE_SCOPE(CW_WorldSimulation_MoveItem);
 	CW_SCOPE_CYCLE_COUNTER(STAT_CW_WorldSimTransaction);
@@ -29,7 +29,27 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 		return false;
 	}
 
-	TArray<FCWItemStack>& SourceStacks = AuthoritativeState->Containers.FindOrAdd(SourceContainerID).Stacks;
+	FCWItemStackContainer* SourceContainer = AuthoritativeState->Containers.Find(SourceContainerID);
+	if (!SourceContainer)
+	{
+		UE_LOG(LogCW, Warning, TEXT("WorldSimulation::MoveItem: 源容器不存在 (%s)"), *SourceContainerID.ToString());
+		return false;
+	}
+	TArray<FCWItemStack>& SourceStacks = SourceContainer->Stacks;
+	int32 EligibleSourceCount = 0;
+	for (const FCWItemStack& Stack : SourceStacks)
+	{
+		if (Stack.ItemID == ItemID && Stack.Count > 0 && (!bAuthorizedTransfer || !Stack.bIsPlanted))
+		{
+			EligibleSourceCount += Stack.Count;
+		}
+	}
+	if (EligibleSourceCount < Quantity)
+	{
+		UE_LOG(LogCW, Warning, TEXT("WorldSimulation::MoveItem: 可授权转移的未栽赃库存不足 (%s 需 %d, 当前仅有 %d)"),
+			*ItemID.ToString(), Quantity, EligibleSourceCount);
+		return false;
+	}
 	int32 RemainingToDeduct = Quantity;
 	bool bWasStolenInSource = false;
 	bool bCanPlantInSource = false;
@@ -40,7 +60,7 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 
 	for (int32 i = SourceStacks.Num() - 1; i >= 0 && RemainingToDeduct > 0; --i)
 	{
-		if (SourceStacks[i].ItemID == ItemID)
+		if (SourceStacks[i].ItemID == ItemID && (!bAuthorizedTransfer || !SourceStacks[i].bIsPlanted))
 		{
 			// 合并多堆移动时保持脏标记单调不降（任一来源为赃物/可栽赃则整批保留），避免干净堆叠覆盖赃物实现“洗白”
 			bWasStolenInSource = bWasStolenInSource || SourceStacks[i].bIsStolen;
@@ -77,8 +97,23 @@ bool UCWWorldSimulation::MoveItem(FName SourceContainerID, FName DestContainerID
 		OriginalOwner = SourceContainerID;
 	}
 
-	const bool bIsTheft = (ActorID != NAME_None && OriginalOwner != NAME_None && ActorID != OriginalOwner);
+	const bool bIsTheft = (!bAuthorizedTransfer && ActorID != NAME_None && OriginalOwner != NAME_None && ActorID != OriginalOwner);
 	const bool bNowStolen = bWasStolenInSource || bIsTheft;
+	if (bAuthorizedTransfer && !bNowStolen)
+	{
+		if (DestContainerID == FName(TEXT("Player_Inventory")))
+		{
+			OriginalOwner = FName(TEXT("Player"));
+		}
+		else if (DestContainerID.ToString().StartsWith(TEXT("Pocket_")))
+		{
+			OriginalOwner = FName(*DestContainerID.ToString().RightChop(7));
+		}
+		else
+		{
+			OriginalOwner = DestContainerID;
+		}
+	}
 
 	TArray<FCWItemStack>& DestStacks = AuthoritativeState->Containers.FindOrAdd(DestContainerID).Stacks;
 	bool bMerged = false;
@@ -134,20 +169,26 @@ void UCWWorldSimulation::AddItemStack(FName ContainerID, const FCWItemStack& New
 	Stacks.Add(NewStack);
 }
 
-bool UCWWorldSimulation::RemoveItemStack(FName ContainerID, FName ItemID, int32 Quantity)
+bool UCWWorldSimulation::RemoveItemStack(FName ContainerID, FName ItemID, int32 Quantity, bool bStolenOnly)
 {
 	if (!AuthoritativeState || Quantity <= 0) { return false; }
 	FCWItemStackContainer* Container = AuthoritativeState->Containers.Find(ContainerID);
 	if (!Container) { return false; }
 
 	int64 AvailableCount = 0;
-	for (const FCWItemStack& Stack : Container->Stacks) { if (Stack.ItemID == ItemID) { AvailableCount += static_cast<int64>(Stack.Count); } }
+	for (const FCWItemStack& Stack : Container->Stacks)
+	{
+		if (Stack.ItemID == ItemID && (!bStolenOnly || Stack.bIsStolen))
+		{
+			AvailableCount += static_cast<int64>(Stack.Count);
+		}
+	}
 	if (AvailableCount < static_cast<int64>(Quantity)) { return false; }
 
 	int32 RemainingToDeduct = Quantity;
 	for (int32 i = Container->Stacks.Num() - 1; i >= 0 && RemainingToDeduct > 0; --i)
 	{
-		if (Container->Stacks[i].ItemID != ItemID) { continue; }
+		if (Container->Stacks[i].ItemID != ItemID || (bStolenOnly && !Container->Stacks[i].bIsStolen)) { continue; }
 		if (Container->Stacks[i].Count <= RemainingToDeduct) { RemainingToDeduct -= Container->Stacks[i].Count; Container->Stacks.RemoveAt(i); }
 		else { Container->Stacks[i].Count -= RemainingToDeduct; RemainingToDeduct = 0; }
 	}

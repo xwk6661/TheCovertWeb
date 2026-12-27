@@ -14,6 +14,7 @@
 #include "UI/CWMapWidget.h"
 #include "UI/CWPauseMenuWidget.h"
 #include "UI/CWLootingWidget.h"
+#include "UI/CWTradeWidget.h"
 #include "UI/CWCharacterSheetPanelWidget.h"
 #include "UI/CWCausalTelemetryWidget.h"
 #include "Character/CWInputConfigDataAsset.h"
@@ -473,6 +474,24 @@ TSubclassOf<UCWLootingWidget> UCWProjectSettings::ResolveLootingWidgetClass() co
 	}
 	UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] LootingWidgetClass=%s 加载失败或非 UCWLootingWidget 子类，回退程序化搜刮面板。"),
 		*LootingWidgetClass.ToString());
+	return nullptr;
+}
+
+TSubclassOf<UCWTradeWidget> UCWProjectSettings::ResolveTradeWidgetClass() const
+{
+	if (TradeWidgetClass.IsNull())
+	{
+		return nullptr;
+	}
+	if (UClass* Loaded = Cast<UClass>(UCWAssetStreamingSubsystem::ResolvePathStaticTracked(TradeWidgetClass.ToSoftObjectPath(), TEXT("ProjectSettings.Class"))))
+	{
+		if (Loaded->IsChildOf(UCWTradeWidget::StaticClass()))
+		{
+			return Loaded;
+		}
+	}
+	UE_LOG(LogCW, Warning, TEXT("[CWProjectSettings] TradeWidgetClass=%s 加载失败或非 UCWTradeWidget 子类。"),
+		*TradeWidgetClass.ToString());
 	return nullptr;
 }
 

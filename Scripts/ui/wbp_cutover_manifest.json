@@ -931,6 +931,162 @@
       ]
     },
     {
+      "panel": "Trade",
+      "wbp_name": "WBP_CWTrade",
+      "asset_path": "/Game/UI/Widgets/WBP_CWTrade",
+      "uasset_relpath": "Content/UI/Widgets/WBP_CWTrade.uasset",
+      "cpp_header": "Source/TheCovertWeb/Public/UI/CWTradeWidget.h",
+      "cpp_parent_class": "/Script/TheCovertWeb.CWTradeWidget",
+      "default_game_ini_key": "TradeWidgetClass",
+      "default_game_ini_value": "/Game/UI/Widgets/WBP_CWTrade.WBP_CWTrade_C",
+      "probe_wbp_flag": "trade_wbp_active",
+      "probe_commands": [],
+      "generator_script": "Scripts/ui/generate_trade_wbp.py",
+      "required_bind_widgets": [
+        {
+          "name": "TradePanelContainer",
+          "type": "UPanelWidget"
+        },
+        {
+          "name": "TradeTitleText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "BarterRatesText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "MerchantCoinsText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "PlayerCoinsText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "MerchantListBox",
+          "type": "UVerticalBox"
+        },
+        {
+          "name": "PlayerListBox",
+          "type": "UVerticalBox"
+        },
+        {
+          "name": "BalanceSummaryText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "StatusFeedbackText",
+          "type": "UTextBlock"
+        },
+        {
+          "name": "TradeConfirmButton",
+          "type": "UButton"
+        },
+        {
+          "name": "TradeResetButton",
+          "type": "UButton"
+        },
+        {
+          "name": "TradeCloseButton",
+          "type": "UButton"
+        }
+      ],
+      "optional_bind_widgets": [],
+      "optional_animations": [
+        "Anim_OpenFade"
+      ],
+      "required_static_widgets": [
+        "TradeRoot",
+        "TradeBg",
+        "MerchantScroll",
+        "PlayerScroll",
+        "TradeConfirmButtonLabel",
+        "TradeResetButtonLabel",
+        "TradeCloseButtonLabel",
+        "MerchantRowBtn_0",
+        "MerchantRowLine_0",
+        "MerchantRowName_0",
+        "MerchantRowPrice_0",
+        "MerchantRowBadge_0",
+        "MerchantRowBtn_1",
+        "MerchantRowLine_1",
+        "MerchantRowName_1",
+        "MerchantRowPrice_1",
+        "MerchantRowBadge_1",
+        "MerchantRowBtn_2",
+        "MerchantRowLine_2",
+        "MerchantRowName_2",
+        "MerchantRowPrice_2",
+        "MerchantRowBadge_2",
+        "MerchantRowBtn_3",
+        "MerchantRowLine_3",
+        "MerchantRowName_3",
+        "MerchantRowPrice_3",
+        "MerchantRowBadge_3",
+        "MerchantRowBtn_4",
+        "MerchantRowLine_4",
+        "MerchantRowName_4",
+        "MerchantRowPrice_4",
+        "MerchantRowBadge_4",
+        "MerchantRowBtn_5",
+        "MerchantRowLine_5",
+        "MerchantRowName_5",
+        "MerchantRowPrice_5",
+        "MerchantRowBadge_5",
+        "MerchantRowBtn_6",
+        "MerchantRowLine_6",
+        "MerchantRowName_6",
+        "MerchantRowPrice_6",
+        "MerchantRowBadge_6",
+        "MerchantRowBtn_7",
+        "MerchantRowLine_7",
+        "MerchantRowName_7",
+        "MerchantRowPrice_7",
+        "MerchantRowBadge_7",
+        "PlayerRowBtn_0",
+        "PlayerRowLine_0",
+        "PlayerRowName_0",
+        "PlayerRowPrice_0",
+        "PlayerRowBadge_0",
+        "PlayerRowBtn_1",
+        "PlayerRowLine_1",
+        "PlayerRowName_1",
+        "PlayerRowPrice_1",
+        "PlayerRowBadge_1",
+        "PlayerRowBtn_2",
+        "PlayerRowLine_2",
+        "PlayerRowName_2",
+        "PlayerRowPrice_2",
+        "PlayerRowBadge_2",
+        "PlayerRowBtn_3",
+        "PlayerRowLine_3",
+        "PlayerRowName_3",
+        "PlayerRowPrice_3",
+        "PlayerRowBadge_3",
+        "PlayerRowBtn_4",
+        "PlayerRowLine_4",
+        "PlayerRowName_4",
+        "PlayerRowPrice_4",
+        "PlayerRowBadge_4",
+        "PlayerRowBtn_5",
+        "PlayerRowLine_5",
+        "PlayerRowName_5",
+        "PlayerRowPrice_5",
+        "PlayerRowBadge_5",
+        "PlayerRowBtn_6",
+        "PlayerRowLine_6",
+        "PlayerRowName_6",
+        "PlayerRowPrice_6",
+        "PlayerRowBadge_6",
+        "PlayerRowBtn_7",
+        "PlayerRowLine_7",
+        "PlayerRowName_7",
+        "PlayerRowPrice_7",
+        "PlayerRowBadge_7"
+      ]
+    },
+    {
       "panel": "CharacterSheet",
       "wbp_name": "WBP_CWCharacterSheet",
       "asset_path": "/Game/UI/Widgets/WBP_CWCharacterSheet",

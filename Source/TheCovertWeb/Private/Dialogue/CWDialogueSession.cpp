@@ -609,6 +609,12 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		}
 	}
 
+	// 若动作执行期间已主动结束会话（例如打开商店切换模态），直接返回，避免改写已关闭会话的台词与历史记录
+	if (bIsEnded)
+	{
+		return bActionSucceeded;
+	}
+
 	// 若刚进入预烘焙失败挽回分支，则留在当前栈层；
 	// 1) 执行完二级物证/行动子菜单内的实质动作后自动弹出；
 	// 2) 若当前所在话题目录（Topic_<QuestID>）对应的任务刚刚收敛（Resolved/Failed），自动退回上级菜单避免空壳滞留。

@@ -220,3 +220,97 @@ struct FCWWorldDeltaSave
 	TArray<FCWActorDeltaRecord> ActorDeltas;
 };
 
+/**
+ * 交易/以物易物单行报价项 (Single barter line item for buy/sell staging cart)
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWBarterLineItem
+{
+	GENERATED_BODY()
+
+	/** 物品唯一标识 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	FName ItemID = NAME_None;
+
+	/** 本次待买/待卖数量 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 Quantity = 0;
+
+	/** 单价（按当前议价与好感计算） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 UnitPrice = 0;
+
+	/** 是否带有赃物标记 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	bool bIsStolen = false;
+
+	/** 是否为违禁品 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	bool bIsContraband = false;
+};
+
+/**
+ * 交易/以物易物报价汇总 (Evaluated barter offer summary before atomic commit)
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWBarterQuote
+{
+	GENERATED_BODY()
+
+	/** 玩家买入商品总价 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 BuySubtotal = 0;
+
+	/** 玩家卖出商品总价 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 SellSubtotal = 0;
+
+	/** 净银币差额（>0 玩家付给商人；<0 商人补给玩家；=0 恰好等价以物易物） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 NetCoinDelta = 0;
+
+	/** 玩家当前可用银币 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 PlayerCoins = 0;
+
+	/** 商人当前可用找零银币 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 MerchantCoins = 0;
+
+	/** 当前买入价格系数 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	float EffectiveBuyMultiplier = 1.0f;
+
+	/** 当前卖出收购系数 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	float EffectiveSellMultiplier = 0.5f;
+
+	/** 当前是否满足全部成交条件 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	bool bCanExecute = false;
+
+	/** 不可成交时的玩家可读原因 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	FString RejectReason;
+};
+
+/**
+ * 交易/以物易物原子结算结果 (Atomic barter commit result)
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWBarterTransactionResult
+{
+	GENERATED_BODY()
+
+	/** 是否成交成功 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	bool bSuccess = false;
+
+	/** 实际结算净银币差额（>0 玩家支付；<0 玩家净收入） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	int32 NetCoinDelta = 0;
+
+	/** 玩家可读结果说明 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Barter")
+	FString Message;
+};

@@ -14,6 +14,7 @@
 #include "UI/CWUIKitSubsystem.h"
 #include "UI/CWUIManagerSubsystem.h"
 #include "UI/CWHUDRootWidget.h"
+#include "UI/CWTradeWidget.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
 #include "Character/CWCharacter.h"
@@ -115,12 +116,14 @@ void ACWHUD::CloseAllModalStates()
 	bIsQuestLogActive = false;
 	bIsMapActive = false;
 	bIsLootingActive = false;
+	bIsTradeActive = false;
 	bIsPickpocketActive = false;
 	bIsPauseMenuActive = false;
 	bIsReadingDocument = false;
 	CurrentDialogueNPC = nullptr;
 	CurrentDialogueInteractable = nullptr;
 	CurrentLootingNPC = nullptr;
+	CurrentTradeNPC = nullptr;
 	CurrentLootingInteractable = nullptr;
 	CurrentPickpocketNPC = nullptr;
 	SceneDialogueActionIDs.Empty();
@@ -527,6 +530,70 @@ void ACWHUD::OpenInteractableLooting(ACWInteractableActor* InInteractable)
 void ACWHUD::CloseLooting()
 {
 	UCWHUDLootingOverlay::CloseLooting(this);
+}
+
+bool ACWHUD::OpenTrade(ACWNPCCharacter* InMerchantNPC)
+{
+	if (!InMerchantNPC)
+	{
+		return false;
+	}
+	const UCWProjectSettings* Settings = UCWProjectSettings::Get();
+	if (!Settings || !Settings->ResolveTradeWidgetClass())
+	{
+		ShowNotification(TEXT("交易面板蓝图尚未生成，请先运行 Scripts/ui/generate_trade_wbp.py 或改用对话中的单品购买项。"), FLinearColor(0.95f, 0.65f, 0.2f, 1.0f));
+		return false;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+		{
+			if (GM->WorldSimulation)
+			{
+				FString RejectReason;
+				if (!GM->WorldSimulation->CanMerchantTradeWithPlayer(InMerchantNPC->NPCID, RejectReason))
+				{
+					ShowNotification(RejectReason.IsEmpty() ? TEXT("当前无法与对方交易。") : RejectReason, FLinearColor(0.95f, 0.55f, 0.2f, 1.0f));
+					return false;
+				}
+			}
+		}
+	}
+
+	CloseAllModalStates();
+	bIsTradeActive = true;
+	CurrentTradeNPC = InMerchantNPC;
+
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		PC->bShowMouseCursor = true;
+		PC->bEnableClickEvents = true;
+		PC->bEnableMouseOverEvents = true;
+
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(InputMode);
+	}
+	return true;
+}
+
+void ACWHUD::CloseTrade()
+{
+	bIsTradeActive = false;
+	CurrentTradeNPC = nullptr;
+	LastUIClosedTime = FPlatformTime::Seconds();
+
+	if (APlayerController* MyPC = GetOwningPlayerController())
+	{
+		if (ACWCharacter* PlayerChar = Cast<ACWCharacter>(MyPC->GetPawn()))
+		{
+			PlayerChar->NotifyUIClosed();
+		}
+		MyPC->bShowMouseCursor = false;
+		FInputModeGameOnly InputMode;
+		MyPC->SetInputMode(InputMode);
+	}
 }
 
 void ACWHUD::LootItem(int32 ItemIndex)

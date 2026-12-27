@@ -272,6 +272,7 @@ void UCWUIManagerSubsystem::RefreshHUD(ACWHUD* HUD, bool bModalOpen)
 		const bool bInventoryOpen = HUD && HUD->IsInventoryOpen();
 		const bool bDocumentOpen = HUD && HUD->IsReadingDocumentOpen();
 		const bool bCharacterSheetOpen = HUD && HUD->IsCharacterSheetOpen();
+		const bool bTradeOpen = HUD && HUD->IsTradeOpen();
 		Root->RefreshFromHUD(HUD, bModalOpen,
 			bQuestLogOpen, bQuestLogOpen && IsQuestLogUMGEnabled(),
 			bMapOpen, bMapOpen && IsMapUMGEnabled(),
@@ -281,7 +282,8 @@ void UCWUIManagerSubsystem::RefreshHUD(ACWHUD* HUD, bool bModalOpen)
 			bPauseOpen, bPauseOpen && IsPauseUMGEnabled(),
 			bInventoryOpen, bInventoryOpen && IsInventoryUMGEnabled(),
 			bDocumentOpen, bDocumentOpen && IsInventoryUMGEnabled(),
-			bCharacterSheetOpen, bCharacterSheetOpen && IsCharacterSheetUMGEnabled());
+			bCharacterSheetOpen, bCharacterSheetOpen && IsCharacterSheetUMGEnabled(),
+			bTradeOpen);
 	}
 }
 

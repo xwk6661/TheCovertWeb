@@ -24,6 +24,9 @@ struct THECOVERTWEB_API FCWMicroTreeDynamicAllowlist
 	TArray<FName> NPCAuthorizedGates;
 	TArray<FName> RoutineRetailItems;
 	TArray<FName> BoughtRetailFromSpeakerItems;
+
+	/** 玩家当前是否持有具要挟/实证性质的筹码（允许黑吃黑/封口费等合法单边银币妥协，上限受引擎约束） */
+	bool bPlayerHasBlackmailLeverage = false;
 	TArray<FName> AllowedTargetIDs;
 	TArray<FName> AllowedItemOrKeyIDs;
 	TArray<FName> AllowedAnchorIDs;

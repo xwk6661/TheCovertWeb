@@ -362,7 +362,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (!PassItemID.IsNone() && NPCCaps.Contains(ECWNPCCapability::EnforceLaw) && bIsOfficialSeal && bIsHighValue && GM && GM->WorldSimulation)
 	{
-		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
 		{
 			OutLine = TEXT("你身上并没有这件物证。");
 			return false;
@@ -375,7 +375,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (!BlackmailRewardID.IsNone() && NPCCaps.Contains(ECWNPCCapability::BlackmailTarget) && (bIsSmugglingRecord || (bIsOfficialSeal && bIsHighValue)) && GM && GM->WorldSimulation)
 	{
-		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
 		{
 			OutLine = TEXT("你拿不出足以要挟我的东西。");
 			return false;
@@ -388,7 +388,7 @@ bool UCWDialogueSession::ExecutePresentItem(
 	}
 	else if (!RivalRewardID.IsNone() && NPCCaps.Contains(ECWNPCCapability::HostileRival) && ((bIsOfficialSeal && bIsHighValue) || bIsDecoy) && GM && GM->WorldSimulation)
 	{
-		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1))
+		if (!GM->WorldSimulation->MoveItem(PlayerInv, NPC->GetPocketContainerID(), ItemID, 1, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
 		{
 			OutLine = TEXT("货呢？拿出来再谈买卖。");
 			return false;
@@ -607,6 +607,28 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 	}
 
 	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_PayBounty"))) { return CWDialogueHelper::TryExecutePayBountyAction(GM, Reg, NPC, OutLine, OutMood); }
+	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_SurrenderBounty"))) { return CWDialogueHelper::TryExecuteSurrenderBountyAction(GM, Reg, NPC, OutLine, OutMood); }
+	if (Choice.ChoiceID == FName(TEXT("Dyn_Action_OpenTrade")))
+	{
+		if (World)
+		{
+			if (APlayerController* PC = World->GetFirstPlayerController())
+			{
+				if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+				{
+					if (HUD->OpenTrade(NPC))
+					{
+						OutLine = TEXT("请看货架，银币不够也可以拿手头的物件折抵。");
+						OutMood = ECWEmotion::Cooperative;
+						return true;
+					}
+				}
+			}
+		}
+		OutLine = TEXT("眼下不便开市交易。");
+		OutMood = ECWEmotion::Defensive;
+		return true;
+	}
 	if (ChoiceIDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) && GM && GM->WorldSimulation && Reg)
 	{
 		const FName OfferItemID(*ChoiceIDStr.RightChop(FString(TEXT("Dyn_Action_BuyItem_")).Len()));
@@ -620,11 +642,39 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 			OutMood = ECWEmotion::Defensive;
 			return false;
 		}
-		if (GM->WorldSimulation->RemoveItemStack(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")), BuyCost))
+		const FName PocketID = NPC->GetPocketContainerID();
+		const FName BoughtFactID(*FString::Printf(TEXT("Fact.RetailBought.%s.%s"), *NPC->NPCID.ToString(), *OfferItemID.ToString()));
+		const int32 PocketStock = GM->WorldState ? GM->WorldState->GetItemCount(PocketID, OfferItemID) : 0;
+		if (PocketStock <= 0 && GM->WorldState && GM->WorldState->HasGlobalFact(BoughtFactID))
 		{
-			GM->WorldSimulation->AddItemStack(
-				FName(TEXT("Player_Inventory")),
-				FCWItemStack(OfferItemID, 1, false, NPC->NPCID, ItemSpec->UnitWeight, ItemSpec->UnitValue));
+			OutLine = TEXT("这件货已经卖给你了，眼下没有余货。");
+			OutMood = ECWEmotion::Calm;
+			return false;
+		}
+		if (GM->WorldSimulation->MoveItem(FName(TEXT("Player_Inventory")), PocketID, FName(TEXT("Item_PlayerCoins")), BuyCost, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
+		{
+			bool bDelivered = true;
+			if (PocketStock >= 1)
+			{
+				bDelivered = GM->WorldSimulation->MoveItem(PocketID, FName(TEXT("Player_Inventory")), OfferItemID, 1, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true);
+			}
+			else
+			{
+				GM->WorldSimulation->AddItemStack(
+					FName(TEXT("Player_Inventory")),
+					FCWItemStack(OfferItemID, 1, false, FName(TEXT("Player")), ItemSpec->UnitWeight, ItemSpec->UnitValue));
+			}
+			if (!bDelivered)
+			{
+				GM->WorldSimulation->MoveItem(PocketID, FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")), BuyCost, false, NPC->NPCID, /*bAuthorizedTransfer=*/true);
+				OutLine = TEXT("这件货眼下没能交割妥当，银币已原数退还。");
+				OutMood = ECWEmotion::Defensive;
+				return false;
+			}
+			FCWSemanticEntry BoughtFact;
+			BoughtFact.EntryID = BoughtFactID;
+			BoughtFact.DisplayName = FText::FromString(FString::Printf(TEXT("向%s购得%s"), *NPC->NPCID.ToString(), *OfferItemID.ToString()));
+			GM->WorldSimulation->AddGlobalFact(BoughtFact);
 			const FString ItemName = ItemSpec->DisplayName.IsEmpty() ? OfferItemID.ToString() : ItemSpec->DisplayName;
 			OutLine = CWDialogueHelper::QueryRuleLineSafe(
 				GM, NPC->NPCID, FString::Printf(TEXT("Trade_%s"), *OfferItemID.ToString()), RelScore, NPC->DialogueState,

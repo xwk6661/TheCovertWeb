@@ -829,10 +829,15 @@ bool UCWWorldActionService::ExecuteInteractionEffects(
 			{
 				GM->WorldSimulation->SetWorldTruth(
 					FName(*FString::Printf(TEXT("Truth.GateUnlocked.%s"), *GateID.ToString())), TEXT("true"));
+				GM->WorldSimulation->SetEntityStateFlag(GateID, FName(TEXT("Opened")), TEXT("true"));
 				GM->WorldSimulation->EmitEvent(
 					FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Gate.Open")), false),
 					SelfID.IsNone() ? FName(TEXT("Player")) : SelfID,
 					GateID, TEXT("{\"Reason\":\"ContentEffect\"}"));
+				FString IgnoredGateMsg;
+				FLinearColor IgnoredGateColor;
+				float IgnoredGateDur = 0.0f;
+				HandleDialogueWorldEvent(World, FName(TEXT("Act.Gate.Open")), SourceNPC, nullptr, NAME_None, IgnoredGateMsg, IgnoredGateColor, IgnoredGateDur);
 			}
 		}
 	}

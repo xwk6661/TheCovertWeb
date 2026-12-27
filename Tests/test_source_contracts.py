@@ -889,7 +889,7 @@ def test_mcp_wbp_cutover_manifest_and_probe_telemetry() -> None:
     manifest = json.loads(
         (ROOT / "Scripts" / "ui" / "wbp_cutover_manifest.json").read_text(encoding="utf-8")
     )
-    assert len(manifest["panels"]) == 9
+    assert len(manifest["panels"]) == 10
     root_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWHUDRootWidget.cpp")
     stage2_cpp = code_without_comments(
         "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage2Probe.cpp"
@@ -934,6 +934,7 @@ def test_modal_panel_row_widgets_are_designer_authored_not_built_in_code() -> No
         "QuestLog": ('"QuestCard{card_idx}"', 'f"{card_name}Obj{obj_idx}"'),
         "PauseMenu": ('"SaveRow{row_idx}"', '"LoadRow{row_idx}"', 'f"{row_name}Button"'),
         "Looting": ('"LootRow{row_idx}"', '"PickRow{row_idx}"'),
+        "Trade": ('f"{prefix}RowBtn_{idx}"', 'f"{prefix}RowName_{idx}"', 'f"{prefix}RowPrice_{idx}"', 'f"{prefix}RowBadge_{idx}"'),
         "CharacterSheet": ('"StatRow{row_idx}"', '"SkillRow{row_idx}"'),
         "Map": ('f"POIMarker{row_idx}"', 'f"LegendName{row_idx}"'),
     }

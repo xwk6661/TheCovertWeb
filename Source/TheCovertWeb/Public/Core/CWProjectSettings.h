@@ -23,6 +23,7 @@ class UCWQuestLogWidget;
 class UCWMapWidget;
 class UCWPauseMenuWidget;
 class UCWLootingWidget;
+class UCWTradeWidget;
 class UCWCharacterSheetPanelWidget;
 class UCWCausalTelemetryWidget;
 class UCWInputConfigDataAsset;
@@ -251,6 +252,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "搜刮与扒窃蓝图类"))
 	TSoftClassPtr<UCWLootingWidget> LootingWidgetClass;
 
+	/** @brief 商店/交易/以物易物蓝图子类（建议 WBP_CWTrade，继承 UCWTradeWidget） */
+	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "商店与以物易物蓝图类"))
+	TSoftClassPtr<UCWTradeWidget> TradeWidgetClass;
+
 	/** @brief 角色档案蓝图子类（建议 WBP_CWCharacterSheet，继承 UCWCharacterSheetPanelWidget）；留空时回退程序化档案 */
 	UPROPERTY(Config, EditAnywhere, Category = "UI", meta = (DisplayName = "角色档案蓝图类"))
 	TSoftClassPtr<UCWCharacterSheetPanelWidget> CharacterSheetWidgetClass;
@@ -302,6 +307,9 @@ public:
 
 	/** @brief 解析搜刮/扒窃 WBP 类；未配置时返回空，由 CWHUDRootWidget 回退程序化树 */
 	TSubclassOf<UCWLootingWidget> ResolveLootingWidgetClass() const;
+
+	/** @brief 解析商店/交易/以物易物 WBP 类 */
+	TSubclassOf<UCWTradeWidget> ResolveTradeWidgetClass() const;
 
 	/** @brief 解析角色档案 WBP 类；未配置时返回空，由 CWHUDRootWidget 回退程序化树 */
 	TSubclassOf<UCWCharacterSheetPanelWidget> ResolveCharacterSheetWidgetClass() const;

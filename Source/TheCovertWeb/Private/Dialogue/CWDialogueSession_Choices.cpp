@@ -288,7 +288,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		PayTop.RequiredMinCoins = RootBounty;
 		PayTop.EffectiveCoinCost = RootBounty;
 		Result.Add(MoveTemp(PayTop));
+
+		CWDialogueHelper::AppendSurrenderBountyChoiceIfUnaffordable(WS, RootBounty, Result);
 	}
+	CWDialogueHelper::AppendOpenTradeChoiceIfEligible(GM, NPCID, bHostileLocked, Result);
 
 	// 抽屉 2（话题目录）：当 NPC 同时关联 >=2 个活跃任务议题时，根菜单自动折叠为确定性话题入口
 	const TArray<FCWDialogueTopicEntry> ActiveTopics = CollectActiveTopicsForNPC();
@@ -639,6 +642,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 			PayChoice.RequiredMinCoins = Bounty;
 			PayChoice.EffectiveCoinCost = Bounty;
 			Secondary.Add(MoveTemp(PayChoice));
+
+			CWDialogueHelper::AppendSurrenderBountyChoiceIfUnaffordable(WS, Bounty, Secondary);
 		}
 	}
 

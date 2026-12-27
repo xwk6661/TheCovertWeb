@@ -538,6 +538,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Looting")
 	bool bIsLootingActive = false;
 
+	/** @brief 商店/以物易物交易面板是否处于激活状态 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Trade")
+	bool bIsTradeActive = false;
+
+	/** @brief 当前正在交易的商人 NPC */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Trade")
+	TObjectPtr<ACWNPCCharacter> CurrentTradeNPC = nullptr;
+
 	/** @brief 当前正在搜刮的死者 NPC 实例 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Looting")
 	TObjectPtr<ACWNPCCharacter> CurrentLootingNPC = nullptr;
@@ -561,6 +569,20 @@ public:
 	/** @brief 获取搜刮界面是否处于开启状态 */
 	UFUNCTION(BlueprintPure, Category = "CW|Looting")
 	bool IsLootingOpen() const { return bIsLootingActive; }
+
+	/** @brief 开启容器驱动的 FNV/Skyrim 风格商店与以物易物面板 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Trade")
+	bool OpenTrade(ACWNPCCharacter* InMerchantNPC);
+
+	/** @brief 关闭商店/交易面板 */
+	UFUNCTION(BlueprintCallable, Category = "CW|Trade")
+	void CloseTrade();
+
+	UFUNCTION(BlueprintPure, Category = "CW|Trade")
+	bool IsTradeOpen() const { return bIsTradeActive; }
+
+	UFUNCTION(BlueprintPure, Category = "CW|Trade")
+	ACWNPCCharacter* GetCurrentTradeNPC() const { return CurrentTradeNPC; }
 
 	/** @brief 搜刮指定索引的单一战利品进入玩家背包 */
 	UFUNCTION(BlueprintCallable, Category = "CW|Looting")
@@ -652,7 +674,7 @@ public:
 
 	/** @brief 判定是否开启了任意模态窗口（用于移动与输入阻断） */
 	UFUNCTION(BlueprintPure, Category = "CW|HUD")
-	bool IsAnyModalOpen() const { return bIsDialogueActive || bIsInventoryActive || bIsCharacterSheetActive || bIsQuestLogActive || bIsMapActive || bIsLootingActive || bIsPauseMenuActive || bIsPickpocketActive || bIsReadingDocument; }
+	bool IsAnyModalOpen() const { return bIsDialogueActive || bIsInventoryActive || bIsCharacterSheetActive || bIsQuestLogActive || bIsMapActive || bIsLootingActive || bIsTradeActive || bIsPauseMenuActive || bIsPickpocketActive || bIsReadingDocument; }
 
 	/** @brief 关闭所有模态界面状态，保障状态机单模态互斥 (P1-4) */
 	UFUNCTION(BlueprintCallable, Category = "CW|HUD")

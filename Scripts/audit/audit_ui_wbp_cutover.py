@@ -148,7 +148,7 @@ def main() -> int:
         for item in issues:
             print(f"  - {item}")
     else:
-        print("结论: 全部 8 个 WBP 已就绪，可安全执行 CWHUDRootWidget 程序化回退清理。")
+        print(f"结论: 全部 {len(panels)} 个 WBP 已就绪，可安全执行 CWHUDRootWidget 程序化回退清理。")
     print("=" * 78)
 
     if args.strict and issues:
