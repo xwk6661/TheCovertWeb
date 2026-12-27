@@ -22,6 +22,8 @@ struct THECOVERTWEB_API FCWMicroTreeDynamicAllowlist
 	TArray<FName> RelevantPlayerItems;
 	TArray<FName> NPCAuthorizedGrants;
 	TArray<FName> NPCAuthorizedGates;
+	TArray<FName> RoutineRetailItems;
+	TArray<FName> BoughtRetailFromSpeakerItems;
 	TArray<FName> AllowedTargetIDs;
 	TArray<FName> AllowedItemOrKeyIDs;
 	TArray<FName> AllowedAnchorIDs;
@@ -136,16 +138,18 @@ public:
 		const UCWWorldState* WS,
 		const UCWContentRegistrySubsystem* Reg);
 
-	// ---- 五类原子世界状态原语执行器（严格单写者）----
+	// ---- 五类原子世界状态原语执行器（严格单写者，返回可读结算回执）----
 	static bool ExecuteMicroTreeEffects(
 		UWorld* World,
 		ACWNPCCharacter* NPC,
 		const TArray<FCWMicroTreeEffect>& Effects,
 		const FCWMicroTreeJournalLead& JournalLead,
-		FString& OutFailReason);
+		FString& OutFailReason,
+		FString* OutSettlementSummary = nullptr);
 
-	// ---- 台词安全与未来空头支票拦截 ----
+	// ---- 台词安全、空心套话与未来空头支票拦截 ----
 	static bool ContainsForbiddenFuturePromise(const FString& Text);
+	static bool ContainsHollowMetaReply(const FString& Text);
 	static FString ClampPlayerOptionText(const FString& InText);
 
 	// ---- 枚举字符串转换 ----

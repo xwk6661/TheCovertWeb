@@ -629,6 +629,18 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 			OutLine = CWDialogueHelper::QueryRuleLineSafe(
 				GM, NPC->NPCID, FString::Printf(TEXT("Trade_%s"), *OfferItemID.ToString()), RelScore, NPC->DialogueState,
 				FString::Printf(TEXT("银货两讫，这件「%s」你收好。"), *ItemName));
+			const FString BuyReceipt = FString::Printf(TEXT("支付 %d 银币 · 获得 %s"), BuyCost, *ItemName);
+			OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *BuyReceipt);
+			if (World)
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+					{
+						HUD->ShowNotification(FString::Printf(TEXT("【交易成交】%s"), *BuyReceipt), FLinearColor(0.96f, 0.84f, 0.35f), 4.0f);
+					}
+				}
+			}
 			OutMood = ECWEmotion::Cooperative;
 			return true;
 		}

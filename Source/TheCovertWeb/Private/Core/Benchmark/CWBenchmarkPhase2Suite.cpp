@@ -382,5 +382,184 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 		return true;
 	});
 
+	// P2-05: 框架防退化防线 —— 禁止假商店/倒贴钱/常规零售回流 + Ask 剥离假技能标 + 拦截空心套话 + 显式检定与结算回执 + 接地局势上下文
+	OutReport.RunCase(TEXT("P2-05_FrameworkAntiFakeShopAntiCircularAndCheckFeedback"), [&H](FString& OutDetail) -> bool
+	{
+		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
+		ACWNPCCharacter* Lina = H.FindNPC(FName(TEXT("NPC_ApprenticeLina")));
+		if (!Sera || !Lina || !H.WS() || !H.Sim() || !H.Reg() || !H.PlayerChar)
+		{
+			OutDetail = TEXT("Missing Sera/Lina or harness state");
+			return false;
+		}
+		// 恢复与塞拉中立关系以便测试正常交互
+		H.Sim()->ModifyRelation(Sera->NPCID, FName(TEXT("Player")), 80, true);
+
+		// 1. 验证 Channel 1 与 Channel 2 均注入了真实局势诉求与可读局部认知（不再是空数组 []）
+		FString Sys1, User1, Sys2, User2;
+		TSharedPtr<FJsonObject> Schema1, Schema2;
+		FCWMicroTreeDynamicAllowlist SeraAllow;
+		if (!FCWMicroTreeEngine::BuildChannel1OpeningRequest(Sera, H.WS(), H.Reg(), Sys1, User1, Schema1) ||
+			!FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(Sera, TEXT("药棚快断药了。"), H.WS(), H.Reg(), SeraAllow, Sys2, User2, Schema2))
+		{
+			OutDetail = TEXT("Failed to build Sera Channel 1/2 requests");
+			return false;
+		}
+		if (!User1.Contains(TEXT("NPCActiveStakes")) || User1.Contains(TEXT("\"NPCLocalBeliefs\":[]")) ||
+			!User2.Contains(TEXT("NPCActiveStakes")) || !User2.Contains(TEXT("PlayerSkillScaleHint")) ||
+			User2.Contains(TEXT("\"NPCLocalBeliefs\":[]")))
+		{
+			OutDetail = TEXT("Grounded perspective context (NPCActiveStakes / readable NPCLocalBeliefs / SkillScaleHint) missing!");
+			return false;
+		}
+		// 常规商店品 Item_FeverRemedy 必须登记在 RoutineRetailItems 且不在 NPCAuthorizedGrants 中
+		if (!SeraAllow.RoutineRetailItems.Contains(FName(TEXT("Item_FeverRemedy"))) ||
+			SeraAllow.NPCAuthorizedGrants.Contains(FName(TEXT("Item_FeverRemedy"))))
+		{
+			OutDetail = TEXT("Routine retail item leaked into MicroTree NPCAuthorizedGrants!");
+			return false;
+		}
+
+		// 2. 模拟玩家从塞拉处合法购入一瓶急症退热合剂 -> 再次找塞拉与同阵营学徒莉娜，绝不可回流作为呈递筹码
+		H.Sim()->AddItemStack(
+			FName(TEXT("Player_Inventory")),
+			FCWItemStack(FName(TEXT("Item_FeverRemedy")), 1, false, Sera->NPCID, 0.4f, 80));
+		const FCWSceneNPCSpec* SeraSpec = H.Reg()->FindNPCSpec(Sera->NPCID);
+		const FCWSceneNPCSpec* LinaSpec = H.Reg()->FindNPCSpec(Lina->NPCID);
+		const TArray<FName> SeraRel = FCWMicroTreeEngine::CollectRelevantPlayerItems(H.WS(), H.Reg(), Sera->NPCID, SeraSpec ? SeraSpec->FactionTag : FName(), 4);
+		const TArray<FName> LinaRel = FCWMicroTreeEngine::CollectRelevantPlayerItems(H.WS(), H.Reg(), Lina->NPCID, LinaSpec ? LinaSpec->FactionTag : FName(), 4);
+		if (SeraRel.Contains(FName(TEXT("Item_FeverRemedy"))) || LinaRel.Contains(FName(TEXT("Item_FeverRemedy"))))
+		{
+			OutDetail = TEXT("Legitimately bought retail Item_FeverRemedy looped back into RelevantPlayerItems for Sera/Lina!");
+			return false;
+		}
+
+		// 3. 安检门全面拦杀：常规零售、买后回流、买空气、倒贴银币、空心套话、空效果 commit；并清洗 ask 的假技能标与垃圾日记
+		const FCWMicroTreeDynamicAllowlist PostBuySeraAllow = FCWMicroTreeEngine::BuildDynamicAllowlist(Sera, H.WS(), H.Reg());
+		const uint32 OpenH = FCWMicroTreeEngine::ComputeChannel1OpeningHash(Sera, H.WS(), H.Reg());
+		const uint32 StateH = FCWMicroTreeEngine::ComputeChannel2RelevantStateHash(OpenH, Sera, H.WS(), H.Reg());
+		const uint32 Epoch = Sera->GetCognitiveComponent()->GetCognitiveEpochUnsigned();
+
+		const FString AdversarialJson = TEXT(R"({
+			"nodes": [
+				{
+					"node_id": "bad_retail_dup",
+					"kind": "commit",
+					"player_text": "我想买一份急症退热合剂",
+					"required_min_coins": 50,
+					"skill_name": "Barter",
+					"skill_dc": 10,
+					"on_success_line": "拿去吧。",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": [
+						{"op":"TransferItem","source_id":"Player","target_id":"NPC_HerbalistSera","item_or_key_id":"Item_PlayerCoins","string_value":"","int_value":50},
+						{"op":"TransferItem","source_id":"NPC_HerbalistSera","target_id":"Player","item_or_key_id":"Item_FeverRemedy","string_value":"","int_value":1}
+					]
+				},
+				{
+					"node_id": "bad_circular_return",
+					"kind": "commit",
+					"player_text": "这瓶合剂你需要吗",
+					"on_success_line": "正好需要！",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": [
+						{"op":"TransferItem","source_id":"Player","target_id":"NPC_HerbalistSera","item_or_key_id":"Item_FeverRemedy","string_value":"","int_value":1}
+					]
+				},
+				{
+					"node_id": "bad_backwards_coins",
+					"kind": "commit",
+					"player_text": "我买点草药行个方便",
+					"required_min_coins": 10,
+					"on_success_line": "好吧归你了。",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": [
+						{"op":"TransferItem","source_id":"NPC_HerbalistSera","target_id":"Player","item_or_key_id":"Item_PlayerCoins","string_value":"","int_value":10}
+					]
+				},
+				{
+					"node_id": "bad_hollow_reply",
+					"kind": "ask",
+					"player_text": "打听最近的传闻",
+					"on_success_line": "你想打听什么？只要我知道的都可以告诉你。",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": []
+				},
+				{
+					"node_id": "good_ask_strip_skill",
+					"kind": "ask",
+					"player_text": "病棚的草药为何会断供？",
+					"skill_name": "Speech",
+					"skill_dc": 25,
+					"required_min_coins": 10,
+					"on_success_line": "北岸吊桥封锁卡死了商队，南岸玛伦又借机高价倒卖受潮草药。",
+					"on_success_mood": "Suspicious",
+					"on_success_effects": [],
+					"journal_summary": "听塞拉说吊桥封锁导致药棚断供且玛伦倒卖受潮药",
+					"anchor_ids": ["NPC_HerbalistSera"]
+				},
+				{
+					"node_id": "good_commit_persuade",
+					"kind": "commit",
+					"player_text": "向塞拉承诺帮忙去东岸打探草药",
+					"skill_name": "Speech",
+					"skill_dc": 25,
+					"on_success_line": "真能找到商队的清热草药，可就救了大伙儿的命！",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": [
+						{"op":"ModifyTrust","source_id":"NPC_HerbalistSera","target_id":"Player","item_or_key_id":"","string_value":"","int_value":8}
+					]
+				}
+			]
+		})");
+
+		const FCWMicroTreeVerifyResult V = FCWMicroTreeEngine::VerifyAndCompileMicroTree(
+			AdversarialJson, TEXT("药棚急需清热草药。"), ECWEmotion::Calm,
+			OpenH, StateH, StateH, Epoch, Epoch, 20.0, PostBuySeraAllow, H.WS(), H.Reg());
+
+		if (!V.bAccepted || V.AcceptedNodeCount != 2 || V.DegradedBadLeafCount != 4)
+		{
+			OutDetail = FString::Printf(TEXT("Expected 2 accepted + 4 rejected bad leaves, got acc=%d bad=%d reasons=%s"),
+				V.AcceptedNodeCount, V.DegradedBadLeafCount, *FString::Join(V.RejectReasons, TEXT(";")));
+			return false;
+		}
+		const FCWMicroTreeNode& AskNode = V.CompiledTree.Nodes[0];
+		const FCWMicroTreeNode& CommitNode = V.CompiledTree.Nodes[1];
+		if (!AskNode.SkillName.IsNone() || AskNode.SkillCheckDC != 0 || AskNode.RequiredMinCoins != 0)
+		{
+			OutDetail = TEXT("Verifier failed to strip fake skill/coin gates from Ask node!");
+			return false;
+		}
+		if (CommitNode.OnSuccessEffects.Num() != 1 || CommitNode.OnSuccessEffects[0].TargetID != Sera->NPCID)
+		{
+			OutDetail = TEXT("Verifier failed to normalize ModifyTrust TargetID=Player -> NPCID!");
+			return false;
+		}
+
+		// 4. 执行带技能检定的 Commit：必须输出显式检定横幅【口才检定成功 X/25】与【账本结算：关系 +8】且真实提升与塞拉的好感
+		Sera->GetCognitiveComponent()->SetCachedMicroTree(V.CompiledTree);
+		if (!Sera->DialogueSession) { Sera->InitializeDialogue(); }
+		const int32 RelBefore = H.WS()->GetRelation(Sera->NPCID, FName(TEXT("Player")), 0);
+		Sera->DialogueSession->StartSession(Sera, H.PlayerChar);
+		const TArray<FCWDialogueChoice> Choices = Sera->DialogueSession->GetAvailableChoices();
+		const int32 CommitIdx = Choices.IndexOfByPredicate([](const FCWDialogueChoice& C) { return C.ChoiceID == FName(TEXT("MicroCommit_good_commit_persuade")); });
+		if (CommitIdx == INDEX_NONE || !Sera->DialogueSession->ChooseOption(CommitIdx))
+		{
+			OutDetail = TEXT("Failed to execute good_commit_persuade");
+			return false;
+		}
+		const FString Reply = Sera->DialogueSession->GetCurrentDialogueFullText();
+		const int32 RelAfter = H.WS()->GetRelation(Sera->NPCID, FName(TEXT("Player")), 0);
+		if (!Reply.Contains(TEXT("检定成功")) || !Reply.Contains(TEXT("账本结算")) || (RelAfter - RelBefore) != 8)
+		{
+			OutDetail = FString::Printf(TEXT("Expected explicit check banner + settlement receipt + Rel+8, got rel=%d->%d reply=%s"),
+				RelBefore, RelAfter, *Reply);
+			return false;
+		}
+
+		OutDetail = TEXT("Anti-fake-shop + anti-circular retail + Ask skill strip + ModifyTrust normalization + explicit check/settlement feedback verified");
+		return true;
+	});
+
 	return OutReport.AllPassed();
 }

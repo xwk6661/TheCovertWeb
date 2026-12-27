@@ -5,9 +5,30 @@
 #include "AI/CWNPCCognitiveComponent.h"
 #include "Character/CWNPCCharacter.h"
 #include "Core/CWGameModeBase.h"
+#include "Core/CWHUD.h"
+#include "Core/CWLog.h"
 #include "Dialogue/CWMicroTreeEngine.h"
+#include "GameFramework/PlayerController.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldSimulation.h"
+
+namespace CWMicroTreeSessionDetail
+{
+	static void ShowSettlementToast(UWorld* World, const FString& Message, const FLinearColor& Color)
+	{
+		if (!World || Message.IsEmpty())
+		{
+			return;
+		}
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			{
+				HUD->ShowNotification(Message, Color, 4.0f);
+			}
+		}
+	}
+}
 
 bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 	const FCWDialogueChoice& Choice,
@@ -45,7 +66,7 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 
 	const FCWMicroTreeNode NodeCopy = *FoundNode;
 
-	// 抽屉 3（Ask）：纯问询，不执行世界原语、不销毁微树，仅置 bVisited 并记录可选线索
+	// 抽屉 3（Ask）：纯问询，不执行世界原语、不销毁微树，仅置 bVisited 并按需记录高价值活线索
 	if (!bIsCommit)
 	{
 		OutLine = NodeCopy.OnSuccessLine;
@@ -59,17 +80,32 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 				NodeCopy.OnSuccessJournalLead.SourceEntityID.IsNone() ? NPC->NPCID : NodeCopy.OnSuccessJournalLead.SourceEntityID,
 				NodeCopy.OnSuccessJournalLead.AnchorEntityIDs,
 				ECWPlayerKnowledgeState::Active);
+			CWMicroTreeSessionDetail::ShowSettlementToast(
+				World,
+				FString::Printf(TEXT("【记下新线索】%s"), *NodeCopy.OnSuccessJournalLead.Summary),
+				FLinearColor(0.42f, 0.80f, 1.0f));
 		}
 		Cog->MarkMicroTreeNodeVisited(NodeCopy.NodeID);
+		UE_LOG(LogCW, Display, TEXT("[MicroTree] 执行抽屉 3 问询 NPC=%s Node=%s"), *NPC->NPCID.ToString(), *NodeCopy.NodeID.ToString());
 		return true;
 	}
 
-	// 抽屉 4（Commit）：前置技能检定 -> 成功落盘原语；失败播放 OnFailLine 并 0ms 推入预烘焙挽回子分支
+	// 抽屉 4（Commit）：前置技能检定 -> 显式检定横幅 + 原子原语结算回执；失败播放 OnFailLine 并 0ms 推入预烘焙挽回子分支
+	const bool bHasSkillCheck = !NodeCopy.SkillName.IsNone() && NodeCopy.SkillCheckDC > 0;
 	bool bPassed = true;
-	if (!NodeCopy.SkillName.IsNone() && NodeCopy.SkillCheckDC > 0)
+	int32 EvaluatedScore = 0;
+	FString CheckBanner;
+	if (bHasSkillCheck)
 	{
-		const int32 Score = CWDialogueHelper::EvaluateSkillOrStatScore(PlayerStats, NodeCopy.SkillName);
-		bPassed = (Score >= NodeCopy.SkillCheckDC);
+		EvaluatedScore = CWDialogueHelper::EvaluateSkillOrStatScore(PlayerStats, NodeCopy.SkillName);
+		bPassed = (EvaluatedScore >= NodeCopy.SkillCheckDC);
+		const FString SkillCN = CWDialogueLocalization::ResolveSkillDisplayName(NodeCopy.SkillName);
+		CheckBanner = FString::Printf(
+			TEXT("【%s检定%s %d/%d】"),
+			*SkillCN,
+			bPassed ? TEXT("成功") : TEXT("失败"),
+			EvaluatedScore,
+			NodeCopy.SkillCheckDC);
 		if (GM && GM->WorldSimulation)
 		{
 			GM->WorldSimulation->RecordSkillCheckResult(NodeCopy.NodeID, FName(TEXT("Player")), bPassed);
@@ -77,25 +113,58 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 	}
 
 	FString FailReason;
+	FString SettlementSummary;
 	if (bPassed)
 	{
-		if (!FCWMicroTreeEngine::ExecuteMicroTreeEffects(World, NPC, NodeCopy.OnSuccessEffects, NodeCopy.OnSuccessJournalLead, FailReason))
+		if (!FCWMicroTreeEngine::ExecuteMicroTreeEffects(
+			World, NPC, NodeCopy.OnSuccessEffects, NodeCopy.OnSuccessJournalLead, FailReason, &SettlementSummary))
 		{
 			OutLine = FailReason.IsEmpty() ? TEXT("眼下条件不足，这事办不成。") : FailReason;
 			OutMood = ECWEmotion::Defensive;
 			return false;
 		}
-		OutLine = NodeCopy.OnSuccessLine;
+		OutLine = CheckBanner.IsEmpty()
+			? NodeCopy.OnSuccessLine
+			: FString::Printf(TEXT("%s\n%s"), *CheckBanner, *NodeCopy.OnSuccessLine);
+		if (!SettlementSummary.IsEmpty())
+		{
+			OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
+		}
 		OutMood = NodeCopy.OnSuccessMood;
 		Cog->MarkMicroTreeNodeConsumed(NodeCopy.NodeID);
 		ChoicesTaken.Add(Choice.ChoiceID);
+
+		if (!CheckBanner.IsEmpty() || !SettlementSummary.IsEmpty())
+		{
+			const FString ToastText = (!CheckBanner.IsEmpty() && !SettlementSummary.IsEmpty())
+				? FString::Printf(TEXT("%s %s"), *CheckBanner, *SettlementSummary)
+				: (!SettlementSummary.IsEmpty() ? FString::Printf(TEXT("【账本结算】%s"), *SettlementSummary) : CheckBanner);
+			CWMicroTreeSessionDetail::ShowSettlementToast(World, ToastText, FLinearColor(0.38f, 0.92f, 0.56f));
+		}
+		UE_LOG(LogCW, Display, TEXT("[MicroTree] 执行抽屉 4 拍板成功 NPC=%s Node=%s Check=%s Settlement=%s"),
+			*NPC->NPCID.ToString(), *NodeCopy.NodeID.ToString(), *CheckBanner, *SettlementSummary);
 		return true;
 	}
 
 	// 检定失败分支：执行失败后果 + 0ms 压入预烘焙挽回子菜单（至多 2 条挽回选项）
-	FCWMicroTreeEngine::ExecuteMicroTreeEffects(World, NPC, NodeCopy.OnFailEffects, FCWMicroTreeJournalLead(), FailReason);
-	OutLine = !NodeCopy.OnFailLine.IsEmpty() ? NodeCopy.OnFailLine : TEXT("这套说辞糊弄不了我，你还有别的打算吗？");
+	FCWMicroTreeEngine::ExecuteMicroTreeEffects(
+		World, NPC, NodeCopy.OnFailEffects, FCWMicroTreeJournalLead(), FailReason, &SettlementSummary);
+	const FString FailBody = !NodeCopy.OnFailLine.IsEmpty() ? NodeCopy.OnFailLine : TEXT("这套说辞糊弄不了我，你还有别的打算吗？");
+	OutLine = CheckBanner.IsEmpty()
+		? FailBody
+		: FString::Printf(TEXT("%s\n%s"), *CheckBanner, *FailBody);
+	if (!SettlementSummary.IsEmpty())
+	{
+		OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
+	}
 	OutMood = NodeCopy.OnFailMood;
+	CWMicroTreeSessionDetail::ShowSettlementToast(
+		World,
+		CheckBanner.IsEmpty() ? TEXT("【交涉受挫】对方拒绝了你的提议") : CheckBanner,
+		FLinearColor(0.96f, 0.48f, 0.32f));
+	UE_LOG(LogCW, Display, TEXT("[MicroTree] 执行抽屉 4 拍板失败 NPC=%s Node=%s Check=%s RecoveryCount=%d"),
+		*NPC->NPCID.ToString(), *NodeCopy.NodeID.ToString(), *CheckBanner, NodeCopy.OnFailRecoveryOptions.Num());
+
 	if (NodeCopy.OnFailRecoveryOptions.Num() > 0)
 	{
 		PushMenuLevel(FName(*FString::Printf(TEXT("Recovery_%s"), *NodeCopy.NodeID.ToString())));
@@ -151,8 +220,10 @@ bool UCWDialogueSession::ExecuteMicroTreeRecoveryChoice(
 	}
 
 	FString FailReason;
+	FString SettlementSummary;
 	if (RecCopy.Effects.Num() > 0 &&
-		!FCWMicroTreeEngine::ExecuteMicroTreeEffects(World, NPC, RecCopy.Effects, FCWMicroTreeJournalLead(), FailReason))
+		!FCWMicroTreeEngine::ExecuteMicroTreeEffects(
+			World, NPC, RecCopy.Effects, FCWMicroTreeJournalLead(), FailReason, &SettlementSummary))
 	{
 		OutLine = FailReason.IsEmpty() ? TEXT("眼下条件不够，这法子也行不通。") : FailReason;
 		OutMood = ECWEmotion::Defensive;
@@ -160,10 +231,20 @@ bool UCWDialogueSession::ExecuteMicroTreeRecoveryChoice(
 	}
 
 	OutLine = !RecCopy.NPCResponse.IsEmpty() ? RecCopy.NPCResponse : TEXT("既如此，那就按你说的办吧。");
+	if (!SettlementSummary.IsEmpty())
+	{
+		OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
+		CWMicroTreeSessionDetail::ShowSettlementToast(
+			World,
+			FString::Printf(TEXT("【挽回落账】%s"), *SettlementSummary),
+			FLinearColor(0.96f, 0.80f, 0.34f));
+	}
 	OutMood = RecCopy.Mood;
 	Cog->MarkMicroTreeNodeConsumed(ParentNodeID);
 	PopMenuLevel();
 	bOutShouldEndSession = RecCopy.bIsExit;
+	UE_LOG(LogCW, Display, TEXT("[MicroTree] 执行预烘焙挽回 NPC=%s Parent=%s Rec=%d Settlement=%s"),
+		*NPC->NPCID.ToString(), *ParentNodeID.ToString(), RecIndex, *SettlementSummary);
 	(void)Choice;
 	(void)GM;
 	return true;

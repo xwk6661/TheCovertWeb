@@ -130,6 +130,63 @@ namespace CWDialogueHelper
 		return false;
 	}
 
+	/** @brief 判定某物品是否属于该 NPC 在抽屉 1 常规商店固定标价出售的商品（与微树叙事交涉解耦） */
+	inline bool IsRoutineRetailItemOfNPC(const UCWContentRegistrySubsystem* Reg, FName NPCID, FName ItemID)
+	{
+		if (!Reg || NPCID.IsNone() || ItemID.IsNone())
+		{
+			return false;
+		}
+		if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPCID))
+		{
+			return Spec->ItemOrServiceCoinCost.FindRef(ItemID) > 0;
+		}
+		return false;
+	}
+
+	/**
+	 * @brief 判定玩家背包中的该物品是否是从当前对话者或其同阵营商贩处合法买来的常规零售品
+	 *        （防“刚买完合剂再找药师/学徒又提示交回合剂”的回流荒唐循环）
+	 */
+	inline bool IsPlayerOwnedRetailPurchaseFromSpeakerOrFaction(
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		FName SpeakerNPCID,
+		FName SpeakerFactionTag,
+		FName ItemID)
+	{
+		if (!WS || !Reg || ItemID.IsNone())
+		{
+			return false;
+		}
+		const FCWItemStackContainer* Bag = WS->FindContainer(FName(TEXT("Player_Inventory")));
+		if (!Bag)
+		{
+			return false;
+		}
+		for (const FCWItemStack& Stk : Bag->Stacks)
+		{
+			if (Stk.ItemID != ItemID || Stk.Count <= 0) { continue; }
+			if (Stk.bIsStolen) { return false; }
+			if (IsRoutineRetailItemOfNPC(Reg, SpeakerNPCID, ItemID) &&
+				(Stk.OriginalOwnerID == SpeakerNPCID || Stk.OriginalOwnerID.IsNone()))
+			{
+				return true;
+			}
+			if (!Stk.OriginalOwnerID.IsNone() && IsRoutineRetailItemOfNPC(Reg, Stk.OriginalOwnerID, ItemID))
+			{
+				if (const FCWSceneNPCSpec* OrigSpec = Reg->FindNPCSpec(Stk.OriginalOwnerID))
+				{
+					if (!SpeakerFactionTag.IsNone() && OrigSpec->FactionTag == SpeakerFactionTag)
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	inline bool IsHookCurrentlyActionable(
 		const FCWDynamicInteractionHook& Hook,
 		const UCWWorldState* WS,
@@ -289,6 +346,10 @@ namespace CWDialogueHelper
 			for (const FName& ItemID : CandidateItemIDs)
 			{
 				if (BestByItem.Contains(ItemID))
+				{
+					continue;
+				}
+				if (IsPlayerOwnedRetailPurchaseFromSpeakerOrFaction(WS, Reg, SpeakerNPCID, SpeakerFactionTag, ItemID))
 				{
 					continue;
 				}

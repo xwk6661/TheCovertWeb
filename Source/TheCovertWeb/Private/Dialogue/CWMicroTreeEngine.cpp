@@ -1,10 +1,13 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Dialogue/CWMicroTreeEngine.h"
+#include "AI/CWNPCMemoryComponent.h"
 #include "Character/CWNPCCharacter.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWLog.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
+#include "Dialogue/CWDialogueTypes.h"
+#include "Dialogue/CWDialogueSessionInternal.h"
 #include "Dialogue/CWLLMTransportClient.h"
 #include "Interaction/CWInteractableActor.h"
 #include "Serialization/JsonReader.h"
@@ -110,6 +113,191 @@ namespace CWMicroTreeDetail
 		return Obj;
 	}
 
+	static FString HumanizeBeliefKeyToken(const FName& Key)
+	{
+		const FString Raw = Key.ToString();
+		int32 LastDot = INDEX_NONE;
+		const FString Tail = Raw.FindLastChar(TEXT('.'), LastDot) ? Raw.Mid(LastDot + 1) : Raw;
+		FString Out;
+		Out.Reserve(Tail.Len() + 8);
+		for (int32 i = 0; i < Tail.Len(); ++i)
+		{
+			const TCHAR Ch = Tail[i];
+			if (Ch == TEXT('_'))
+			{
+				Out.AppendChar(TEXT(' '));
+				continue;
+			}
+			if (i > 0 && FChar::IsUpper(Ch) && !FChar::IsUpper(Tail[i - 1]) && Tail[i - 1] != TEXT('_'))
+			{
+				Out.AppendChar(TEXT(' '));
+			}
+			Out.AppendChar(Ch);
+		}
+		return Out.TrimStartAndEnd();
+	}
+
+	static void AppendNPCGroundedPerspectiveContext(
+		const TSharedRef<FJsonObject>& Ctx,
+		const ACWNPCCharacter* NPC,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		const FCWSceneNPCSpec* NSpec,
+		FName MyFaction)
+	{
+		if (!NPC || !WS)
+		{
+			return;
+		}
+
+		// 1. 当前所在区域的公开局势（ZoneDisplayName + 公开 ZoneFlags，零私密信息）
+		if (Reg)
+		{
+			const FName ZoneID = CWDialogueHelper::ResolveZoneIDForLocation(NPC->GetActorLocation(), Reg);
+			if (!ZoneID.IsNone())
+			{
+				for (const FCWContentZoneSpec& ZSpec : Reg->GetAllZones())
+				{
+					if (ZSpec.ZoneID != ZoneID) { continue; }
+					TArray<FString> FlagParts;
+					if (const FCWZoneStateRecord* ZRec = WS->FindZoneState(ZoneID))
+					{
+						if (!ZRec->AlertStateTag.IsNone())
+						{
+							FlagParts.Add(FString::Printf(TEXT("Alert=%s"), *ZRec->AlertStateTag.ToString()));
+						}
+						for (const TPair<FName, FString>& FP : ZRec->ZoneFlags)
+						{
+							FlagParts.Add(FString::Printf(TEXT("%s=%s"), *FP.Key.ToString(), *FP.Value));
+						}
+					}
+					else
+					{
+						for (const TPair<FName, FString>& FP : ZSpec.ZoneFlags)
+						{
+							FlagParts.Add(FString::Printf(TEXT("%s=%s"), *FP.Key.ToString(), *FP.Value));
+						}
+					}
+					const FString ZoneName = ZSpec.DisplayName.IsEmpty() ? ZSpec.ZoneID.ToString() : ZSpec.DisplayName;
+					Ctx->SetStringField(TEXT("ZoneSituation"), FlagParts.Num() > 0
+						? FString::Printf(TEXT("%s (%s)"), *ZoneName, *FString::Join(FlagParts, TEXT(", ")))
+						: ZoneName);
+					break;
+				}
+			}
+		}
+
+		// 2. NPC 角色视角可见的当前任务诉求（NPCActiveStakes，严格零 WorldTruth）
+		TArray<TSharedPtr<FJsonValue>> StakesArr;
+		if (Reg)
+		{
+			for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+			{
+				if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
+				const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+				if (!QState || (QState->Lifecycle != ECWQuestLifecycle::Active &&
+					QState->Lifecycle != ECWQuestLifecycle::Resolved &&
+					QState->Lifecycle != ECWQuestLifecycle::Failed))
+				{
+					continue;
+				}
+				const FString Hint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+				if (Hint.IsEmpty()) { continue; }
+				const TCHAR* StatePrefix = (QState->Lifecycle == ECWQuestLifecycle::Resolved)
+					? TEXT("[已解决] ")
+					: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("[已受挫] ") : TEXT("[当前牵挂] "));
+				const FString StakeLine = FString::Printf(TEXT("%s%s：%s"), StatePrefix, *QSpec.Title, *Hint);
+				StakesArr.Add(MakeShared<FJsonValueString>(StakeLine));
+				if (StakesArr.Num() >= 4) { break; }
+			}
+		}
+		Ctx->SetArrayField(TEXT("NPCActiveStakes"), StakesArr);
+
+		// 3. 可读的 NPC 局部认知切片（不再丢弃 Value=="true" 的布尔信念，同时合并近期记忆摘要）
+		TArray<TSharedPtr<FJsonValue>> BeliefsArr;
+		TSet<FString> SeenBeliefs;
+		if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(NPC->NPCID))
+		{
+			for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
+			{
+				if (BeliefsArr.Num() >= 8) { break; }
+				if (BP.Value.Value.Equals(TEXT("false"), ESearchCase::IgnoreCase)) { continue; }
+				FString Readable;
+				if (BP.Value.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase) ||
+					BP.Value.Value.Equals(TEXT("completed"), ESearchCase::IgnoreCase))
+				{
+					Readable = HumanizeBeliefKeyToken(BP.Key);
+				}
+				else if (!CWDialogueHelper::ContainsInternalIdentifierToken(BP.Value.Value))
+				{
+					Readable = BP.Value.Value;
+				}
+				if (!Readable.IsEmpty() && !SeenBeliefs.Contains(Readable))
+				{
+					SeenBeliefs.Add(Readable);
+					BeliefsArr.Add(MakeShared<FJsonValueString>(Readable));
+				}
+			}
+		}
+		if (const UCWNPCMemoryComponent* MemComp = NPC->GetMemoryComponent())
+		{
+			TArray<FName> EmptyEntities;
+			TArray<FName> FocusFactions;
+			if (!MyFaction.IsNone()) { FocusFactions.Add(MyFaction); }
+			TArray<FName> EmptyQuests;
+			for (const FCWNPCMemoryRecord& Mem : MemComp->RetrieveRelevantMemories(EmptyEntities, FocusFactions, EmptyQuests, -1.0, 3))
+			{
+				if (BeliefsArr.Num() >= 8) { break; }
+				const FString Sum = Mem.Summary.TrimStartAndEnd();
+				if (!Sum.IsEmpty() && !CWDialogueHelper::ContainsInternalIdentifierToken(Sum) && !SeenBeliefs.Contains(Sum))
+				{
+					SeenBeliefs.Add(Sum);
+					BeliefsArr.Add(MakeShared<FJsonValueString>(Sum));
+				}
+			}
+		}
+		Ctx->SetArrayField(TEXT("NPCLocalBeliefs"), BeliefsArr);
+	}
+
+	static bool IsTrivialJournalBoilerplate(const FString& Summary)
+	{
+		const FString T = Summary.TrimStartAndEnd();
+		if (T.Len() < 8)
+		{
+			return true;
+		}
+		static const TCHAR* TrivialPrefixes[] = {
+			TEXT("询问了"), TEXT("打听了镇上的近况"), TEXT("询问了店内的"),
+			TEXT("询问了药铺"), TEXT("询问了关于"), TEXT("向对方询问"),
+			TEXT("了解了近况"), TEXT("询问了草药茶")
+		};
+		for (const TCHAR* Prefix : TrivialPrefixes)
+		{
+			if (T.StartsWith(Prefix))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static bool IsClaimingItemPurchaseText(const FString& Text)
+	{
+		static const TCHAR* BuyVerbs[] = {
+			TEXT("买一份"), TEXT("买一点"), TEXT("买点"), TEXT("买些"), TEXT("买一"),
+			TEXT("买套"), TEXT("购买"), TEXT("买走"), TEXT("卖给我"), TEXT("来一碗"),
+			TEXT("买下")
+		};
+		for (const TCHAR* Verb : BuyVerbs)
+		{
+			if (Text.Contains(Verb))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	static bool ValidateSingleEffect(
 		const FCWMicroTreeEffect& RawEff,
 		FCWMicroTreeEffect& OutClampedEff,
@@ -151,12 +339,22 @@ namespace CWMicroTreeDetail
 			}
 			const FName EffectiveSrc = RawEff.SourceID.IsNone() ? FName(TEXT("Player")) : RawEff.SourceID;
 			const FName EffectiveTgt = RawEff.TargetID.IsNone() ? Allowlist.NPCID : RawEff.TargetID;
+			if (EffectiveSrc == EffectiveTgt)
+			{
+				OutReason = TEXT("self_transfer_noop");
+				return false;
+			}
 			OutClampedEff.SourceID = EffectiveSrc;
 			OutClampedEff.TargetID = EffectiveTgt;
 
-			// 若由 NPC 交给玩家，必须校验 NPC 授权资产/口袋及唯一非消耗道具防重复赠予
+			// 若由 NPC 交给玩家：严禁搬运抽屉 1 常规商店零售品；严禁搬运未授权口袋秘物；严禁唯一物品重复赠予
 			if (EffectiveSrc == Allowlist.NPCID && EffectiveTgt == FName(TEXT("Player")))
 			{
+				if (Allowlist.RoutineRetailItems.Contains(RawEff.ItemOrKeyID))
+				{
+					OutReason = FString::Printf(TEXT("routine_retail_belongs_to_drawer1:%s"), *RawEff.ItemOrKeyID.ToString());
+					return false;
+				}
 				const bool bAuthorized = Allowlist.NPCAuthorizedGrants.Contains(RawEff.ItemOrKeyID) ||
 					RawEff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins"));
 				if (!bAuthorized)
@@ -181,6 +379,11 @@ namespace CWMicroTreeDetail
 			else if (EffectiveSrc == FName(TEXT("Player")))
 			{
 				const bool bIsCoins = (RawEff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins")));
+				if (!bIsCoins && Allowlist.BoughtRetailFromSpeakerItems.Contains(RawEff.ItemOrKeyID))
+				{
+					OutReason = FString::Printf(TEXT("circular_retail_giveback:%s"), *RawEff.ItemOrKeyID.ToString());
+					return false;
+				}
 				if (!bIsCoins && !Allowlist.RelevantPlayerItems.Contains(RawEff.ItemOrKeyID))
 				{
 					OutReason = FString::Printf(TEXT("player_item_not_owned:%s"), *RawEff.ItemOrKeyID.ToString());
@@ -207,7 +410,11 @@ namespace CWMicroTreeDetail
 				OutReason = TEXT("belief_value_id_leak");
 				return false;
 			}
-			if (OutClampedEff.TargetID.IsNone())
+			// 若信念键明确归属当前 NPC（Belief.<NPCID>.*），强制归位写入 NPC 局部信念，防止写入 PlayerKnowledge="True"
+			const FString KeyStr = RawEff.ItemOrKeyID.ToString();
+			const FString SelfPrefix = FString::Printf(TEXT("Belief.%s."), *Allowlist.NPCID.ToString());
+			if (OutClampedEff.TargetID.IsNone() ||
+				(OutClampedEff.TargetID == FName(TEXT("Player")) && KeyStr.StartsWith(SelfPrefix)))
 			{
 				OutClampedEff.TargetID = Allowlist.NPCID;
 			}
@@ -215,12 +422,12 @@ namespace CWMicroTreeDetail
 		}
 		case ECWMicroTreePrimitiveOp::ModifyTrust:
 		{
-			// 硬钳制 [-20, +20]，杜绝纯嘴炮无限刷满关系
+			// 硬钳制 [-20, +20]，并将误填的 TargetID="Player" 归一为当前 NPC，防止对 Player 自己调关系
 			OutClampedEff.IntValue = FMath::Clamp(
 				RawEff.IntValue,
 				-FCWMicroTreeEngine::MaxTrustDeltaPerEffect,
 				FCWMicroTreeEngine::MaxTrustDeltaPerEffect);
-			if (OutClampedEff.TargetID.IsNone())
+			if (OutClampedEff.TargetID.IsNone() || OutClampedEff.TargetID == FName(TEXT("Player")))
 			{
 				OutClampedEff.TargetID = Allowlist.NPCID;
 			}
@@ -240,7 +447,7 @@ namespace CWMicroTreeDetail
 		case ECWMicroTreePrimitiveOp::SetHostilityOrBounty:
 		{
 			OutClampedEff.IntValue = FMath::Clamp(RawEff.IntValue, 0, 200);
-			if (OutClampedEff.TargetID.IsNone())
+			if (OutClampedEff.TargetID.IsNone() || OutClampedEff.TargetID == FName(TEXT("Player")))
 			{
 				OutClampedEff.TargetID = Allowlist.NPCID;
 			}
@@ -250,6 +457,55 @@ namespace CWMicroTreeDetail
 			OutReason = TEXT("unsupported_op");
 			return false;
 		}
+	}
+
+	static bool ValidateEffectListEconomics(
+		const TArray<FCWMicroTreeEffect>& Effects,
+		int32 RequiredMinCoins,
+		const FString& PlayerText,
+		const FCWMicroTreeDynamicAllowlist& Allowlist,
+		FString& OutReason)
+	{
+		int32 PlayerCoinsPaid = 0;
+		int32 NPCCoinsPaid = 0;
+		bool bPlayerGaveNonCoinItem = false;
+		bool bNPCGaveNonCoinItem = false;
+
+		for (const FCWMicroTreeEffect& Eff : Effects)
+		{
+			if (Eff.Op != ECWMicroTreePrimitiveOp::TransferItem) { continue; }
+			const bool bIsCoins = (Eff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins")));
+			if (Eff.SourceID == FName(TEXT("Player")) && Eff.TargetID != FName(TEXT("Player")))
+			{
+				if (bIsCoins) { PlayerCoinsPaid += Eff.IntValue; }
+				else { bPlayerGaveNonCoinItem = true; }
+			}
+			else if (Eff.SourceID == Allowlist.NPCID && Eff.TargetID == FName(TEXT("Player")))
+			{
+				if (bIsCoins) { NPCCoinsPaid += Eff.IntValue; }
+				else { bNPCGaveNonCoinItem = true; }
+			}
+		}
+
+		// 1. 标了银币门槛就必须真的扣这么多银币，杜绝“写着花钱却零扣款”或反方向倒贴钱
+		if (RequiredMinCoins > 0 && PlayerCoinsPaid < RequiredMinCoins)
+		{
+			OutReason = TEXT("required_coins_not_deducted");
+			return false;
+		}
+		// 2. 禁止 NPC 在玩家未交出任何实物时凭空倒贴银币（根治买货写反源/目标倒贴钱 Bug）
+		if (NPCCoinsPaid > 0 && !bPlayerGaveNonCoinItem)
+		{
+			OutReason = TEXT("unilateral_npc_coin_payout");
+			return false;
+		}
+		// 3. 禁止文本声称买货却无任何真实非货币物品交割（根治“花 10 银币买空气草药”）
+		if (IsClaimingItemPurchaseText(PlayerText) && !bNPCGaveNonCoinItem)
+		{
+			OutReason = TEXT("fake_shop_no_item_delivered");
+			return false;
+		}
+		return true;
 	}
 }
 
@@ -317,6 +573,22 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 		TEXT("日后必有重谢"), TEXT("以后再来领")
 	};
 	for (const TCHAR* Phrase : ForbiddenPromises)
+	{
+		if (Text.Contains(Phrase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FCWMicroTreeEngine::ContainsHollowMetaReply(const FString& Text)
+{
+	static const TCHAR* HollowPatterns[] = {
+		TEXT("你想打听什么"), TEXT("只要我知道的都可以告诉你"), TEXT("我知道的都可以告诉你"),
+		TEXT("你想问什么我都告诉你"), TEXT("有什么想问的尽管问"), TEXT("你问吧，我都会答复")
+	};
+	for (const TCHAR* Phrase : HollowPatterns)
 	{
 		if (Text.Contains(Phrase))
 		{
@@ -453,6 +725,11 @@ TArray<FName> FCWMicroTreeEngine::CollectRelevantPlayerItems(
 	{
 		if (Stk.Count <= 0 || Stk.ItemID.IsNone() || Seen.Contains(Stk.ItemID)) { continue; }
 		if (CWDialogueHelper::IsCurrencyItem(Reg, Stk.ItemID)) { continue; }
+		// 排除玩家从当前 NPC 或同阵营商贩处合法购得的常规零售品，彻底杜绝“刚买完又让交回去”
+		if (CWDialogueHelper::IsPlayerOwnedRetailPurchaseFromSpeakerOrFaction(WS, Reg, NPCID, FactionTag, Stk.ItemID))
+		{
+			continue;
+		}
 		Seen.Add(Stk.ItemID);
 
 		int32 Score = 0;
@@ -626,43 +903,51 @@ FCWMicroTreeDynamicAllowlist FCWMicroTreeEngine::BuildDynamicAllowlist(
 		}
 	}
 
-	// 收集 NPC 口袋与授权资产/门禁
-	if (const FCWItemStackContainer* Pocket = WS->FindContainer(NPC->GetPocketContainerID()))
-	{
-		for (const FCWItemStack& Stk : Pocket->Stacks)
-		{
-			if (Stk.Count > 0 && !Stk.ItemID.IsNone())
-			{
-				List.NPCAuthorizedGrants.AddUnique(Stk.ItemID);
-				List.AllowedItemOrKeyIDs.AddUnique(Stk.ItemID);
-				List.AllowedAnchorIDs.AddUnique(Stk.ItemID);
-			}
-		}
-	}
+	// 记录该 NPC 的常规商店零售商品（归抽屉 1 静态商店，禁止微树重复造假商店）
+	// 以及玩家已从本 NPC/同阵营合法购得的零售品（禁止回流交还）
 	if (NSpec)
 	{
-		for (const FName& Grant : NSpec->NegotiableGrants)
-		{
-			if (!Grant.IsNone())
-			{
-				List.NPCAuthorizedGrants.AddUnique(Grant);
-				List.AllowedItemOrKeyIDs.AddUnique(Grant);
-				List.AllowedAnchorIDs.AddUnique(Grant);
-				if (Grant.ToString().StartsWith(TEXT("Gate_")))
-				{
-					List.NPCAuthorizedGates.AddUnique(Grant);
-					List.AllowedTargetIDs.AddUnique(Grant);
-				}
-			}
-		}
 		for (const TPair<FName, int32>& Offer : NSpec->ItemOrServiceCoinCost)
 		{
 			if (!Offer.Key.IsNone() && Offer.Value > 0)
 			{
-				List.NPCAuthorizedGrants.AddUnique(Offer.Key);
-				List.AllowedItemOrKeyIDs.AddUnique(Offer.Key);
-				List.AllowedAnchorIDs.AddUnique(Offer.Key);
+				List.RoutineRetailItems.AddUnique(Offer.Key);
 			}
+		}
+	}
+	if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(FName(TEXT("Player_Inventory"))))
+	{
+		for (const FCWItemStack& Stk : PlayerBag->Stacks)
+		{
+			if (Stk.Count > 0 && !Stk.ItemID.IsNone() &&
+				CWDialogueHelper::IsPlayerOwnedRetailPurchaseFromSpeakerOrFaction(WS, Reg, NPC->NPCID, Faction, Stk.ItemID))
+			{
+				List.BoughtRetailFromSpeakerItems.AddUnique(Stk.ItemID);
+			}
+		}
+	}
+
+	// 仅收录 NPC 显式授权的【非零售特权物与门禁】；严禁将私有口袋秘物（如书吏私藏副印）或银币伪装为常规可售商品
+	if (NSpec)
+	{
+		for (const FName& Grant : NSpec->NegotiableGrants)
+		{
+			if (Grant.IsNone() || Grant == FName(TEXT("Item_PlayerCoins"))) { continue; }
+			if (Grant.ToString().StartsWith(TEXT("Gate_")))
+			{
+				List.NPCAuthorizedGates.AddUnique(Grant);
+				List.AllowedTargetIDs.AddUnique(Grant);
+				List.AllowedItemOrKeyIDs.AddUnique(Grant);
+				continue;
+			}
+			// 常规标价零售品归抽屉 1，不作为微树商品推给 LLM
+			if (List.RoutineRetailItems.Contains(Grant))
+			{
+				continue;
+			}
+			List.NPCAuthorizedGrants.AddUnique(Grant);
+			List.AllowedItemOrKeyIDs.AddUnique(Grant);
+			List.AllowedAnchorIDs.AddUnique(Grant);
 		}
 		for (const TPair<FName, FString>& Peer : NSpec->RelationNotes)
 		{
@@ -774,22 +1059,8 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 	OvertPlayerObj->SetArrayField(TEXT("OvertCarriedItems"), OvertItemsArr);
 	Ctx->SetObjectField(TEXT("PlayerOvertState"), OvertPlayerObj);
 
-	// 仅传入此 NPC 的局部认知切片
-	TArray<TSharedPtr<FJsonValue>> BeliefsArr;
-	if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(NPC->NPCID))
-	{
-		for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
-		{
-			if (BeliefsArr.Num() >= 8) { break; }
-			if (BP.Value.Value.Equals(TEXT("false"), ESearchCase::IgnoreCase)) { continue; }
-			if (!CWDialogueHelper::ContainsInternalIdentifierToken(BP.Value.Value) &&
-				!BP.Value.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
-			{
-				BeliefsArr.Add(MakeShared<FJsonValueString>(BP.Value.Value));
-			}
-		}
-	}
-	Ctx->SetArrayField(TEXT("NPCLocalBeliefs"), BeliefsArr);
+	// 注入 NPC 自身视角的公开区域态、当前任务诉求与可读局部认知（严守零 WorldTruth、零玩家隐蔽物隔离）
+	CWMicroTreeDetail::AppendNPCGroundedPerspectiveContext(Ctx, NPC, WS, Reg, NSpec, MyFaction);
 
 	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
 		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&OutUserPrompt);
@@ -800,9 +1071,10 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 	OutSystemPrompt = FString::Printf(
 		TEXT("%s\n"
 			"Channel 1 (Pure NPC Perspective Opening):\n"
-			"Speak ONLY from NPCLocalBeliefs, TimelessPersona, RelationNotes, and PlayerOvertState.\n"
+			"Speak strictly from TimelessPersona, ZoneSituation, NPCActiveStakes, NPCLocalBeliefs, RelationNotes, and PlayerOvertState.\n"
+			"NPCLocalBeliefs phrases are internal cognitive hints ONLY — express their meaning naturally in Simplified Chinese, NEVER copy English words or IDs.\n"
 			"NEVER guess hidden items, unwitnessed crimes, private player secrets, or unmentioned weather (e.g. snowstorms).\n"
-			"Output compact single-line JSON in natural Simplified Chinese (1-2 sentences, <=55 chars) with zero English IDs."),
+			"Output compact single-line JSON in natural Simplified Chinese (1-2 sentences, <=55 chars)."),
 		*RoleBrief);
 
 	// Channel 1 strict json_schema
@@ -889,10 +1161,29 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	Ctx->SetStringField(TEXT("NPCID"), NPC->NPCID.ToString());
 	Ctx->SetStringField(TEXT("NPCName"), NPC->DisplayName.IsEmpty() ? NPC->NPCID.ToString() : NPC->DisplayName.ToString());
 	Ctx->SetStringField(TEXT("npc_already_said_opening"), FrozenOpeningLine);
+	if (NSpec)
+	{
+		Ctx->SetStringField(TEXT("FactionName"), Reg ? Reg->ResolveEntityDisplayName(NSpec->FactionTag) : NSpec->FactionTag.ToString());
+		if (!NSpec->TimelessPersona.IsEmpty())
+		{
+			Ctx->SetStringField(TEXT("TimelessPersona"), NSpec->TimelessPersona);
+		}
+		if (NSpec->RelationNotes.Num() > 0)
+		{
+			TSharedRef<FJsonObject> NotesObj = MakeShared<FJsonObject>();
+			for (const TPair<FName, FString>& NP : NSpec->RelationNotes)
+			{
+				NotesObj->SetStringField(Reg ? Reg->ResolveEntityDisplayName(NP.Key) : NP.Key.ToString(), NP.Value);
+			}
+			Ctx->SetObjectField(TEXT("RelationNotes"), NotesObj);
+		}
+	}
+	CWMicroTreeDetail::AppendNPCGroundedPerspectiveContext(Ctx, NPC, WS, Reg, NSpec, MyFaction);
 	Ctx->SetNumberField(TEXT("RelationToPlayer"), WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0));
 	Ctx->SetNumberField(TEXT("PlayerCoins"), OutAllowlist.PlayerCoins);
+	Ctx->SetStringField(TEXT("PlayerSkillScaleHint"), TEXT("Speech 25-40 (avg 32), Barter 15-30 (avg 17), Strength/Intelligence/Perception 50-80 (stat*10, avg 60). Choose meaningful DCs on this scale!"));
 
-	// 仅传 1~4 件相关性筹码子集（绝不传满包杂物）
+	// 仅传 1~4 件相关性筹码子集（绝不传满包杂物，且已剔除己方常规商店售出品）
 	TArray<TSharedPtr<FJsonValue>> RelItemsArr;
 	for (const FName& ItemID : OutAllowlist.RelevantPlayerItems)
 	{
@@ -904,16 +1195,25 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	}
 	Ctx->SetArrayField(TEXT("PlayerRelevantItems"), RelItemsArr);
 
-	// NPC 授权资产/门禁
-	TArray<TSharedPtr<FJsonValue>> GrantsArr;
+	// 仅传 NPC 非零售特权物与授权门禁（常规标价商品已由抽屉 1 确定性商店承接）
+	TArray<TSharedPtr<FJsonValue>> PrivArr;
 	for (const FName& G : OutAllowlist.NPCAuthorizedGrants)
 	{
 		TSharedRef<FJsonObject> GObj = MakeShared<FJsonObject>();
 		GObj->SetStringField(TEXT("id"), G.ToString());
 		GObj->SetStringField(TEXT("name"), Reg ? Reg->ResolveEntityDisplayName(G) : G.ToString());
-		GrantsArr.Add(MakeShared<FJsonValueObject>(GObj));
+		GObj->SetStringField(TEXT("kind"), TEXT("privilege_item"));
+		PrivArr.Add(MakeShared<FJsonValueObject>(GObj));
 	}
-	Ctx->SetArrayField(TEXT("NPCAuthorizedGrants"), GrantsArr);
+	for (const FName& GateID : OutAllowlist.NPCAuthorizedGates)
+	{
+		TSharedRef<FJsonObject> GObj = MakeShared<FJsonObject>();
+		GObj->SetStringField(TEXT("id"), GateID.ToString());
+		GObj->SetStringField(TEXT("name"), Reg ? Reg->ResolveEntityDisplayName(GateID) : GateID.ToString());
+		GObj->SetStringField(TEXT("kind"), TEXT("gate"));
+		PrivArr.Add(MakeShared<FJsonValueObject>(GObj));
+	}
+	Ctx->SetArrayField(TEXT("NPCNegotiablePrivileges"), PrivArr);
 
 	// 仅传相关性过滤后的 PlayerKnowledge（绝不泄露未获知 WorldTruth）
 	TArray<TSharedPtr<FJsonValue>> PKArr;
@@ -931,16 +1231,17 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	FJsonSerializer::Serialize(Ctx, Writer);
 
 	OutSystemPrompt = TEXT(
-		"Channel 2 (Player-Side Incremental Micro-Tree):\n"
-		"Given read-only npc_already_said_opening, PlayerRelevantItems (1-4 items), PlayerCoins, PlayerKnowledge, and NPCAuthorizedGrants,\n"
-		"generate 2-3 crisp Simplified Chinese player dialogue options (1-2 kind=\"ask\" for inquiry with empty effects; 1-2 kind=\"commit\" for real state-changing actions).\n"
-		"Strict Rules:\n"
-		"1. Every player_text <= 24 Chinese chars; keep on_success_line <= 45 Chinese chars; zero English IDs or markdown in any player-facing text.\n"
-		"2. NEVER invent items outside PlayerRelevantItems / NPCAuthorizedGrants / Item_PlayerCoins.\n"
-		"3. NEVER promise unfulfilled future perks (discounts later, meet at midnight, etc.).\n"
-		"4. At most 1 commit node may include a skill check with up to 2 short pre-baked on_fail_recovery options (0ms fallback).\n"
-		"5. ModifyTrust int_value must be non-zero within [-20, 20]; TransferItem int_value must be >= 1; WriteBelief must NEVER use Truth.* keys.\n"
-		"6. Output compact single-line JSON with no extra indentation or blank lines.");
+		"Channel 2 (Player-Side Narrative Micro-Tree):\n"
+		"You design meaningful RPG dialogue choices grounded in NPCActiveStakes, NPCLocalBeliefs, ZoneSituation, RelationNotes, PlayerRelevantItems, NPCNegotiablePrivileges, and PlayerKnowledge.\n"
+		"Generate 1-3 crisp Simplified Chinese options: 1-2 kind=\"ask\" (concrete intel/rumor inquiry) and 0-2 kind=\"commit\" (real narrative leverage/persuasion/bribe/handoff/confession ONLY when genuinely meaningful).\n"
+		"Strict Design Rules:\n"
+		"1. NEVER generate routine shopping (e.g. buying herbs/remedies/lockpicks/tea) — fixed-price shopping is handled by the static shop menu!\n"
+		"2. Every kind=\"ask\" MUST have empty on_success_effects=[], skill_name=\"\", skill_dc=0, required_min_coins=0, and MUST directly reveal concrete in-world facts/clues/opinions from NPCActiveStakes/NPCLocalBeliefs/RelationNotes (NEVER hollow meta-replies like '你想打听什么我都告诉你').\n"
+		"3. When PlayerRelevantItems or NPCNegotiablePrivileges is NON-EMPTY, include 1 high-impact kind=\"commit\" leveraging that item/privilege (e.g. handoff, confronting with evidence, negotiating gate access). When BOTH are empty, output ONLY 1-2 ask nodes unless a genuine persuasion/bribe directly addresses NPCActiveStakes — quality over quota!\n"
+		"4. Skill checks follow PlayerSkillScaleHint: Speech DC 25-40, Barter DC 15-30, Strength/Intelligence/Perception DC 50-80 (NEVER tiny 10!). At most 1 commit node may have a skill check with up to 2 short pre-baked on_fail_recovery options.\n"
+		"5. Economic integrity: if required_min_coins>0, on_success_effects MUST include TransferItem(Player->NPC, Item_PlayerCoins, >=required_min_coins). NPC->Player Item_PlayerCoins is ONLY allowed as payment when Player simultaneously gives a real item in PlayerRelevantItems. ModifyTrust target_id MUST be the NPCID with non-zero int_value in [-20, 20].\n"
+		"6. Every player_text <= 24 Chinese chars; on_success_line <= 45 Chinese chars; zero English IDs or markdown. Set journal_summary=\"\" unless a concrete actionable clue or major deal is learned.\n"
+		"7. Output compact single-line JSON with no extra indentation or blank lines.");
 
 	// 动态组装 json_schema，在传输解码层锁死合法枚举
 	const TArray<FString> AllowedOps = {
@@ -1127,12 +1428,13 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 		Node.OnSuccessLine = SuccessLine.TrimStartAndEnd();
 		Node.OnSuccessMood = ParseEmotion(SuccessMoodStr);
 
-		// 第 2 关：文本洁净度与禁止空头支票校验
+		// 第 2 关：文本洁净度、禁止空头支票与禁止空心套话校验
 		if (Node.PlayerText.IsEmpty() || Node.OnSuccessLine.IsEmpty() ||
 			CWDialogueHelper::ContainsInternalIdentifierToken(Node.PlayerText) ||
 			CWDialogueHelper::ContainsInternalIdentifierToken(Node.OnSuccessLine) ||
 			ContainsForbiddenFuturePromise(Node.PlayerText) ||
-			ContainsForbiddenFuturePromise(Node.OnSuccessLine))
+			ContainsForbiddenFuturePromise(Node.OnSuccessLine) ||
+			ContainsHollowMetaReply(Node.OnSuccessLine))
 		{
 			++Result.DegradedBadLeafCount;
 			Result.RejectReasons.Add(FString::Printf(TEXT("bad_leaf_text:%s"), *Node.NodeID.ToString()));
@@ -1168,14 +1470,22 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 		NObj->TryGetNumberField(TEXT("skill_dc"), Node.SkillCheckDC);
 		Node.SkillCheckDC = FMath::Clamp(Node.SkillCheckDC, 0, 100);
 
-		// 第 3 关：原语合法性与权限白名单校验（ask 节点强制 effects=[]）
+		// 抽屉 3（ask）纯净性铁律：纯问询绝不携带技能检定、扣费或状态原语（彻底消灭假技能徽章）
+		if (Node.Kind == ECWMicroTreeNodeKind::Ask)
+		{
+			Node.SkillName = NAME_None;
+			Node.SkillCheckDC = 0;
+			Node.RequiredMinCoins = 0;
+		}
+
+		// 第 3 关：原语合法性、权限白名单与经济方向校验（ask 节点强制 effects=[]；commit 严禁空效果或假买卖）
 		bool bLeafEffectsValid = true;
 		const TArray<TSharedPtr<FJsonValue>>* EffArr = nullptr;
 		if (NObj->TryGetArrayField(TEXT("on_success_effects"), EffArr) && EffArr)
 		{
 			if (Node.Kind == ECWMicroTreeNodeKind::Ask && EffArr->Num() > 0)
 			{
-				// 抽屉 3 ask 强制忽略状态原语，降级为纯问询
+				// 抽屉 3 ask 强制忽略状态原语，保持纯问询
 			}
 			else
 			{
@@ -1194,6 +1504,24 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 				}
 			}
 		}
+		if (bLeafEffectsValid && Node.Kind == ECWMicroTreeNodeKind::Commit)
+		{
+			if (Node.OnSuccessEffects.Num() == 0)
+			{
+				bLeafEffectsValid = false;
+				Result.RejectReasons.Add(FString::Printf(TEXT("empty_commit_effects:%s"), *Node.NodeID.ToString()));
+			}
+			else
+			{
+				FString EconErr;
+				if (!CWMicroTreeDetail::ValidateEffectListEconomics(
+					Node.OnSuccessEffects, Node.RequiredMinCoins, Node.PlayerText, Allowlist, EconErr))
+				{
+					bLeafEffectsValid = false;
+					Result.RejectReasons.Add(FString::Printf(TEXT("bad_leaf_economics:%s:%s"), *Node.NodeID.ToString(), *EconErr));
+				}
+			}
+		}
 		if (!bLeafEffectsValid)
 		{
 			// 第 4 关：局部坏叶降级——仅剥离当前坏节点，不破坏其他合法兄弟节点
@@ -1201,12 +1529,14 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 			continue;
 		}
 
-		// 可选锚点化任务栏活线索
+		// 可选锚点化任务栏活线索（屏蔽“询问了近况”类流水账垃圾条目）
 		FString JournalSummary;
 		if (NObj->TryGetStringField(TEXT("journal_summary"), JournalSummary))
 		{
 			JournalSummary = JournalSummary.TrimStartAndEnd();
-			if (!JournalSummary.IsEmpty() && !CWDialogueHelper::ContainsInternalIdentifierToken(JournalSummary))
+			if (!JournalSummary.IsEmpty() &&
+				!CWMicroTreeDetail::IsTrivialJournalBoilerplate(JournalSummary) &&
+				!CWDialogueHelper::ContainsInternalIdentifierToken(JournalSummary))
 			{
 				TArray<FName> ValidAnchors;
 				const TArray<TSharedPtr<FJsonValue>>* AnchorArr = nullptr;
@@ -1293,6 +1623,15 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 						RecOpt.Effects.Add(MoveTemp(Clamped));
 					}
 				}
+				if (bRecEffOk && RecOpt.Effects.Num() > 0)
+				{
+					FString RecEconErr;
+					if (!CWMicroTreeDetail::ValidateEffectListEconomics(
+						RecOpt.Effects, RecOpt.RequiredMinCoins, RecOpt.PlayerText, Allowlist, RecEconErr))
+					{
+						bRecEffOk = false;
+					}
+				}
 				if (bRecEffOk)
 				{
 					Node.OnFailRecoveryOptions.Add(MoveTemp(RecOpt));
@@ -1318,9 +1657,11 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 	ACWNPCCharacter* NPC,
 	const TArray<FCWMicroTreeEffect>& Effects,
 	const FCWMicroTreeJournalLead& JournalLead,
-	FString& OutFailReason)
+	FString& OutFailReason,
+	FString* OutSettlementSummary)
 {
 	OutFailReason.Reset();
+	if (OutSettlementSummary) { OutSettlementSummary->Reset(); }
 	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
 	if (!GM || !GM->WorldSimulation || !GM->WorldState || !NPC)
 	{
@@ -1351,7 +1692,8 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 		}
 	}
 
-	// 2. 按五类原子原语经单写者执行
+	// 2. 按五类原子原语经单写者执行，并生成面向玩家的透明结算回执
+	TArray<FString> ReceiptParts;
 	for (const FCWMicroTreeEffect& Eff : Effects)
 	{
 		switch (Eff.Op)
@@ -1359,6 +1701,8 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 		case ECWMicroTreePrimitiveOp::TransferItem:
 		{
 			const int32 Qty = FMath::Max(1, Eff.IntValue);
+			const bool bIsCoins = (Eff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins")));
+			const FString ItemDisp = Reg ? Reg->ResolveEntityDisplayName(Eff.ItemOrKeyID) : Eff.ItemOrKeyID.ToString();
 			if (Eff.SourceID == FName(TEXT("Player")))
 			{
 				if (!Sim->RemoveItemStack(PlayerInv, Eff.ItemOrKeyID, Qty))
@@ -1371,6 +1715,9 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 					const FName DestPocket(*FString::Printf(TEXT("Pocket_%s"), *Eff.TargetID.ToString()));
 					Sim->AddItemStack(DestPocket, FCWItemStack(Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player"))));
 				}
+				ReceiptParts.Add(bIsCoins
+					? FString::Printf(TEXT("支付 %d 银币"), Qty)
+					: (Qty > 1 ? FString::Printf(TEXT("交付 %s×%d"), *ItemDisp, Qty) : FString::Printf(TEXT("交付 %s"), *ItemDisp)));
 			}
 			else if (Eff.TargetID == FName(TEXT("Player")))
 			{
@@ -1390,25 +1737,32 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 					}
 					Sim->AddItemStack(PlayerInv, FCWItemStack(Eff.ItemOrKeyID, Qty, false, NPC->NPCID, Weight, Value));
 				}
+				ReceiptParts.Add(bIsCoins
+					? FString::Printf(TEXT("获得 %d 银币"), Qty)
+					: (Qty > 1 ? FString::Printf(TEXT("获得 %s×%d"), *ItemDisp, Qty) : FString::Printf(TEXT("获得 %s"), *ItemDisp)));
 			}
 			break;
 		}
 		case ECWMicroTreePrimitiveOp::WriteBelief:
 		{
 			if (Eff.ItemOrKeyID.ToString().StartsWith(TEXT("Truth."))) { break; }
-			if (Eff.TargetID == FName(TEXT("Player")))
+			const FString SelfPrefix = FString::Printf(TEXT("Belief.%s."), *NPC->NPCID.ToString());
+			if (Eff.TargetID == FName(TEXT("Player")) && !Eff.ItemOrKeyID.ToString().StartsWith(SelfPrefix))
 			{
-				Sim->UpsertPlayerKnowledge(
-					Eff.ItemOrKeyID,
-					Eff.StringValue.IsEmpty() ? Eff.ItemOrKeyID.ToString() : Eff.StringValue,
-					ECWBeliefSource::HeardFromNPC,
-					NPC->NPCID,
-					{ NPC->NPCID },
-					ECWPlayerKnowledgeState::Active);
+				if (!Eff.StringValue.IsEmpty() && !Eff.StringValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+				{
+					Sim->UpsertPlayerKnowledge(
+						Eff.ItemOrKeyID,
+						Eff.StringValue,
+						ECWBeliefSource::HeardFromNPC,
+						NPC->NPCID,
+						{ NPC->NPCID },
+						ECWPlayerKnowledgeState::Active);
+				}
 			}
 			else
 			{
-				const FName TgtNPC = Eff.TargetID.IsNone() ? NPC->NPCID : Eff.TargetID;
+				const FName TgtNPC = (Eff.TargetID.IsNone() || Eff.TargetID == FName(TEXT("Player"))) ? NPC->NPCID : Eff.TargetID;
 				Sim->SetIsolatedNPCBelief(
 					TgtNPC,
 					Eff.ItemOrKeyID,
@@ -1422,8 +1776,12 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 		case ECWMicroTreePrimitiveOp::ModifyTrust:
 		{
 			const int32 ClampedDelta = FMath::Clamp(Eff.IntValue, -MaxTrustDeltaPerEffect, MaxTrustDeltaPerEffect);
-			const FName TgtNPC = Eff.TargetID.IsNone() ? NPC->NPCID : Eff.TargetID;
+			const FName TgtNPC = (Eff.TargetID.IsNone() || Eff.TargetID == FName(TEXT("Player"))) ? NPC->NPCID : Eff.TargetID;
 			Sim->ModifyRelation(TgtNPC, FName(TEXT("Player")), ClampedDelta, false);
+			if (ClampedDelta != 0)
+			{
+				ReceiptParts.Add(FString::Printf(TEXT("关系 %s%d"), ClampedDelta > 0 ? TEXT("+") : TEXT(""), ClampedDelta));
+			}
 			break;
 		}
 		case ECWMicroTreePrimitiveOp::SetEntityOrGateState:
@@ -1440,15 +1798,23 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 					TargetEntity,
 					FString::Printf(TEXT("{\"GateID\":\"%s\"}"), *TargetEntity.ToString()));
 			}
+			const FString EntDisp = Reg ? Reg->ResolveEntityDisplayName(TargetEntity) : TargetEntity.ToString();
+			ReceiptParts.Add(FString::Printf(TEXT("放行 %s"), *EntDisp));
 			break;
 		}
 		case ECWMicroTreePrimitiveOp::SetHostilityOrBounty:
 		{
-			const FName TgtNPC = Eff.TargetID.IsNone() ? NPC->NPCID : Eff.TargetID;
+			const FName TgtNPC = (Eff.TargetID.IsNone() || Eff.TargetID == FName(TEXT("Player"))) ? NPC->NPCID : Eff.TargetID;
 			Sim->ModifyRelation(TgtNPC, FName(TEXT("Player")), -60, false);
 			if (Eff.IntValue > 0)
 			{
-				Sim->AddBounty(FName(TEXT("Player")), FMath::Clamp(Eff.IntValue, 1, 200));
+				const int32 BountyDelta = FMath::Clamp(Eff.IntValue, 1, 200);
+				Sim->AddBounty(FName(TEXT("Player")), BountyDelta);
+				ReceiptParts.Add(FString::Printf(TEXT("悬赏 +%d"), BountyDelta));
+			}
+			else
+			{
+				ReceiptParts.Add(TEXT("对方翻脸敌对"));
 			}
 			break;
 		}
@@ -1466,6 +1832,10 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			JournalLead.SourceEntityID.IsNone() ? NPC->NPCID : JournalLead.SourceEntityID,
 			JournalLead.AnchorEntityIDs,
 			ECWPlayerKnowledgeState::Active);
+	}
+	if (OutSettlementSummary && ReceiptParts.Num() > 0)
+	{
+		*OutSettlementSummary = FString::Join(ReceiptParts, TEXT(" · "));
 	}
 	return true;
 }

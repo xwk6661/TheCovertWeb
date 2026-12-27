@@ -100,3 +100,32 @@ def test_phase2_micro_tree_token_budget_decoupled_cache_and_proximity_prewarm() 
     assert "TryRefreshFromLiveMicroTree(" in sess_cpp
     assert "TickProximityMicroTreePrewarm(" in strat_cpp
     assert "finish_reason" in transport_cpp
+
+
+def test_phase2_framework_anti_fake_shop_grounded_context_and_check_feedback() -> None:
+    mt_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWMicroTreeEngine.cpp")
+    handoff_h = code_without_comments("Source/TheCovertWeb/Public/Dialogue/CWDialogueHandoffHelper.h")
+    sess_mt = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_MicroTree.cpp")
+    ctrl_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWDialogueController.cpp")
+
+    # Drawer 1 retail vs Drawer 3/4 narrative separation + anti-circularity ownership guard
+    assert "IsRoutineRetailItemOfNPC(" in handoff_h
+    assert "IsPlayerOwnedRetailPurchaseFromSpeakerOrFaction(" in handoff_h
+    assert "routine_retail_belongs_to_drawer1" in mt_cpp
+    assert "circular_retail_giveback" in mt_cpp
+    assert "unilateral_npc_coin_payout" in mt_cpp
+    assert "fake_shop_no_item_delivered" in mt_cpp
+    assert "required_coins_not_deducted" in mt_cpp
+    assert "ContainsHollowMetaReply(" in mt_cpp
+
+    # Grounded perspective context in both channels (NPCActiveStakes + ZoneSituation + readable beliefs + SkillScaleHint)
+    assert "AppendNPCGroundedPerspectiveContext(" in mt_cpp
+    assert "NPCActiveStakes" in mt_cpp
+    assert "ZoneSituation" in mt_cpp
+    assert "PlayerSkillScaleHint" in mt_cpp
+
+    # Explicit skill-check banner + atomic settlement receipt + live skill score/DC badge
+    assert "OutSettlementSummary" in mt_cpp
+    assert "账本结算" in sess_mt
+    assert "检定" in sess_mt
+    assert "EvaluateDialogueSkillScore(" in ctrl_cpp

@@ -8,6 +8,8 @@
 #include "Dialogue/CWDialogueSession.h"
 #include "Dialogue/CWDialogueTypes.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Interaction/CWInteractableActor.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
@@ -54,6 +56,23 @@ namespace
 		FLinearColor TagTextColor = FLinearColor(0.65f, 0.72f, 0.80f, 1.0f);
 	};
 
+	int32 EvaluateDialogueSkillScore(const UCWSpecialStatsComponent* Stats, FName StatOrSkillName)
+	{
+		if (!Stats || StatOrSkillName.IsNone())
+		{
+			return -1;
+		}
+		const FString S = StatOrSkillName.ToString();
+		if (S.Equals(TEXT("Strength"), ESearchCase::IgnoreCase)) return Stats->Strength * 10;
+		if (S.Equals(TEXT("Perception"), ESearchCase::IgnoreCase)) return Stats->Perception * 10;
+		if (S.Equals(TEXT("Endurance"), ESearchCase::IgnoreCase)) return Stats->Endurance * 10;
+		if (S.Equals(TEXT("Charisma"), ESearchCase::IgnoreCase)) return Stats->Charisma * 10;
+		if (S.Equals(TEXT("Intelligence"), ESearchCase::IgnoreCase)) return Stats->Intelligence * 10;
+		if (S.Equals(TEXT("Agility"), ESearchCase::IgnoreCase)) return Stats->Agility * 10;
+		if (S.Equals(TEXT("Luck"), ESearchCase::IgnoreCase)) return Stats->Luck * 10;
+		return Stats->GetDerivedSkill(StatOrSkillName);
+	}
+
 	FChoiceTheme ResolveChoiceTheme(
 		const FCWDialogueChoice& Choice,
 		bool bSceneMode,
@@ -61,6 +80,7 @@ namespace
 		bool bVisitedTopic,
 		int32 Tier,
 		int32 PlayerCoins,
+		const UCWSpecialStatsComponent* PlayerStats,
 		ACWHUD* HUD)
 	{
 		FChoiceTheme Theme;
@@ -180,9 +200,24 @@ namespace
 			}
 			else if (!SkillCN.IsEmpty() && CheckTargetVal > 0)
 			{
-				Theme.TagLabel = FString::Printf(TEXT("%s %d"), *SkillCN, CheckTargetVal);
-				Theme.TagBgColor = FLinearColor(0.26f, 0.18f, 0.05f, 0.95f);
-				Theme.TagTextColor = FLinearColor(1.0f, 0.82f, 0.34f, 1.0f);
+				const int32 CurScore = EvaluateDialogueSkillScore(PlayerStats, Choice.RequiredStatName);
+				if (CurScore >= 0)
+				{
+					const bool bWillPass = (CurScore >= CheckTargetVal);
+					Theme.TagLabel = FString::Printf(TEXT("%s %d/%d"), *SkillCN, CurScore, CheckTargetVal);
+					Theme.TagBgColor = bWillPass
+						? FLinearColor(0.08f, 0.24f, 0.14f, 0.95f)
+						: FLinearColor(0.30f, 0.14f, 0.06f, 0.95f);
+					Theme.TagTextColor = bWillPass
+						? FLinearColor(0.46f, 0.96f, 0.62f, 1.0f)
+						: FLinearColor(1.0f, 0.64f, 0.34f, 1.0f);
+				}
+				else
+				{
+					Theme.TagLabel = FString::Printf(TEXT("%s %d"), *SkillCN, CheckTargetVal);
+					Theme.TagBgColor = FLinearColor(0.26f, 0.18f, 0.05f, 0.95f);
+					Theme.TagTextColor = FLinearColor(1.0f, 0.82f, 0.34f, 1.0f);
+				}
 			}
 			else
 			{
@@ -691,6 +726,7 @@ void UCWDialogueController::BuildPresentationModel(
 	const int32 VisibleCount = FMath::Min(TotalChoices - HUD->DialogueScrollOffset, MaxVisible);
 
 	int32 PlayerCoins = 0;
+	const UCWSpecialStatsComponent* PlayerStats = nullptr;
 	if (UWorld* World = HUD->GetWorld())
 	{
 		if (const ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
@@ -699,6 +735,13 @@ void UCWDialogueController::BuildPresentationModel(
 			{
 				PlayerCoins = GM->WorldState->GetItemCount(
 					FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")));
+			}
+		}
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (const APawn* PlayerPawn = PC->GetPawn())
+			{
+				PlayerStats = PlayerPawn->FindComponentByClass<UCWSpecialStatsComponent>();
 			}
 		}
 	}
@@ -731,7 +774,7 @@ void UCWDialogueController::BuildPresentationModel(
 		FString DisabledReason;
 		const bool bEnabled = bSceneMode || !Session || Session->CanChooseOption(Choice, DisabledReason);
 		FChoiceTheme Theme = ResolveChoiceTheme(
-			Choice, bSceneMode, SceneTag, bVisitedTopic, Tier, PlayerCoins, HUD);
+			Choice, bSceneMode, SceneTag, bVisitedTopic, Tier, PlayerCoins, PlayerStats, HUD);
 		if (!bEnabled)
 		{
 			Theme.ButtonBgTint = FLinearColor(0.76f, 0.72f, 0.72f, 0.78f);
