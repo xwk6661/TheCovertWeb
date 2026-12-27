@@ -153,6 +153,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dialogue|Runtime")
 	FString GetCurrentDialogueFullText() const;
 
+	/** @brief 若当前会话正展示冷启动兜底开场白且玩家尚未推进话题，当异步微树抵达时无感热刷新开场白 */
+	bool TryRefreshFromLiveMicroTree();
+
 	/** @brief 终止当前会话 */
 	UFUNCTION(BlueprintCallable, Category = "Dialogue|Runtime")
 	void EndSession();
@@ -189,4 +192,7 @@ private:
 
 	TWeakObjectPtr<ACWNPCCharacter> CachedNPC;
 	TWeakObjectPtr<APawn> CachedPlayer;
+
+	/** @brief 本次会话开场是否因微树尚未预热完毕而暂用了兜底文案（允许首轮无感热替换为 LLM 开场白） */
+	bool bOpeningFromColdFallback = false;
 };

@@ -23,6 +23,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWLog.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
+#include "Dialogue/CWDialogueSession.h"
 #include "Dialogue/CWLLMTransportClient.h"
 #include "Dialogue/CWSemanticProvider.h"
 #include "Interaction/CWActionValidator.h"
@@ -38,6 +39,8 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
+#include "TimerManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
@@ -68,6 +71,10 @@ void UCWNPCStrategyService::Initialize(FSubsystemCollectionBase& Collection)
 }
 void UCWNPCStrategyService::Deinitialize()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ProximityPrebakeTimerHandle);
+	}
 	CancelAllInFlightForLoad();
 	if (BoundSimulation.IsValid())
 	{
@@ -84,6 +91,102 @@ void UCWNPCStrategyService::OnWorldBeginPlay(UWorld& InWorld)
 		if (GM->WorldSimulation)
 		{
 			BindToWorldSimulation(GM->WorldSimulation);
+		}
+	}
+
+	// 仅在交互式游玩世界开启靠近预热定时器（无头基准/探针/自动化会话跳过以保持确定性）
+	const TCHAR* Cmd = FCommandLine::Get();
+	bool bIsAutomated = IsRunningCommandlet() || GIsAutomationTesting || FApp::IsUnattended();
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(Cmd, TEXT("cwbench")) || FParse::Param(Cmd, TEXT("aiwbench")) ||
+		FParse::Param(Cmd, TEXT("cwsceneprobe")) || FParse::Param(Cmd, TEXT("cwcombatprobe")) ||
+		FParse::Param(Cmd, TEXT("cwsandboxprobe")) || FParse::Param(Cmd, TEXT("cwminimalprobe")))
+	{
+		bIsAutomated = true;
+	}
+#endif
+	if (!bIsAutomated && InWorld.IsGameWorld())
+	{
+		InWorld.GetTimerManager().SetTimer(
+			ProximityPrebakeTimerHandle,
+			this,
+			&UCWNPCStrategyService::TickProximityMicroTreePrewarm,
+			1.25f,
+			true,
+			1.0f);
+	}
+}
+
+void UCWNPCStrategyService::TickProximityMicroTreePrewarm()
+{
+	UWorld* World = GetWorld();
+	if (!World || EventSuppressDepth > 0 || GetCognitiveMode() != ECWCognitiveMode::LiveLLM)
+	{
+		return;
+	}
+	// 预留至少 2 个并发槽给高优先级的按 E 刷新与策略重规划
+	if (InFlightDialoguePrebakes.Num() >= 2)
+	{
+		return;
+	}
+	ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>();
+	UCWLLMTransportClient* Transport = (GM && GM->SemanticProvider) ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
+	if (!Transport || !Transport->HasConfiguredApiKey() || IsCircuitOpenForNewRequests(World->GetTimeSeconds()))
+	{
+		return;
+	}
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this);
+	if (!PlayerPawn || !Spatial)
+	{
+		return;
+	}
+
+	const FVector PlayerLoc = PlayerPawn->GetActorLocation();
+	TArray<ACWNPCCharacter*> NearbyNPCs;
+	Spatial->QueryNPCsInRadius(PlayerLoc, 1200.0f, NearbyNPCs, true);
+	if (NearbyNPCs.Num() == 0)
+	{
+		return;
+	}
+
+	// 若玩家当前正在和某位 NPC 对话，不打扰后台带宽
+	for (ACWNPCCharacter* N : NearbyNPCs)
+	{
+		if (N && N->DialogueSession && !N->DialogueSession->bIsEnded)
+		{
+			return;
+		}
+	}
+
+	NearbyNPCs.Sort([&PlayerLoc](const ACWNPCCharacter& A, const ACWNPCCharacter& B)
+	{
+		return FVector::DistSquared2D(A.GetActorLocation(), PlayerLoc) <
+			FVector::DistSquared2D(B.GetActorLocation(), PlayerLoc);
+	});
+
+	for (ACWNPCCharacter* Cand : NearbyNPCs)
+	{
+		if (!Cand || Cand->IsDead() || Cand->IsCombatActive())
+		{
+			continue;
+		}
+		const UCWNPCCognitiveComponent* Cog = Cand->GetCognitiveComponent();
+		if (!Cog)
+		{
+			continue;
+		}
+		const bool bNeedsWarm = Cog->IsDialogueDirty()
+			|| !Cog->GetCachedMicroTree().HasValidOpening()
+			|| !Cog->GetCachedMicroTree().HasNodes();
+		if (!bNeedsWarm)
+		{
+			continue;
+		}
+		if (RequestDualChannelMicroTreeForNPC(Cand, TEXT("ProximityPrewarm"), 5))
+		{
+			// 每次定时器仅预热距离最近的 1 名待刷新 NPC，平滑分摊并发
+			break;
 		}
 	}
 }
@@ -355,7 +458,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 	TWeakObjectPtr<UCWNPCCognitiveComponent> WeakCog(Cog);
 	const FName CapturedNPCID = NPC->NPCID;
 
-	auto LaunchChannel2 = [WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, CurrentOpeningHash, CurrentStateHash, CapturedEpoch, Priority, TriggerReason](
+	auto LaunchChannel2 = [WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, Priority, TriggerReason](
 		const FString& FrozenOpening, ECWEmotion FrozenMood)
 	{
 		if (!WeakSvc.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid())
@@ -368,11 +471,16 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 		const UCWWorldState* InnerWS = InnerGM ? InnerGM->WorldState : nullptr;
 		const UCWContentRegistrySubsystem* InnerReg = UCWContentRegistrySubsystem::Get(W);
 		UCWLLMTransportClient* InnerTransport = (InnerGM && InnerGM->SemanticProvider) ? InnerGM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
-		if (!InnerWS || !InnerReg || !InnerTransport || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+		if (!InnerWS || !InnerReg || !InnerTransport)
 		{
 			WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
 			return;
 		}
+
+		// 发起通道 2 前即时采样最新状态指纹与 Epoch，避免通道 1 耗时期间悬赏/关系并发落地引发无谓的 state_hash_drifted
+		const uint32 Ch2OpeningHash = FCWMicroTreeEngine::ComputeChannel1OpeningHash(WeakNPC.Get(), InnerWS, InnerReg);
+		const uint32 Ch2StateHash = FCWMicroTreeEngine::ComputeChannel2RelevantStateHash(Ch2OpeningHash, WeakNPC.Get(), InnerWS, InnerReg);
+		const uint32 Ch2Epoch = WeakCog->GetCognitiveEpochUnsigned();
 
 		FCWMicroTreeDynamicAllowlist Allowlist;
 		FString SysPrompt2, UserPrompt2;
@@ -385,8 +493,8 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 
 		++WeakSvc->TotalLLMCallsThisSession;
 		FCWLLMCompletionOptions Opts2;
-		Opts2.TimeoutSecOverride = 10.0f;
-		Opts2.MaxTokensOverride = 768;
+		Opts2.TimeoutSecOverride = 12.0f;
+		Opts2.MaxTokensOverride = 2048;
 		Opts2.TemperatureOverride = 0.25f;
 		Opts2.TraceTag = FString::Printf(TEXT("MT-CH2-%s"), *CapturedNPCID.ToString());
 		Opts2.ResponseSchemaName = TEXT("cw_micro_tree_v2");
@@ -399,7 +507,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 			SysPrompt2,
 			UserPrompt2,
 			Opts2,
-			[WeakSvc, WeakNPC, WeakCog, DedupKey, Allowlist, FrozenOpening, FrozenMood, CurrentOpeningHash, CurrentStateHash, CapturedEpoch](
+			[WeakSvc, WeakNPC, WeakCog, DedupKey, Allowlist, FrozenOpening, FrozenMood, Ch2OpeningHash, Ch2StateHash, Ch2Epoch](
 				const FGuid&, bool bHttpOk, int32, int32, const FString& RawContent)
 			{
 				if (WeakSvc.IsValid())
@@ -424,10 +532,10 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 					RawContent,
 					FrozenOpening,
 					FrozenMood,
-					CurrentOpeningHash,
-					CurrentStateHash,
+					Ch2OpeningHash,
+					Ch2StateHash,
 					LiveStateHash,
-					CapturedEpoch,
+					Ch2Epoch,
 					WeakCog->GetCognitiveEpochUnsigned(),
 					W2->GetTimeSeconds(),
 					Allowlist,
@@ -437,6 +545,12 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 				{
 					WeakCog->SetCachedMicroTree(Verdict.CompiledTree);
 					WeakSvc->RecordLLMSuccess();
+					UE_LOG(LogCW, Log, TEXT("[MicroTree] 通道 2 编译通过 NPC=%s (Nodes=%d, Degraded=%d)"),
+						*Allowlist.NPCID.ToString(), Verdict.AcceptedNodeCount, Verdict.DegradedBadLeafCount);
+					if (WeakNPC->DialogueSession)
+					{
+						WeakNPC->DialogueSession->TryRefreshFromLiveMicroTree();
+					}
 				}
 				else
 				{
@@ -468,7 +582,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 	++TotalLLMCallsThisSession;
 	FCWLLMCompletionOptions Opts1;
 	Opts1.TimeoutSecOverride = 8.0f;
-	Opts1.MaxTokensOverride = 180;
+	Opts1.MaxTokensOverride = 512;
 	Opts1.TemperatureOverride = 0.3f;
 	Opts1.TraceTag = FString::Printf(TEXT("MT-CH1-%s"), *CapturedNPCID.ToString());
 	Opts1.ResponseSchemaName = TEXT("cw_npc_opening_v2");
@@ -481,10 +595,10 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 		SysPrompt1,
 		UserPrompt1,
 		Opts1,
-		[WeakSvc, WeakCog, DedupKey, CapturedEpoch, ConcealedNames, LaunchChannel2](
+		[WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, CurrentOpeningHash, CapturedEpoch, ConcealedNames, LaunchChannel2](
 			const FGuid&, bool bHttpOk, int32, int32, const FString& RawContent)
 		{
-			if (!bHttpOk || !WeakSvc.IsValid() || !WeakCog.IsValid() || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+			if (!bHttpOk || !WeakSvc.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid() || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
 			{
 				if (WeakSvc.IsValid()) { WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey); }
 				return;
@@ -498,6 +612,17 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 				WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
 				return;
 			}
+
+			// 通道 1 校验通过即刻独立落盘，绝不因通道 2 失败而连坐作废；并热刷新正在打开的冷启动对话
+			const double NowWTime = WeakSvc->GetWorld() ? WeakSvc->GetWorld()->GetTimeSeconds() : 0.0;
+			WeakCog->SetCachedMicroTreeOpening(CapturedNPCID, CleanOpening, CleanMood, CurrentOpeningHash, CapturedEpoch, NowWTime);
+			WeakSvc->RecordLLMSuccess();
+			UE_LOG(LogCW, Log, TEXT("[MicroTree] 通道 1 开场白就绪 NPC=%s"), *CapturedNPCID.ToString());
+			if (WeakNPC->DialogueSession)
+			{
+				WeakNPC->DialogueSession->TryRefreshFromLiveMicroTree();
+			}
+
 			LaunchChannel2(CleanOpening, CleanMood);
 		});
 	return true;

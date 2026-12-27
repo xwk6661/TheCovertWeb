@@ -801,7 +801,8 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 		TEXT("%s\n"
 			"Channel 1 (Pure NPC Perspective Opening):\n"
 			"Speak ONLY from NPCLocalBeliefs, TimelessPersona, RelationNotes, and PlayerOvertState.\n"
-			"NEVER guess hidden items, unwitnessed crimes, or private player secrets. Output pure Simplified Chinese (1-2 sentences, <=60 chars) with zero English IDs."),
+			"NEVER guess hidden items, unwitnessed crimes, private player secrets, or unmentioned weather (e.g. snowstorms).\n"
+			"Output compact single-line JSON in natural Simplified Chinese (1-2 sentences, <=55 chars) with zero English IDs."),
 		*RoleBrief);
 
 	// Channel 1 strict json_schema
@@ -932,13 +933,14 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	OutSystemPrompt = TEXT(
 		"Channel 2 (Player-Side Incremental Micro-Tree):\n"
 		"Given read-only npc_already_said_opening, PlayerRelevantItems (1-4 items), PlayerCoins, PlayerKnowledge, and NPCAuthorizedGrants,\n"
-		"generate 2-4 concise Simplified Chinese player dialogue options (kind=\"ask\" for inquiry with empty effects; kind=\"commit\" for real state-changing actions).\n"
+		"generate 2-3 crisp Simplified Chinese player dialogue options (1-2 kind=\"ask\" for inquiry with empty effects; 1-2 kind=\"commit\" for real state-changing actions).\n"
 		"Strict Rules:\n"
-		"1. Every player_text <= 24 Chinese chars; zero English IDs or markdown in any player-facing text.\n"
+		"1. Every player_text <= 24 Chinese chars; keep on_success_line <= 45 Chinese chars; zero English IDs or markdown in any player-facing text.\n"
 		"2. NEVER invent items outside PlayerRelevantItems / NPCAuthorizedGrants / Item_PlayerCoins.\n"
 		"3. NEVER promise unfulfilled future perks (discounts later, meet at midnight, etc.).\n"
 		"4. At most 1 commit node may include a skill check with up to 2 short pre-baked on_fail_recovery options (0ms fallback).\n"
-		"5. ModifyTrust int_value must be within [-20, 20]. WriteBelief must NEVER use Truth.* keys.");
+		"5. ModifyTrust int_value must be non-zero within [-20, 20]; TransferItem int_value must be >= 1; WriteBelief must NEVER use Truth.* keys.\n"
+		"6. Output compact single-line JSON with no extra indentation or blank lines.");
 
 	// 动态组装 json_schema，在传输解码层锁死合法枚举
 	const TArray<FString> AllowedOps = {

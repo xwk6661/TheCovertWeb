@@ -81,3 +81,22 @@ def test_phase2_unified_propagation_and_lazy_dirty_debounce() -> None:
     assert "TargetCog->MarkDialogueDirty();" in strat_cpp
     assert "SourceStateHash == CurrentStateHash" in strat_cpp
     assert "PerNPCMicroTreeCooldownSec" in strat_cpp
+
+
+def test_phase2_micro_tree_token_budget_decoupled_cache_and_proximity_prewarm() -> None:
+    strat_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
+    sess_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    transport_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWLLMTransportClient.cpp")
+
+    # Channel 2 budget must be >= 1536 (768 caused mid-JSON truncation with thinking models)
+    m_ch2 = re.search(r"Opts2\.MaxTokensOverride\s*=\s*(\d+)", strat_cpp)
+    assert m_ch2 and int(m_ch2.group(1)) >= 1536, "Channel 2 MaxTokensOverride must be >= 1536 to prevent JSON truncation"
+    m_ch1 = re.search(r"Opts1\.MaxTokensOverride\s*=\s*(\d+)", strat_cpp)
+    assert m_ch1 and int(m_ch1.group(1)) >= 384, "Channel 1 MaxTokensOverride must leave headroom for thinking models"
+
+    # Channel 1 must cache independently of Channel 2, hot-refresh open cold dialogue, and proximity prewarm must exist
+    assert "SetCachedMicroTreeOpening(" in strat_cpp
+    assert "TryRefreshFromLiveMicroTree(" in strat_cpp
+    assert "TryRefreshFromLiveMicroTree(" in sess_cpp
+    assert "TickProximityMicroTreePrewarm(" in strat_cpp
+    assert "finish_reason" in transport_cpp

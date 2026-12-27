@@ -104,6 +104,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	MenuStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	ActiveTopicEmotion = ECWEmotion::Calm;
+	bOpeningFromColdFallback = false;
 	ConversationHistory.Reset();
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
@@ -122,8 +123,10 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	const FCWSceneNPCSpec* StartSpec = (InNPC && StartReg) ? StartReg->FindNPCSpec(InNPC->NPCID) : nullptr;
 	const FName StartFaction = StartSpec ? StartSpec->FactionTag : FName();
 
-	// 若后台微树脏且处于实时模式，顺手按状态指纹防抖检查一次异步刷新（不阻塞当前 0ms 打开）
-	if (Cog && Cog->IsDialogueDirty() && StartWorld)
+	// 若后台微树脏或尚未完成双通道预热，顺手按状态指纹防抖发起异步刷新（不阻塞当前 0ms 打开）
+	if (Cog &&
+		(Cog->IsDialogueDirty() || !Cog->GetCachedMicroTree().HasValidOpening() || !Cog->GetCachedMicroTree().HasNodes()) &&
+		StartWorld)
 	{
 		if (UCWNPCStrategyService* StrategySvc = StartWorld->GetSubsystem<UCWNPCStrategyService>())
 		{
@@ -183,6 +186,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	else
 	{
 		OpeningLine = ResolveDynamicOpeningText();
+		bOpeningFromColdFallback = !bHasFreshCausalGreeting;
 	}
 
 	TryDeliverProactiveGiftOnOpen(InNPC, StartWorld, StartGM, StartReg, OpeningLine);
@@ -468,6 +472,7 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	UCWSpecialStatsComponent* PlayerStats = CachedPlayer.IsValid() ? CachedPlayer->FindComponentByClass<UCWSpecialStatsComponent>() : nullptr;
 
 	const FString NPCSpeakerName = (NPC && !NPC->DisplayName.IsEmpty()) ? NPC->DisplayName.ToString() : TEXT("对方");
+	bOpeningFromColdFallback = false;
 	AppendHistoryEntry(TEXT("你"), Choice.ChoiceText.ToString(), ECWEmotion::Calm, true);
 
 	if (GM && !GM->TextAssembler)
@@ -580,6 +585,46 @@ FString UCWDialogueSession::GetCurrentDialogueFullText() const
 		: ResolveDynamicOpeningText();
 }
 
+bool UCWDialogueSession::TryRefreshFromLiveMicroTree()
+{
+	if (bIsEnded || !bOpeningFromColdFallback || ConversationHistory.Num() > 1)
+	{
+		return false;
+	}
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+	if (!NPC || !Cog || !Cog->GetCachedMicroTree().HasValidOpening())
+	{
+		return false;
+	}
+
+	const FString LiveOpening = Cog->GetCachedMicroTree().OpeningLine.TrimStartAndEnd();
+	if (LiveOpening.IsEmpty())
+	{
+		return false;
+	}
+
+	ActiveTopicResponseText = LiveOpening;
+	ActiveTopicEmotion = Cog->GetCachedMicroTree().OpeningMood;
+	bHasActiveTopicResponse = true;
+	bOpeningFromColdFallback = false;
+
+	if (ConversationHistory.Num() == 1 && !ConversationHistory[0].bIsPlayerLine)
+	{
+		ConversationHistory[0].LineText = LiveOpening;
+		ConversationHistory[0].Emotion = ActiveTopicEmotion;
+	}
+	else if (ConversationHistory.Num() == 0)
+	{
+		AppendHistoryEntry(
+			!NPC->DisplayName.IsEmpty() ? NPC->DisplayName.ToString() : TEXT("对方"),
+			LiveOpening,
+			ActiveTopicEmotion,
+			false);
+	}
+	return true;
+}
+
 void UCWDialogueSession::EndSession()
 {
 	if (bIsEnded)
@@ -587,6 +632,7 @@ void UCWDialogueSession::EndSession()
 		return;
 	}
 	bIsEnded = true;
+	bOpeningFromColdFallback = false;
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
 	MenuStack.Reset();

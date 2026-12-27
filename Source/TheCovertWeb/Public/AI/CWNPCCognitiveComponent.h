@@ -92,6 +92,13 @@ public:
 	const FCWDialogueMicroTree& GetCachedMicroTree() const { return CachedMicroTree; }
 	FCWDialogueMicroTree& GetMutableCachedMicroTree() { return CachedMicroTree; }
 	bool HasValidMicroTree() const { return CachedMicroTree.HasValidOpening() || CachedMicroTree.HasNodes(); }
+	void SetCachedMicroTreeOpening(
+		FName NPCID,
+		const FString& OpeningLine,
+		ECWEmotion OpeningMood,
+		uint32 OpeningBeliefHash,
+		uint32 SnapshotEpoch,
+		double WorldTime);
 	void SetCachedMicroTree(const FCWDialogueMicroTree& InTree);
 	void MarkDialogueDirty() { bDialogueDirty = true; }
 	void ClearDialogueDirty() { bDialogueDirty = false; }

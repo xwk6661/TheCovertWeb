@@ -266,5 +266,10 @@ private:
 		const FString& RawJson,
 		const FString& Summary);
 
+	/** @brief 定时靠近预热：玩家走近未缓存/脏状态的 NPC 时后台静默预烘双通道微树，消除首轮按 E 冷启动 */
+	void TickProximityMicroTreePrewarm();
+
+	FTimerHandle ProximityPrebakeTimerHandle;
+
 	ACWNPCCharacter* FindNPCByID(FName TargetNPCID) const;
 };

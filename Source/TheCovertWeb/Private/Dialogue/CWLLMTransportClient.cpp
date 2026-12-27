@@ -629,6 +629,7 @@ void UCWLLMTransportClient::StartHttpAttempt(FQueuedCompletionRequest PendingReq
 			const int32 ElapsedMs = FMath::RoundToInt((FPlatformTime::Seconds() - SharedReq->FirstEnqueueSec) * 1000.0);
 			const int32 HttpCode = Resp.IsValid() ? Resp->GetResponseCode() : -1;
 			FString RawContent;
+			FString FinishReason = TEXT("unknown");
 			bool bOk = false;
 
 			if (bConnectedSuccessfully && Resp.IsValid() && EHttpResponseCodes::IsOk(HttpCode))
@@ -641,6 +642,14 @@ void UCWLLMTransportClient::StartHttpAttempt(FQueuedCompletionRequest PendingReq
 					if (RespObj->TryGetArrayField(TEXT("choices"), ChoicesArr) && ChoicesArr && ChoicesArr->Num() > 0)
 					{
 						TSharedPtr<FJsonObject> FirstChoice = (*ChoicesArr)[0]->AsObject();
+						if (FirstChoice.IsValid())
+						{
+							FString ParsedReason;
+							if (FirstChoice->TryGetStringField(TEXT("finish_reason"), ParsedReason) && !ParsedReason.IsEmpty())
+							{
+								FinishReason = ParsedReason;
+							}
+						}
 						const TSharedPtr<FJsonObject>* MsgObj = nullptr;
 						if (FirstChoice.IsValid() && FirstChoice->TryGetObjectField(TEXT("message"), MsgObj) && MsgObj)
 						{
@@ -651,6 +660,11 @@ void UCWLLMTransportClient::StartHttpAttempt(FQueuedCompletionRequest PendingReq
 							}
 						}
 					}
+				}
+				if (FinishReason.Equals(TEXT("length"), ESearchCase::IgnoreCase))
+				{
+					UE_LOG(LogCW, Warning, TEXT("[LLMTransport] [%s] 响应触发 finish_reason=length 截断 (MaxTok=%d, Len=%d)"),
+						*SafeTag, SharedReq->Options.MaxTokensOverride > 0 ? SharedReq->Options.MaxTokensOverride : WeakThis->DefaultMaxTokens, RawContent.Len());
 				}
 			}
 			else
@@ -698,13 +712,14 @@ void UCWLLMTransportClient::StartHttpAttempt(FQueuedCompletionRequest PendingReq
 			}
 
 			WriteInteractionTrace(FString::Printf(
-				TEXT("[%s-RESP] ReqId=%s | HTTP=%d | Elapsed=%dms | Ok=%s | Content=%s"),
+				TEXT("[%s-RESP] ReqId=%s | HTTP=%d | Finish=%s | Elapsed=%dms | Ok=%s | Content=%s"),
 				*SafeTag,
 				*ReqId.ToString(EGuidFormats::Short),
 				HttpCode,
+				*FinishReason,
 				ElapsedMs,
 				bOk ? TEXT("true") : TEXT("false"),
-				*RawContent.Left(800)));
+				*RawContent.Left(1600)));
 
 			// 先释放并发槽并推进下一条排队请求，再通知调用方
 			WeakThis->PumpRequestQueue();

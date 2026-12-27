@@ -234,6 +234,36 @@ void UCWNPCCognitiveComponent::ClearSerializedMicroTreeJson()
 	CachedMicroTree.Reset();
 }
 
+void UCWNPCCognitiveComponent::SetCachedMicroTreeOpening(
+	FName NPCID,
+	const FString& OpeningLine,
+	ECWEmotion OpeningMood,
+	uint32 OpeningBeliefHash,
+	uint32 SnapshotEpoch,
+	double WorldTime)
+{
+	if (OpeningLine.TrimStartAndEnd().IsEmpty())
+	{
+		return;
+	}
+	const bool bOpeningContextChanged =
+		(CachedMicroTree.OpeningBeliefHash != 0 && CachedMicroTree.OpeningBeliefHash != OpeningBeliefHash) ||
+		(CachedMicroTree.SnapshotEpoch != 0 && CachedMicroTree.SnapshotEpoch != SnapshotEpoch);
+	if (bOpeningContextChanged)
+	{
+		CachedMicroTree.Nodes.Reset();
+		CachedMicroTree.SourceStateHash = 0;
+	}
+	CachedMicroTree.NPCID = NPCID;
+	CachedMicroTree.OpeningLine = OpeningLine.TrimStartAndEnd();
+	CachedMicroTree.OpeningMood = OpeningMood;
+	CachedMicroTree.OpeningBeliefHash = OpeningBeliefHash;
+	CachedMicroTree.SnapshotEpoch = SnapshotEpoch;
+	CachedMicroTree.GeneratedWorldTime = WorldTime;
+	// 仅通道 1 落盘时保持 bDialogueDirty = true，直至通道 2 微树节点也编译落盘后再清脏
+	SerializedDialogueMicroTreeJson = FCWMicroTreeEngine::SerializeMicroTreeToJson(CachedMicroTree);
+}
+
 void UCWNPCCognitiveComponent::SetCachedMicroTree(const FCWDialogueMicroTree& InTree)
 {
 	CachedMicroTree = InTree;
