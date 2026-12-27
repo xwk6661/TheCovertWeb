@@ -561,5 +561,126 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 		return true;
 	});
 
+	// P2-06: 微树交付即刻收敛任务 + 新旧菜单零重影去重 + 商店成交台词防被 R40 劫持
+	OutReport.RunCase(TEXT("P2-06_MicroTreeConvergenceMenuDedupAndTradeLine"), [&H](FString& OutDetail) -> bool
+	{
+		ACWNPCCharacter* Toma = H.FindNPC(FName(TEXT("NPC_InnkeeperToma")));
+		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
+		if (!Toma || !Sera || !H.WS() || !H.Sim() || !H.Reg() || !H.PlayerChar)
+		{
+			OutDetail = TEXT("Missing Toma/Sera or harness state");
+			return false;
+		}
+
+		// 1. 托马商店购买精钢开锁工具：必须说“银货两讫…”，绝不可命中通用兜底 R40“此间事态未明”
+		if (!Toma->DialogueSession) { Toma->InitializeDialogue(); }
+		Toma->DialogueSession->StartSession(Toma, H.PlayerChar);
+		Toma->DialogueSession->EnterSubmenu(ECWDialogueMenuLevel::EvidenceAndActions);
+		const TArray<FCWDialogueChoice> TomaSec = Toma->DialogueSession->GetAvailableChoices();
+		const int32 BuyLockpickIdx = TomaSec.IndexOfByPredicate([](const FCWDialogueChoice& C)
+		{
+			return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_LockpickSet"));
+		});
+		if (BuyLockpickIdx == INDEX_NONE || !Toma->DialogueSession->ChooseOption(BuyLockpickIdx))
+		{
+			OutDetail = TEXT("Failed to buy Item_LockpickSet from Toma");
+			return false;
+		}
+		const FString TomaReply = Toma->DialogueSession->GetCurrentDialogueFullText();
+		if (TomaReply.Contains(TEXT("此间事态未明")) || !TomaReply.Contains(TEXT("银货两讫")) || !TomaReply.Contains(TEXT("账本结算")))
+		{
+			OutDetail = FString::Printf(TEXT("Toma trade line hijacked or missing receipt: %s"), *TomaReply);
+			return false;
+		}
+		Toma->DialogueSession->EndSession();
+
+		// 2. 玩家持有走私清热草药箱，给塞拉装配实时 v2 微树 -> 验证菜单彻底消除 v1 Anchor / Dyn_AskStatus / 重复交付 Hook
+		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
+		const FCWMicroTreeDynamicAllowlist SeraAllow = FCWMicroTreeEngine::BuildDynamicAllowlist(Sera, H.WS(), H.Reg());
+		const uint32 OpenH = FCWMicroTreeEngine::ComputeChannel1OpeningHash(Sera, H.WS(), H.Reg());
+		const uint32 StateH = FCWMicroTreeEngine::ComputeChannel2RelevantStateHash(OpenH, Sera, H.WS(), H.Reg());
+		const uint32 Epoch = Sera->GetCognitiveComponent()->GetCognitiveEpochUnsigned();
+		const FString SeraLiveTreeJson = TEXT(R"({
+			"nodes": [
+				{
+					"node_id": "sera_ask_shortage",
+					"kind": "ask",
+					"player_text": "药棚缺草药，现在情况究竟如何？",
+					"on_success_line": "清热草药快见底了，再补不上来病棚撑不过明早。",
+					"on_success_mood": "Defensive",
+					"on_success_effects": []
+				},
+				{
+					"node_id": "sera_commit_herbs",
+					"kind": "commit",
+					"player_text": "我这里正好有一箱清热草药。",
+					"required_item_id": "Item_SmuggledHerbs",
+					"on_success_line": "太好了！这批清热草药救了河湾病棚的大急！",
+					"on_success_mood": "Cooperative",
+					"on_success_effects": [
+						{"op":"TransferItem","source_id":"Player","target_id":"NPC_HerbalistSera","item_or_key_id":"Item_SmuggledHerbs","string_value":"","int_value":1},
+						{"op":"ModifyTrust","source_id":"Player","target_id":"NPC_HerbalistSera","item_or_key_id":"","string_value":"","int_value":15}
+					]
+				}
+			]
+		})");
+		const FCWMicroTreeVerifyResult V = FCWMicroTreeEngine::VerifyAndCompileMicroTree(
+			SeraLiveTreeJson, TEXT("这药棚正缺救命的清热草药，你箱子里可有带？"), ECWEmotion::Cooperative,
+			OpenH, StateH, StateH, Epoch, Epoch, 30.0, SeraAllow, H.WS(), H.Reg());
+		if (!V.bAccepted || V.AcceptedNodeCount != 2)
+		{
+			OutDetail = FString::Printf(TEXT("Sera live micro-tree failed compile: %s"), *FString::Join(V.RejectReasons, TEXT(";")));
+			return false;
+		}
+		Sera->GetCognitiveComponent()->SetCachedMicroTree(V.CompiledTree);
+		if (!Sera->DialogueSession) { Sera->InitializeDialogue(); }
+		Sera->DialogueSession->StartSession(Sera, H.PlayerChar);
+		const TArray<FCWDialogueChoice> SeraChoices = Sera->DialogueSession->GetAvailableChoices();
+		const bool bHasAnchor = SeraChoices.ContainsByPredicate([](const FCWDialogueChoice& C) { return C.ChoiceID.ToString().StartsWith(TEXT("Anchor_")); });
+		const bool bHasAskStatus = SeraChoices.ContainsByPredicate([](const FCWDialogueChoice& C) { return C.ChoiceID == FName(TEXT("Dyn_AskStatus")); });
+		const bool bHasDupDeliverHook = SeraChoices.ContainsByPredicate([](const FCWDialogueChoice& C) { return C.ChoiceID == FName(TEXT("Hook_Sera_DeliverHerbs")); });
+		const int32 CommitHerbsIdx = SeraChoices.IndexOfByPredicate([](const FCWDialogueChoice& C) { return C.ChoiceID == FName(TEXT("MicroCommit_sera_commit_herbs")); });
+		if (bHasAnchor || bHasAskStatus || bHasDupDeliverHook || CommitHerbsIdx == INDEX_NONE)
+		{
+			OutDetail = FString::Printf(TEXT("Menu dedup failed: Anchor=%d AskStatus=%d DupHook=%d CommitIdx=%d"),
+				bHasAnchor ? 1 : 0, bHasAskStatus ? 1 : 0, bHasDupDeliverHook ? 1 : 0, CommitHerbsIdx);
+			return false;
+		}
+
+		// 3. 点击微树拍板交草药 -> Q2_HerbShortage 立刻收敛 Resolved，区域补给同步 Restored，旧缺药信念清零，后续 Prompt 不再喊缺药
+		if (!Sera->DialogueSession->ChooseOption(CommitHerbsIdx))
+		{
+			OutDetail = TEXT("Failed to execute MicroCommit_sera_commit_herbs");
+			return false;
+		}
+		const FCWQuestRuntimeState* Q2State = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
+		const FString SupplyStatus = H.WS()->GetZoneFlag(FName(TEXT("Zone_HerbalistShed")), FName(TEXT("SupplyStatus")));
+		const bool bStillNeedsHerbs = H.WS()->IsNPCBeliefTrue(Sera->NPCID, FName(TEXT("Belief.Sera.NeedsHerbs")));
+		const bool bStillCritical = H.WS()->IsNPCBeliefTrue(Sera->NPCID, FName(TEXT("Belief.Sera.SupplyCritical")));
+		const FString SeraReply = Sera->DialogueSession->GetCurrentDialogueFullText();
+		if (!Q2State || Q2State->Lifecycle != ECWQuestLifecycle::Resolved ||
+			!SupplyStatus.Equals(TEXT("Restored"), ESearchCase::IgnoreCase) ||
+			bStillNeedsHerbs || bStillCritical ||
+			!SeraReply.Contains(TEXT("任务达成")))
+		{
+			OutDetail = FString::Printf(TEXT("MicroTree herb delivery did not converge Q2: Lifecycle=%d Supply=%s Needs=%d Crit=%d Reply=%s"),
+				Q2State ? static_cast<int32>(Q2State->Lifecycle) : -1, *SupplyStatus, bStillNeedsHerbs ? 1 : 0, bStillCritical ? 1 : 0, *SeraReply);
+			return false;
+		}
+
+		FString PostSys1, PostUser1;
+		TSharedPtr<FJsonObject> PostSchema1;
+		if (!FCWMicroTreeEngine::BuildChannel1OpeningRequest(Sera, H.WS(), H.Reg(), PostSys1, PostUser1, PostSchema1) ||
+			!PostUser1.Contains(TEXT("[已解决]")) || !PostUser1.Contains(TEXT("SupplyStatus=Restored")) ||
+			PostUser1.Contains(TEXT("Needs Herbs")))
+		{
+			OutDetail = FString::Printf(TEXT("Post-convergence Sera prompt still reflects shortage: %s"), *PostUser1);
+			return false;
+		}
+
+		OutDetail = TEXT("MicroTree herb delivery converged Q2 + synced ZoneFlag Restored + cleared shortage beliefs + deduped v1/v2 menu + fixed Toma trade line");
+		return true;
+	});
+
 	return OutReport.AllPassed();
 }

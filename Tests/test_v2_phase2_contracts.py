@@ -129,3 +129,18 @@ def test_phase2_framework_anti_fake_shop_grounded_context_and_check_feedback() -
     assert "账本结算" in sess_mt
     assert "检定" in sess_mt
     assert "EvaluateDialogueSkillScore(" in ctrl_cpp
+
+    # v1/v2 menu dedup, trade fallback protection, mid-dialogue overwrite guard, and state-based convergence
+    choices_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
+    internal_h = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    sess_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
+    strat_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
+    qweb_cpp = code_without_comments("Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp")
+
+    assert "MicroCommitCoveredItems" in choices_cpp
+    assert "if (!bHasLiveMicroTree && Reg && !bHostileLocked)" in choices_cpp
+    assert "bAllowGenericFallback && FallbackLine.IsEmpty()" in internal_h
+    assert "PostQuestConverged" in sess_cpp
+    assert "bSessionHasLiveNodes" in strat_cpp
+    assert "bInActiveDialogue" in strat_cpp
+    assert "BoundSimulation->SetZoneFlag(P.SubjectID, P.TagOrKey, P.ExpectedValue);" in qweb_cpp

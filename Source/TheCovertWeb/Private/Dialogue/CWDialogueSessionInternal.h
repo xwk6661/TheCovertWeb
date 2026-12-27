@@ -224,8 +224,10 @@ namespace CWDialogueHelper
 		if (GM && GM->TextAssembler)
 		{
 			const UCWWorldState* WS = ExplicitWS ? ExplicitWS : GM->WorldState;
+			// 若调用方已显式提供上下文兜底句（如交易成交/化验/挑拨），禁止命中通用冷冰冰兜底 R40（“此间事态未明”）覆盖上下文台词
+			const bool bUseGenericDefault = bAllowGenericFallback && FallbackLine.IsEmpty();
 			const FString Line = GM->TextAssembler->QueryContextualRuleLine(
-				NPCID, RuleTag, RelScore, DialogueState, bAllowGenericFallback, bOutMatchedConditional, WS);
+				NPCID, RuleTag, RelScore, DialogueState, bUseGenericDefault, bOutMatchedConditional, WS);
 			if (!Line.IsEmpty())
 			{
 				return Line;

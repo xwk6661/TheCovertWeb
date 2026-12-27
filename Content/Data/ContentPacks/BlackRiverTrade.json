@@ -2492,6 +2492,16 @@
               "TagOrKey": "Deal_BribeCharter"
             }
           ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ContainerHasItem", "SubjectID": "Pocket_NPC_CaptainVance", "TagOrKey": "Item_CaravanLedger", "Threshold": 1}
+          ]
+        },
+        {
+          "Predicates": [
+            {"Op": "EntityStateEquals", "SubjectID": "Gate_RiverBridge", "TagOrKey": "Opened", "ExpectedValue": "true"}
+          ]
         }
       ],
       "Objectives": [
@@ -2722,6 +2732,16 @@
               "ExpectedValue": "Restored"
             }
           ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ContainerHasTag", "SubjectID": "Pocket_NPC_HerbalistSera", "TagOrKey": "FeverCure", "Threshold": 1}
+          ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ContainerHasTag", "SubjectID": "Pocket_NPC_ApprenticeLina", "TagOrKey": "FeverCure", "Threshold": 1}
+          ]
         }
       ],
       "Objectives": [
@@ -2933,6 +2953,21 @@
             {"Op": "SkillCheckPassed", "SubjectID": "Player", "TagOrKey": "Hook_Vance_ExposeHaleSeal"},
             {"Op": "EntityRelationGE", "SubjectID": "NPC_CaptainVance", "TargetID": "Player", "Threshold": 25}
           ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ContainerHasItem", "SubjectID": "Pocket_NPC_CaptainVance", "TagOrKey": "Item_DockBribeNote", "Threshold": 1}
+          ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ContainerHasItem", "SubjectID": "Pocket_NPC_CaptainVance", "TagOrKey": "Item_TaxSealCopy", "Threshold": 1}
+          ]
+        },
+        {
+          "Predicates": [
+            {"Op": "EntityStateEquals", "SubjectID": "Gate_SmugglerPier", "TagOrKey": "Opened", "ExpectedValue": "true"}
+          ]
         }
       ],
       "Objectives": [
@@ -3135,6 +3170,12 @@
               "TagOrKey": "SupplyStatus",
               "ExpectedValue": "Restored"
             }
+          ]
+        },
+        {
+          "Predicates": [
+            {"Op": "ZoneControlledBy", "SubjectID": "Zone_CaravanCamp", "TargetID": "Faction.Lordship"},
+            {"Op": "GlobalFactPresent", "TagOrKey": "Fact.BlackRiver.Q2Settled"}
           ]
         }
       ],

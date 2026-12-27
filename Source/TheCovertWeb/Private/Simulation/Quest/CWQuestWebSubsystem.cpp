@@ -573,6 +573,19 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 				if (const FCWContentQuestFrameSpec* Frame = QuestFramesByID.Find(QID))
 				{
 					CommitOnConvergeWorldFacts(*Frame);
+					// 同步收敛声明中的单谓词正向 ZoneFlagEquals（确保无论经微树交付、静态钩子或潜行达成终局，区域状态标志均保持一致）
+					for (const FCWPredicateGroup& ResGroup : Frame->ResolutionPredicateGroups)
+					{
+						if (ResGroup.Predicates.Num() == 1)
+						{
+							const FCWStructuredPredicate& P = ResGroup.Predicates[0];
+							if (P.Op == ECWPredicateOp::ZoneFlagEquals && !P.bNegate &&
+								!P.SubjectID.IsNone() && !P.TagOrKey.IsNone() && !P.ExpectedValue.IsEmpty())
+							{
+								BoundSimulation->SetZoneFlag(P.SubjectID, P.TagOrKey, P.ExpectedValue);
+							}
+						}
+					}
 					for (const FCWContentBeliefUpdate& Upd : Frame->BeliefUpdatesOnResolve)
 					{
 						if (Upd.BeliefKey.IsNone())

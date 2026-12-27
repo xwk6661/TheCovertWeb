@@ -543,10 +543,22 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 					Reg2);
 				if (Verdict.bAccepted)
 				{
-					WeakCog->SetCachedMicroTree(Verdict.CompiledTree);
+					// 若玩家正在与该 NPC 对话且当前已有活跃微树节点，不从后台中途覆写（避免已问状态被静默重置）；
+					// 仅当会话未开启或节点为空（冷启动/刚完成任务收敛后清空）时直接热装填。
+					const bool bSessionHasLiveNodes = WeakNPC->DialogueSession
+						&& !WeakNPC->DialogueSession->bIsEnded
+						&& WeakCog->GetCachedMicroTree().HasNodes();
+					if (!bSessionHasLiveNodes)
+					{
+						WeakCog->SetCachedMicroTree(Verdict.CompiledTree);
+					}
+					else
+					{
+						WeakCog->MarkDialogueDirty();
+					}
 					WeakSvc->RecordLLMSuccess();
-					UE_LOG(LogCW, Log, TEXT("[MicroTree] 通道 2 编译通过 NPC=%s (Nodes=%d, Degraded=%d)"),
-						*Allowlist.NPCID.ToString(), Verdict.AcceptedNodeCount, Verdict.DegradedBadLeafCount);
+					UE_LOG(LogCW, Log, TEXT("[MicroTree] 通道 2 编译通过 NPC=%s (Nodes=%d, Degraded=%d, Deferred=%d)"),
+						*Allowlist.NPCID.ToString(), Verdict.AcceptedNodeCount, Verdict.DegradedBadLeafCount, bSessionHasLiveNodes ? 1 : 0);
 					if (WeakNPC->DialogueSession)
 					{
 						WeakNPC->DialogueSession->TryRefreshFromLiveMicroTree();
@@ -1124,8 +1136,20 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 			}
 			if (RelNPC)
 			{
-				PrebakeDialogueForNPC(RelNPC, NAME_None, EventDesc);
-				RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
+				const bool bInActiveDialogue = RelNPC->DialogueSession && !RelNPC->DialogueSession->bIsEnded;
+				if (bInActiveDialogue)
+				{
+					// 对话进行中仅标脏不抢跑发请求，防止抢在 QuestWeb->EvaluateAllActiveQuests() 收敛前烘焙出过期缺药/旧态台词
+					if (UCWNPCCognitiveComponent* RelCog = RelNPC->GetCognitiveComponent())
+					{
+						RelCog->MarkDialogueDirty();
+					}
+				}
+				else
+				{
+					PrebakeDialogueForNPC(RelNPC, NAME_None, EventDesc);
+					RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
+				}
 			}
 			return;
 		}

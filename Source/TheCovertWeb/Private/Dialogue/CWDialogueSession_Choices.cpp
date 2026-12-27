@@ -104,45 +104,36 @@ TArray<UCWDialogueSession::FCWDialogueTopicEntry> UCWDialogueSession::CollectAct
 	return Topics;
 }
 
-void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID) const
+namespace CWDialogueChoicesDetail
 {
-	ACWNPCCharacter* NPC = CachedNPC.Get();
-	const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
-	if (!Cog || !Cog->GetCachedMicroTree().HasNodes())
+	static void InspectLiveMicroTree(
+		const ACWNPCCharacter* NPC,
+		bool& bOutHasLiveMicroTree,
+		bool& bOutHasLiveMicroAsk,
+		TSet<FName>& OutCommitCoveredItems)
 	{
-		return;
-	}
-
-	// 抽屉 3（ask）与抽屉 4（commit）：ask 点击后置灰保留不销毁微树；commit 消耗后隐藏
-	for (const FCWMicroTreeNode& Node : Cog->GetCachedMicroTree().Nodes)
-	{
-		if (Node.bConsumed)
+		bOutHasLiveMicroTree = false;
+		bOutHasLiveMicroAsk = false;
+		OutCommitCoveredItems.Reset();
+		const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+		if (!Cog || !Cog->GetCachedMicroTree().HasNodes()) { return; }
+		bOutHasLiveMicroTree = true;
+		for (const FCWMicroTreeNode& N : Cog->GetCachedMicroTree().Nodes)
 		{
-			continue;
+			if (N.bConsumed) { continue; }
+			if (N.Kind == ECWMicroTreeNodeKind::Ask) { bOutHasLiveMicroAsk = true; }
+			else if (N.Kind == ECWMicroTreeNodeKind::Commit)
+			{
+				if (!N.RequiredItemID.IsNone()) { OutCommitCoveredItems.Add(N.RequiredItemID); }
+				for (const FCWMicroTreeEffect& E : N.OnSuccessEffects)
+				{
+					if (E.Op == ECWMicroTreePrimitiveOp::TransferItem && !E.ItemOrKeyID.IsNone())
+					{
+						OutCommitCoveredItems.Add(E.ItemOrKeyID);
+					}
+				}
+			}
 		}
-		if (!FilterTopicID.IsNone() && !Node.TopicQuestID.IsNone() && Node.TopicQuestID != FilterTopicID)
-		{
-			continue;
-		}
-		FCWDialogueChoice Opt;
-		const bool bIsCommit = (Node.Kind == ECWMicroTreeNodeKind::Commit);
-		Opt.ChoiceID = FName(*FString::Printf(
-			TEXT("%s%s"),
-			bIsCommit ? TEXT("MicroCommit_") : TEXT("MicroAsk_"),
-			*Node.NodeID.ToString()));
-		Opt.ChoiceText = FText::FromString(Node.PlayerText);
-		Opt.RequiredItemID = Node.RequiredItemID;
-		Opt.RequiredMinCoins = Node.RequiredMinCoins;
-		Opt.EffectiveCoinCost = Node.RequiredMinCoins;
-		Opt.RequiredAliveEntityID = Node.RequiredAliveEntityID;
-		Opt.RequiredStatName = Node.SkillName;
-		Opt.RequiredMinStatValue = 0; // 检定允许点击并触发成功或 0ms 预烘焙失败挽回分支
-		Opt.SkillCheckDC = Node.SkillCheckDC;
-		Opt.bIsVisited = (!bIsCommit && Node.bVisited);
-		Opt.Channel = (Node.SkillCheckDC > 0)
-			? ECWInteractionChannel::Channel2_AttributeCheck
-			: (bIsCommit ? ECWInteractionChannel::Channel3_EvidenceLeverage : ECWInteractionChannel::Channel1_NativeDirect);
-		OutChoices.Add(MoveTemp(Opt));
 	}
 }
 
@@ -160,9 +151,12 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildTopicChoices(FName TopicQuest
 	const FName NPCID = NPC->NPCID;
 
 	// 该话题下的微树打听项（抽屉 3）与拍板项（抽屉 4）
+	bool bHasLiveMicroTree = false, bUnusedHasAsk = false;
+	TSet<FName> MicroCommitCoveredItems;
+	CWDialogueChoicesDetail::InspectLiveMicroTree(NPC, bHasLiveMicroTree, bUnusedHasAsk, MicroCommitCoveredItems);
 	AppendMicroTreeChoices(Result, TopicQuestID);
 
-	// 该话题下的活跃任务钩子
+	// 该话题下的活跃任务钩子（若已被实时微树拍板节点覆盖同一交付物，则去重不再双份并排显示）
 	if (QuestWeb && WS)
 	{
 		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
@@ -170,6 +164,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildTopicChoices(FName TopicQuest
 		for (const FCWDynamicInteractionHook& Hook : Hooks)
 		{
 			if (!Hook.QuestID.IsNone() && Hook.QuestID != TopicQuestID) { continue; }
+			if (bHasLiveMicroTree && !Hook.RequiredItemOrFactID.IsNone() && MicroCommitCoveredItems.Contains(Hook.RequiredItemOrFactID))
+			{
+				continue;
+			}
 			const FString LabelKey = Hook.PlayerOptionLabel.ToString().TrimStartAndEnd();
 			if (!LabelKey.IsEmpty() && SeenLabels.Contains(LabelKey)) { continue; }
 			SeenLabels.Add(LabelKey);
@@ -189,8 +187,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildTopicChoices(FName TopicQuest
 		}
 	}
 
-	// 该话题下的策划关键锚点
-	if (Reg)
+	// 旧版 v1 静态锚点树：仅在无实时微树（离线/无头测试/冷启动兜底）时展示，杜绝与 v2 微树打听节点重复堆砌
+	if (!bHasLiveMicroTree && Reg)
 	{
 		if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPCID))
 		{
@@ -314,8 +312,12 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		AppendMicroTreeChoices(Result, NAME_None);
 	}
 
-	// 抽屉 1（常驻基础项）：敌对翻脸时自动屏蔽友好闲聊与常规买卖
-	if (!bHostileLocked)
+	bool bHasLiveMicroTree = false, bHasLiveMicroAsk = false;
+	TSet<FName> MicroCommitCoveredItems;
+	CWDialogueChoicesDetail::InspectLiveMicroTree(NPC, bHasLiveMicroTree, bHasLiveMicroAsk, MicroCommitCoveredItems);
+
+	// 抽屉 1（常驻基础项）：敌对翻脸时自动屏蔽友好闲聊；已有实时微树打听节点时不再重复展示冗余的“探询近况”
+	if (!bHostileLocked && !bHasLiveMicroAsk)
 	{
 		FCWDialogueChoice AskStatus;
 		AskStatus.ChoiceID = FName(TEXT("Dyn_AskStatus"));
@@ -323,8 +325,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		Result.Add(MoveTemp(AskStatus));
 	}
 
-	// 常驻/任务锚点（当归属任务终结自动隐藏；已并入抽屉 2 话题目录的锚点不再在根菜单重复）
-	if (Reg && !bHostileLocked)
+	// 旧版 v1 静态锚点树：仅在无实时微树（离线/无头测试/冷启动兜底）时展示，彻底消除新旧两套选项在同屏重影
+	if (!bHasLiveMicroTree && Reg && !bHostileLocked)
 	{
 		auto IsAnchorQuestEnded = [WS](const FCWContentDialogueAnchorSpec& InAnchor) -> bool
 		{
@@ -450,13 +452,17 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		}
 	}
 
-	// 任务钩子（当未折叠进抽屉 2 话题目录时在根菜单展示）
+	// 任务钩子（当未折叠进抽屉 2 话题目录时在根菜单展示；若实时微树拍板节点已覆盖同一交付物则去重，杜绝双按钮并排）
 	if (!bUseTopicDirectory && QuestWeb && WS)
 	{
 		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
 		TSet<FString> SeenHookLabels;
 		for (const FCWDynamicInteractionHook& Hook : Hooks)
 		{
+			if (bHasLiveMicroTree && !Hook.RequiredItemOrFactID.IsNone() && MicroCommitCoveredItems.Contains(Hook.RequiredItemOrFactID))
+			{
+				continue;
+			}
 			const FString LabelKey = Hook.PlayerOptionLabel.ToString().TrimStartAndEnd();
 			if (!LabelKey.IsEmpty() && SeenHookLabels.Contains(LabelKey)) { continue; }
 			SeenHookLabels.Add(LabelKey);

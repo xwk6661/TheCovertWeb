@@ -1790,13 +1790,19 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			const FName StateKey = Eff.ItemOrKeyID.IsNone() ? FName(TEXT("Opened")) : Eff.ItemOrKeyID;
 			const FString StateVal = Eff.StringValue.IsEmpty() ? TEXT("true") : Eff.StringValue;
 			Sim->SetEntityStateFlag(TargetEntity, StateKey, StateVal);
-			if (TargetEntity.ToString().StartsWith(TEXT("Gate_")) && World)
+			if (TargetEntity.ToString().StartsWith(TEXT("Gate_")))
 			{
-				Sim->EmitEvent(
-					FGameplayTag::RequestGameplayTag(TEXT("Act.Gate.Open"), false),
-					NPC->NPCID,
-					TargetEntity,
-					FString::Printf(TEXT("{\"GateID\":\"%s\"}"), *TargetEntity.ToString()));
+				// 无论模型填 Open / Unlocked / true，统一归一落盘标准门禁开启态，确保任务收敛与世界真理一致
+				Sim->SetEntityStateFlag(TargetEntity, FName(TEXT("Opened")), TEXT("true"));
+				Sim->SetWorldTruth(FName(*FString::Printf(TEXT("Truth.GateUnlocked.%s"), *TargetEntity.ToString())), TEXT("true"));
+				if (World)
+				{
+					Sim->EmitEvent(
+						FGameplayTag::RequestGameplayTag(TEXT("Act.Gate.Open"), false),
+						NPC->NPCID,
+						TargetEntity,
+						FString::Printf(TEXT("{\"GateID\":\"%s\"}"), *TargetEntity.ToString()));
+				}
 			}
 			const FString EntDisp = Reg ? Reg->ResolveEntityDisplayName(TargetEntity) : TargetEntity.ToString();
 			ReceiptParts.Add(FString::Printf(TEXT("放行 %s"), *EntDisp));

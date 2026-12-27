@@ -30,6 +30,48 @@ namespace CWMicroTreeSessionDetail
 	}
 }
 
+void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID) const
+{
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+	if (!Cog || !Cog->GetCachedMicroTree().HasNodes())
+	{
+		return;
+	}
+
+	// 抽屉 3（ask）与抽屉 4（commit）：ask 点击后置灰保留不销毁微树；commit 消耗后隐藏
+	for (const FCWMicroTreeNode& Node : Cog->GetCachedMicroTree().Nodes)
+	{
+		if (Node.bConsumed)
+		{
+			continue;
+		}
+		if (!FilterTopicID.IsNone() && !Node.TopicQuestID.IsNone() && Node.TopicQuestID != FilterTopicID)
+		{
+			continue;
+		}
+		FCWDialogueChoice Opt;
+		const bool bIsCommit = (Node.Kind == ECWMicroTreeNodeKind::Commit);
+		Opt.ChoiceID = FName(*FString::Printf(
+			TEXT("%s%s"),
+			bIsCommit ? TEXT("MicroCommit_") : TEXT("MicroAsk_"),
+			*Node.NodeID.ToString()));
+		Opt.ChoiceText = FText::FromString(Node.PlayerText);
+		Opt.RequiredItemID = Node.RequiredItemID;
+		Opt.RequiredMinCoins = Node.RequiredMinCoins;
+		Opt.EffectiveCoinCost = Node.RequiredMinCoins;
+		Opt.RequiredAliveEntityID = Node.RequiredAliveEntityID;
+		Opt.RequiredStatName = Node.SkillName;
+		Opt.RequiredMinStatValue = 0; // 检定允许点击并触发成功或 0ms 预烘焙失败挽回分支
+		Opt.SkillCheckDC = Node.SkillCheckDC;
+		Opt.bIsVisited = (!bIsCommit && Node.bVisited);
+		Opt.Channel = (Node.SkillCheckDC > 0)
+			? ECWInteractionChannel::Channel2_AttributeCheck
+			: (bIsCommit ? ECWInteractionChannel::Channel3_EvidenceLeverage : ECWInteractionChannel::Channel1_NativeDirect);
+		OutChoices.Add(MoveTemp(Opt));
+	}
+}
+
 bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 	const FCWDialogueChoice& Choice,
 	const FString& ChoiceIDStr,

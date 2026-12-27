@@ -6,8 +6,10 @@
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCStrategyService.h"
 #include "Core/CWGameModeBase.h"
+#include "Core/CWHUD.h"
 #include "Core/CWLog.h"
 #include "Dialogue/CWMicroTreeEngine.h"
+#include "GameFramework/PlayerController.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldState.h"
@@ -481,6 +483,19 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	}
 	const int32 RelScore = (GM && GM->WorldState && NPC) ? GM->WorldState->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
 
+	// 记录执行前的活跃任务集合，用于精准感知本次选项是否促成任务终局收敛
+	TSet<FName> ActiveQuestsBefore;
+	if (GM && GM->WorldState)
+	{
+		for (const TPair<FName, FCWQuestRuntimeState>& QPair : GM->WorldState->GetQuestWebLedger())
+		{
+			if (QPair.Value.Lifecycle == ECWQuestLifecycle::Active || QPair.Value.Lifecycle == ECWQuestLifecycle::Latent)
+			{
+				ActiveQuestsBefore.Add(QPair.Key);
+			}
+		}
+	}
+
 	FString ReactionLine;
 	ECWEmotion ReactionMood = ECWEmotion::Calm;
 	bool bActionSucceeded = true;
@@ -493,6 +508,13 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	}
 	else if (ChoiceIDStr.StartsWith(TEXT("MicroAsk_")) || ChoiceIDStr.StartsWith(TEXT("MicroCommit_")))
 	{
+		if (ChoiceIDStr.StartsWith(TEXT("MicroCommit_")) && World && NPC)
+		{
+			if (UCWNPCStrategyService* StratSvc = World->GetSubsystem<UCWNPCStrategyService>())
+			{
+				StratSvc->SetLastMilestoneActorNPC(NPC->NPCID, Choice.ChoiceText.ToString());
+			}
+		}
 		const int32 StackDepthBefore = MenuStack.Num();
 		bActionSucceeded = ExecuteMicroTreeNodeChoice(Choice, ChoiceIDStr, NPC, World, GM, PlayerStats, ReactionLine, ReactionMood);
 		bPushedRecoveryMenu = (MenuStack.Num() > StackDepthBefore);
@@ -527,6 +549,64 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	if (QuestWeb)
 	{
 		QuestWeb->EvaluateAllActiveQuests();
+	}
+
+	// 检测本次动作是否促成任意任务收敛（Resolved / Failed）：展示明确达成提示、清理已过期的旧阶段微树节点，并在信念/区域态全部落盘后异步刷新新阶段对话
+	bool bAnyQuestConvergedNow = false;
+	if (QuestWeb && GM && GM->WorldState && ActiveQuestsBefore.Num() > 0)
+	{
+		for (const FName& QID : ActiveQuestsBefore)
+		{
+			const FCWQuestRuntimeState* QAfter = GM->WorldState->FindQuestState(QID);
+			if (!QAfter) { continue; }
+			if (QAfter->Lifecycle == ECWQuestLifecycle::Resolved || QAfter->Lifecycle == ECWQuestLifecycle::Failed)
+			{
+				bAnyQuestConvergedNow = true;
+				const FString QTitle = QuestWeb->GetQuestTitle(QID);
+				const bool bRes = (QAfter->Lifecycle == ECWQuestLifecycle::Resolved);
+				const FString ConvergeTag = FString::Printf(
+					TEXT("【%s：%s】"),
+					bRes ? TEXT("任务达成") : TEXT("任务受挫"),
+					*QTitle);
+				if (!ReactionLine.Contains(ConvergeTag))
+				{
+					ReactionLine = ReactionLine.IsEmpty()
+						? ConvergeTag
+						: FString::Printf(TEXT("%s\n%s"), *ReactionLine, *ConvergeTag);
+				}
+				if (World)
+				{
+					if (APlayerController* PC = World->GetFirstPlayerController())
+					{
+						if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+						{
+							HUD->ShowNotification(
+								ConvergeTag,
+								bRes ? FLinearColor(0.98f, 0.86f, 0.34f) : FLinearColor(0.96f, 0.38f, 0.32f),
+								5.0f);
+						}
+					}
+				}
+			}
+		}
+	}
+	if (bAnyQuestConvergedNow && NPC)
+	{
+		if (UCWNPCCognitiveComponent* ConvCog = NPC->GetCognitiveComponent())
+		{
+			ConvCog->GetMutableCachedMicroTree().Nodes.Reset();
+			ConvCog->GetMutableCachedMicroTree().SourceStateHash = 0;
+			ConvCog->GetMutableCachedMicroTree().OpeningBeliefHash = 0;
+			ConvCog->MarkDialogueDirty();
+			ConvCog->LastMicroTreeRequestWorldTime = -100.0;
+		}
+		if (World)
+		{
+			if (UCWNPCStrategyService* StratSvc = World->GetSubsystem<UCWNPCStrategyService>())
+			{
+				StratSvc->RequestDualChannelMicroTreeForNPC(NPC, TEXT("PostQuestConverged"), 20);
+			}
+		}
 	}
 
 	// 若刚进入预烘焙失败挽回分支，则留在当前栈层；
