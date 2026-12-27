@@ -115,6 +115,22 @@ const FCWBeliefEntry* UCWWorldState::FindIsolatedBeliefEntry(FName NPCID, FName 
 	return nullptr;
 }
 
+bool UCWWorldState::HasPlayerKnowledge(FName FactKey) const
+{
+	return !FactKey.IsNone() && PlayerKnowledge.Entries.Contains(FactKey);
+}
+
+bool UCWWorldState::IsPlayerKnowledgeActive(FName FactKey) const
+{
+	const FCWPlayerKnowledgeEntry* Entry = FindPlayerKnowledgeEntry(FactKey);
+	return Entry && Entry->State == ECWPlayerKnowledgeState::Active;
+}
+
+const FCWPlayerKnowledgeEntry* UCWWorldState::FindPlayerKnowledgeEntry(FName FactKey) const
+{
+	return FactKey.IsNone() ? nullptr : PlayerKnowledge.Entries.Find(FactKey);
+}
+
 int32 UCWWorldState::GetRelation(FName SubjectID, FName TargetID, int32 DefaultValue) const
 {
 	if (const int32* Found = RelationMatrix.Find(MakeRelationKey(SubjectID, TargetID)))
@@ -240,6 +256,8 @@ void UCWWorldState::ResetState()
 	GlobalFacts.Empty();
 	WorldTruth.Empty();
 	IsolatedNPCBeliefs.Empty();
+	PlayerKnowledge.Entries.Empty();
+	PendingWitnessReports.Empty();
 	NPCMemoryBanks.Empty();
 	RelationMatrix.Empty();
 	FactionLedger.PlayerReputation.Empty();

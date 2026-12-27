@@ -26,7 +26,6 @@ void UCWQuestWebSubsystem::Deinitialize()
 	}
 	EntityToQuestIndex.Empty();
 	QuestFramesByID.Empty();
-	PendingEscalations.Empty();
 	Super::Deinitialize();
 }
 
@@ -90,6 +89,7 @@ void UCWQuestWebSubsystem::IndexQuestFrame(const FCWContentQuestFrameSpec& Frame
 		return;
 	}
 	for (const FName& NPC : Frame.InvolvedNPCs) { AddIndexEntry(NPC, Frame.QuestID); }
+	for (const FName& Ben : Frame.RequiredBeneficiaryNPCs) { AddIndexEntry(Ben, Frame.QuestID); }
 	for (const FName& Fac : Frame.InvolvedFactions) { AddIndexEntry(Fac, Frame.QuestID); }
 	for (const FName& Item : Frame.KeyItemTags) { AddIndexEntry(Item, Frame.QuestID); }
 	for (const FName& Zone : Frame.KeyZones) { AddIndexEntry(Zone, Frame.QuestID); }
@@ -108,6 +108,7 @@ void UCWQuestWebSubsystem::IndexQuestFrame(const FCWContentQuestFrameSpec& Frame
 		}
 	};
 	IndexGroups(Frame.ResolutionPredicateGroups);
+	IndexGroups(Frame.FailConditionGroups);
 	for (const FCWContentQuestObjectiveSpec& Obj : Frame.Objectives)
 	{
 		IndexGroups(Obj.CompletionPredicateGroups);
@@ -195,7 +196,6 @@ void UCWQuestWebSubsystem::InitializeFromContentRegistry(const UCWContentRegistr
 
 	EntityToQuestIndex.Empty();
 	QuestFramesByID.Empty();
-	PendingEscalations.Empty();
 
 	if (!Registry || !Sim)
 	{
@@ -266,7 +266,6 @@ void UCWQuestWebSubsystem::RebuildIndexFromWorldState(const UCWWorldState* WS, c
 
 	EntityToQuestIndex.Empty();
 	QuestFramesByID.Empty();
-	PendingEscalations.Empty();
 	DeferredReentrancyEvents.Empty();
 	bIsDrainingDeferredEvents = false;
 
@@ -300,6 +299,10 @@ void UCWQuestWebSubsystem::HandleWorldEvent(const FCWWorldEvent& EmittedEvent)
 	{
 		return;
 	}
+
+	// [v2] 锚点化 PlayerKnowledge 实时同步：实体死亡/物毁自动划叉，目标物入包自动打勾（不依赖是否命中任务索引）
+	SyncAnchoredPlayerKnowledge(EmittedEvent);
+
 	if (bIsEvaluatingImpact)
 	{
 		static constexpr int32 MaxDeferredEvents = 64;
@@ -382,6 +385,8 @@ void UCWQuestWebSubsystem::EvaluateAllActiveQuests()
 	{
 		return;
 	}
+
+	SyncAllAnchoredPlayerKnowledgeNow();
 
 	TSet<FName> QuestIDs;
 	for (const TPair<FName, FCWQuestRuntimeState>& Pair : WS->GetQuestWebLedger())
@@ -471,24 +476,18 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 			}
 		}
 
-		// 2. 抢占式跳步收束（受 JumpablePolicy 约束：Full 整段跳过 + 补全默认事实；Partial 标记；Forbidden 绝不跳过）
+		// 2. 抢占式跳步收束（受 JumpablePolicy 约束）
 		if (bAnyObjectiveCompletedThisPass && HighestCompletedIdx > 0)
 		{
 			for (int32 PrevIdx = 0; PrevIdx < HighestCompletedIdx; ++PrevIdx)
 			{
 				const FCWQuestObjectiveRecord& PrevObj = RuntimePtr->Objectives[PrevIdx];
-				if (PrevObj.State != ECWQuestObjectiveState::Active)
-				{
-					continue;
-				}
+				if (PrevObj.State != ECWQuestObjectiveState::Active) { continue; }
 				const bool bAlreadyHandled = Batch.Actions.ContainsByPredicate([&](const FCWQuestMutationAction& A)
 				{
 					return A.ObjectiveID == PrevObj.ObjectiveID;
 				});
-				if (bAlreadyHandled)
-				{
-					continue;
-				}
+				if (bAlreadyHandled) { continue; }
 				if (PrevObj.JumpablePolicy == ECWJumpablePolicy::Full)
 				{
 					FCWQuestMutationAction SkipAct;
@@ -498,39 +497,13 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 					SkipAct.ReasonOrSummary = TEXT("Preemptive downstream jump (Policy=Full)");
 					Batch.Actions.Add(SkipAct);
 				}
-				else if (PrevObj.JumpablePolicy == ECWJumpablePolicy::Partial)
-				{
-					// Partial 跳步保留节点待叙事补全（避免与 Full 混淆或被静默忽略）
-					UE_LOG(LogCW, Log, TEXT("[QuestWeb] 任务 %s 节点 %s 为 Partial 策略，保留供后续叙事补全。"),
-						*QID.ToString(), *PrevObj.ObjectiveID.ToString());
-				}
 			}
 		}
 
-		// 3. 若未发现未完成的 Forbidden 硬阻断节点，评估任务终局条件（析取范式 PredicateGroups）
+		// 3. [v2 去步骤锁收敛] 直接评估任务终局条件（移除 Forbidden 步骤门禁对收敛的阻断）
 		if (const FCWContentQuestFrameSpec* Frame = QuestFramesByID.Find(QID))
 		{
-			bool bBlockedByForbidden = false;
-			for (const FCWQuestObjectiveRecord& Obj : RuntimePtr->Objectives)
-			{
-				if (Obj.JumpablePolicy == ECWJumpablePolicy::Forbidden &&
-					Obj.State != ECWQuestObjectiveState::Completed &&
-					Obj.State != ECWQuestObjectiveState::SkippedResolved)
-				{
-					const bool bCompletedNow = Batch.Actions.ContainsByPredicate([&](const FCWQuestMutationAction& A)
-					{
-						return A.ObjectiveID == Obj.ObjectiveID && A.ActionType == ECWQuestMutationActionType::SatisfyObjective;
-					});
-					if (!bCompletedNow)
-					{
-						bBlockedByForbidden = true;
-						break;
-					}
-				}
-			}
-
-			if (!bBlockedByForbidden &&
-				Frame->ResolutionPredicateGroups.Num() > 0 &&
+			if (Frame->ResolutionPredicateGroups.Num() > 0 &&
 				EvaluatePredicateGroups(Frame->ResolutionPredicateGroups, WS, QID, Reg))
 			{
 				FCWQuestMutationAction ResAct;
@@ -547,7 +520,24 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 			return A.ActionType == ECWQuestMutationActionType::ResolveQuest;
 		});
 		bool bWillFail = false;
-		if (!bWillResolve && RuntimePtr->Lifecycle == ECWQuestLifecycle::Active && RuntimePtr->Objectives.Num() > 0)
+
+		// 3b. [v2 通用不可达公理与显式失败条件] 受益人全灭、必需因果标签全图灭绝或显式 FailConditionGroups 命中时直接收敛至 Failed
+		if (!bWillResolve && (RuntimePtr->Lifecycle == ECWQuestLifecycle::Active || RuntimePtr->Lifecycle == ECWQuestLifecycle::Latent))
+		{
+			FString UnreachReason;
+			if (IsQuestUniversallyUnreachable(QID, WS, Reg, UnreachReason))
+			{
+				FCWQuestMutationAction FailAct;
+				FailAct.ActionType = ECWQuestMutationActionType::FailQuest;
+				FailAct.QuestID = QID;
+				FailAct.ResolutionOutcomeTag = FName(TEXT("Outcome.FailedByUnreachable"));
+				FailAct.ReasonOrSummary = UnreachReason;
+				Batch.Actions.Add(FailAct);
+				bWillFail = true;
+			}
+		}
+
+		if (!bWillResolve && !bWillFail && RuntimePtr->Lifecycle == ECWQuestLifecycle::Active && RuntimePtr->Objectives.Num() > 0)
 		{
 			int32 RemainingActive = 0;
 			bool bAnyInvalidated = false;
@@ -582,6 +572,7 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 			{
 				if (const FCWContentQuestFrameSpec* Frame = QuestFramesByID.Find(QID))
 				{
+					CommitOnConvergeWorldFacts(*Frame);
 					for (const FCWContentBeliefUpdate& Upd : Frame->BeliefUpdatesOnResolve)
 					{
 						if (Upd.BeliefKey.IsNone())
@@ -635,35 +626,6 @@ void UCWQuestWebSubsystem::EvaluateImpactedQuests(
 
 			PendingBatches.Add(MoveTemp(Batch));
 		}
-
-		// 4. 检测条件破坏或越界冲击：终结任务不再仲裁；物品损毁若仍有现成替代路（无目标失效）交由因果扩散处理，不刷救场钩子
-		if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent && RuntimePtr->Lifecycle == ECWQuestLifecycle::Active && !bWillResolve && !bWillFail)
-		{
-			const bool bIsItemDestroyed = TriggeringEvent->EventTag.ToString().StartsWith(TEXT("Act.Item.Destroyed"));
-			if (bHasInvalidatedObjective || (!bIsItemDestroyed && Batch.Actions.Num() == 0 && IsHighSalienceBoundaryEvent(*TriggeringEvent)))
-			{
-				FCWQuestArbiterEscalation Esc;
-				Esc.QuestID = QID;
-				Esc.TriggerReason = bHasInvalidatedObjective ? FName(TEXT("Invalidated")) : FName(TEXT("AnomalyHighSalience"));
-				Esc.TriggeringEvent = *TriggeringEvent;
-				Esc.CascadeDepth = CascadeDepth + 1;
-				Esc.ImpactedQuestIDs = QuestIDs.Array();
-				PendingEscalations.Add(Esc);
-			}
-		}
-	}
-
-	// 单事件跨任务共振（>=2 关联任务受到非预设冲击）入队跨任务因果传导信号
-	const bool bCrossItemDestroyed = TriggeringEvent && TriggeringEvent->EventTag.ToString().StartsWith(TEXT("Act.Item.Destroyed"));
-	if (CascadeDepth <= MaxCascadeDepth && TriggeringEvent && !bCrossItemDestroyed && MultiQuestImpacted.Num() >= 2 && IsHighSalienceBoundaryEvent(*TriggeringEvent))
-	{
-		FCWQuestArbiterEscalation CrossEsc;
-		CrossEsc.QuestID = MultiQuestImpacted[0];
-		CrossEsc.TriggerReason = FName(TEXT("CrossQuestResonance"));
-		CrossEsc.TriggeringEvent = *TriggeringEvent;
-		CrossEsc.CascadeDepth = CascadeDepth + 1;
-		CrossEsc.ImpactedQuestIDs = MultiQuestImpacted;
-		PendingEscalations.Add(CrossEsc);
 	}
 
 	if (PendingBatches.Num() > 0 && BoundSimulation->CommitQuestMutationBatches(PendingBatches)) { bAnyMutation = true; }
@@ -734,11 +696,4 @@ TSet<FName> UCWQuestWebSubsystem::GetQuestsImpactedByEntity(FName EntityID) cons
 		return *Found;
 	}
 	return TSet<FName>();
-}
-
-TArray<FCWQuestArbiterEscalation> UCWQuestWebSubsystem::ConsumePendingEscalations()
-{
-	TArray<FCWQuestArbiterEscalation> Out = MoveTemp(PendingEscalations);
-	PendingEscalations.Empty();
-	return Out;
 }

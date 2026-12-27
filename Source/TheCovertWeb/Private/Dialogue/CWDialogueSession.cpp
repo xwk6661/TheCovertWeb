@@ -7,12 +7,7 @@
 #include "AI/CWNPCStrategyService.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWLog.h"
-#include "Dialogue/CWLLMTransportClient.h"
-#include "Dialogue/CWSemanticProvider.h"
-#include "Dom/JsonObject.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
+#include "Dialogue/CWMicroTreeEngine.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldState.h"
@@ -24,10 +19,62 @@ const FName UCWDialogueSession::SubmenuBackID(TEXT("Submenu_Back"));
 UCWDialogueSession::UCWDialogueSession()
 {
 	bIsEnded = true;
-	++LiveDialogueRequestGen;
-	DynamicAIOptions.Reset();
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
+	MenuStack.Reset();
+	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
+}
+
+void UCWDialogueSession::SyncLegacyMenuLevelFromStack()
+{
+	if (MenuStack.Num() > 0 && MenuStack.Last() == SubmenuEvidenceActionsID)
+	{
+		CurrentMenuLevel = ECWDialogueMenuLevel::EvidenceAndActions;
+	}
+	else
+	{
+		CurrentMenuLevel = ECWDialogueMenuLevel::Root;
+	}
+}
+
+void UCWDialogueSession::PushMenuLevel(FName MenuID)
+{
+	if (MenuID.IsNone())
+	{
+		return;
+	}
+	if (MenuStack.Num() == 0 || MenuStack.Last() != MenuID)
+	{
+		MenuStack.Add(MenuID);
+	}
+	SyncLegacyMenuLevelFromStack();
+}
+
+bool UCWDialogueSession::PopMenuLevel()
+{
+	if (MenuStack.Num() == 0)
+	{
+		CurrentMenuLevel = ECWDialogueMenuLevel::Root;
+		return false;
+	}
+	MenuStack.Pop();
+	SyncLegacyMenuLevelFromStack();
+	return true;
+}
+
+void UCWDialogueSession::EnterSubmenu(ECWDialogueMenuLevel TargetLevel)
+{
+	if (TargetLevel == ECWDialogueMenuLevel::Root)
+	{
+		ReturnToRootMenu();
+		return;
+	}
+	PushMenuLevel(SubmenuEvidenceActionsID);
+}
+
+void UCWDialogueSession::ReturnToRootMenu()
+{
+	MenuStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 }
 
@@ -54,84 +101,88 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	CachedNPC = InNPC;
 	CachedPlayer = InPlayer;
 	bIsEnded = false;
+	MenuStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	ActiveTopicEmotion = ECWEmotion::Calm;
 	ConversationHistory.Reset();
-	DynamicAIOptions.Reset();
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
-	CachedGuidedDeliveryTargetName.Empty();
-	CachedGuidedItemName.Empty();
 
-	// 严格事件驱动 0ms 读取 + 会话快照冻结：打开对话框时锁定付费/议价条款；纯感谢赠礼由 NPC 开场主动递交，不作为机械按钮
-	++LiveDialogueRequestGen;
+	// 严格 0ms 读取：优先消费通道 1 纯 NPC 视角开场白或事件预烘焙缓存；纯感谢赠礼开场主动递交
 	UCWNPCCognitiveComponent* Cog = InNPC ? InNPC->GetCognitiveComponent() : nullptr;
 	if (Cog && (!Cog->HasActiveDealProposal() || Cog->ActiveDealProposal.PlayerGives.Num() > 0))
 	{
 		SessionDealTerms = Cog->ActiveDealTerms.TrimStartAndEnd();
 		SessionDealProposal = Cog->ActiveDealProposal;
 	}
+
 	UWorld* StartWorld = InNPC ? InNPC->GetWorld() : nullptr;
 	ACWGameModeBase* StartGM = StartWorld ? StartWorld->GetAuthGameMode<ACWGameModeBase>() : nullptr;
 	const UCWContentRegistrySubsystem* StartReg = UCWContentRegistrySubsystem::Get(StartWorld);
 	const FCWSceneNPCSpec* StartSpec = (InNPC && StartReg) ? StartReg->FindNPCSpec(InNPC->NPCID) : nullptr;
-	const CWDialogueHelper::FCWItemHandoffInfo Handoff = (InNPC && StartGM && StartGM->WorldState && StartReg)
-		? CWDialogueHelper::ResolveActiveItemHandoff(StartGM->WorldState, StartReg, InNPC->NPCID, StartSpec ? StartSpec->FactionTag : FName())
-		: CWDialogueHelper::FCWItemHandoffInfo();
-	FString OpeningLine;
 	const FName StartFaction = StartSpec ? StartSpec->FactionTag : FName();
+
+	// 若后台微树脏且处于实时模式，顺手按状态指纹防抖检查一次异步刷新（不阻塞当前 0ms 打开）
+	if (Cog && Cog->IsDialogueDirty() && StartWorld)
+	{
+		if (UCWNPCStrategyService* StrategySvc = StartWorld->GetSubsystem<UCWNPCStrategyService>())
+		{
+			StrategySvc->RequestDualChannelMicroTreeForNPC(InNPC, TEXT("SessionOpenRefresh"), 20);
+		}
+	}
+
+	const CWDialogueHelper::FCWItemHandoffInfo Handoff = (InNPC && StartGM && StartGM->WorldState && StartReg)
+		? CWDialogueHelper::ResolveActiveItemHandoff(StartGM->WorldState, StartReg, InNPC->NPCID, StartFaction)
+		: CWDialogueHelper::FCWItemHandoffInfo();
 	const uint32 StartQuestSig = (InNPC && StartGM && StartGM->WorldState && StartReg)
 		? CWDialogueHelper::BuildQuestStateSignature(StartGM->WorldState, StartReg, InNPC->NPCID, StartFaction) : 0;
 	const bool bWantedAuthority = InNPC && StartGM && StartGM->WorldState
 		&& CWDialogueHelper::IsPlayerWanted(StartGM->WorldState)
 		&& CWDialogueHelper::IsNPCAuthorityRole(StartReg, InNPC->RoleTags);
 	const bool bIsHighPriorityCached = Cog && Cog->IsHighPriorityEventGreeting();
-	const bool bHasFreshCausalGreeting = Cog && !(bIsHighPriorityCached ? Cog->GetValidGreetingBrief() : ((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief())).IsEmpty();
+	const bool bHasFreshCausalGreeting = Cog && !(bIsHighPriorityCached
+		? Cog->GetValidGreetingBrief()
+		: ((StartQuestSig != 0) ? Cog->GetValidGreetingBriefForState(StartQuestSig) : Cog->GetValidGreetingBrief())).IsEmpty();
 	const bool bHighPriorityEvent = bIsHighPriorityCached && bHasFreshCausalGreeting;
 	const bool bActionableHandoff = !bWantedAuthority && !bHighPriorityEvent && !Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff
 		&& (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
 			|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
+
+	FString OpeningLine;
 	if (bWantedAuthority)
 	{
 		OpeningLine = StartReg
 			? StartReg->GetMetadataString(FName(TEXT("Dialogue.Wanted.AuthorityRefuse")), TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！"))
 			: TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！");
+		ActiveTopicEmotion = ECWEmotion::Hostile;
+	}
+	else if (bHighPriorityEvent)
+	{
+		OpeningLine = Cog->GetValidGreetingBrief();
+	}
+	else if (Cog && Cog->GetCachedMicroTree().HasValidOpening())
+	{
+		OpeningLine = Cog->GetCachedMicroTree().OpeningLine;
+		ActiveTopicEmotion = Cog->GetCachedMicroTree().OpeningMood;
 	}
 	else if (bActionableHandoff || (!Handoff.bConcealed && !Handoff.bSpeakerIsAdverseToHandoff && Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::QuestKeyItemNoHook && !bHasFreshCausalGreeting))
 	{
-		CachedGuidedItemName = Handoff.ItemDisplayName;
-		FString PrebakedLine;
-		TArray<FString> PrebakedOpts;
-		if (Cog && Cog->GetValidVisibleItemDialogue(Handoff.ItemID, PrebakedLine, PrebakedOpts))
-		{
-			OpeningLine = PrebakedLine;
-			DynamicAIOptions = PrebakedOpts;
-		}
 		if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient)
 		{
-			CachedGuidedDeliveryTargetName.Empty();
-			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName); }
+			OpeningLine = FString::Printf(TEXT("咦，你把「%s」带来了？这正是我急着要的，快交给我吧。"), *Handoff.ItemDisplayName);
 		}
 		else if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
 		{
-			CachedGuidedDeliveryTargetName = Handoff.RecipientDisplayName;
-			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"), *Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName); }
-			if (DynamicAIOptions.Num() == 0 && !Handoff.RecipientDisplayName.IsEmpty() && !OpeningLine.Contains(Handoff.RecipientDisplayName))
-			{
-				const FString GuideOpt = FString::Printf(TEXT("我有%s了，该交给谁？"), *Handoff.ItemDisplayName);
-				DynamicAIOptions.Add(GuideOpt.Len() > 26 ? TEXT("我拿到要找的东西了，该交给谁？") : GuideOpt);
-			}
+			OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这正是%s急着要的，快拿去交给%s吧。"), *Handoff.ItemDisplayName, *Handoff.RecipientDisplayName, *Handoff.RecipientDisplayName);
 		}
 		else
 		{
-			CachedGuidedDeliveryTargetName.Empty();
-			if (OpeningLine.IsEmpty()) { OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName); }
+			OpeningLine = FString::Printf(TEXT("咦，你带着「%s」？这东西跟眼下的风波牵扯不小，你可得收好了。"), *Handoff.ItemDisplayName);
 		}
 	}
 	else
 	{
-		OpeningLine = bHighPriorityEvent ? Cog->GetValidGreetingBrief() : ResolveDynamicOpeningText();
-		if (Cog) { DynamicAIOptions = bHighPriorityEvent ? Cog->GetValidDynamicOptions() : ((StartQuestSig != 0) ? Cog->GetValidDynamicOptionsForState(StartQuestSig) : Cog->GetValidDynamicOptions()); }
+		OpeningLine = ResolveDynamicOpeningText();
 	}
 
 	TryDeliverProactiveGiftOnOpen(InNPC, StartWorld, StartGM, StartReg, OpeningLine);
@@ -140,18 +191,8 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	AppendHistoryEntry(
 		(InNPC && !InNPC->DisplayName.IsEmpty()) ? InNPC->DisplayName.ToString() : TEXT("对方"),
 		ActiveTopicResponseText,
-		ECWEmotion::Calm,
+		ActiveTopicEmotion,
 		false);
-}
-
-void UCWDialogueSession::EnterSubmenu(ECWDialogueMenuLevel TargetLevel)
-{
-	CurrentMenuLevel = TargetLevel;
-}
-
-void UCWDialogueSession::ReturnToRootMenu()
-{
-	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 }
 
 void UCWDialogueSession::AppendHistoryEntry(const FString& SpeakerName, const FString& LineText, ECWEmotion Emotion, bool bIsPlayerLine)
@@ -168,209 +209,6 @@ void UCWDialogueSession::AppendHistoryEntry(const FString& SpeakerName, const FS
 	Entry.Emotion = Emotion;
 	Entry.bIsPlayerLine = bIsPlayerLine;
 	ConversationHistory.Add(MoveTemp(Entry));
-}
-
-void UCWDialogueSession::RequestLiveDialogueResponse(
-	const FString& PlayerUtterance,
-	bool bIsOpening,
-	const FString& PresetFallbackText,
-	bool bUpdateLine)
-{
-	if (UCWNPCStrategyService::GetCognitiveMode() != ECWCognitiveMode::LiveLLM)
-	{
-		return;
-	}
-	ACWNPCCharacter* NPC = CachedNPC.Get();
-	UWorld* World = NPC ? NPC->GetWorld() : nullptr;
-	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
-	UCWLLMTransportClient* Transport = (GM && GM->SemanticProvider) ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
-	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
-	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
-	if (!NPC || NPC->IsDead() || !Transport || !Transport->HasConfiguredApiKey() || !WS || !Reg)
-	{
-		return;
-	}
-
-	const FCWSceneNPCSpec* NSpec = Reg->FindNPCSpec(NPC->NPCID);
-	const FName MyFaction = NSpec ? NSpec->FactionTag : FName();
-
-	TSharedRef<FJsonObject> Ctx = MakeShared<FJsonObject>();
-	const FString SpeakerDisplay = NPC->DisplayName.IsEmpty() ? NPC->NPCID.ToString() : NPC->DisplayName.ToString();
-	Ctx->SetStringField(TEXT("SpeakerID"), NPC->NPCID.ToString());
-	Ctx->SetStringField(TEXT("NPCName"), SpeakerDisplay);
-	TSharedRef<FJsonObject> NamesObj = MakeShared<FJsonObject>();
-	NamesObj->SetStringField(NPC->NPCID.ToString(), SpeakerDisplay);
-	if (NSpec)
-	{
-		Ctx->SetStringField(TEXT("FactionName"), Reg->ResolveEntityDisplayName(NSpec->FactionTag));
-		TArray<TSharedPtr<FJsonValue>> Roles;
-		for (const FName& R : NSpec->RoleTags) { Roles.Add(MakeShared<FJsonValueString>(R.ToString())); }
-		Ctx->SetArrayField(TEXT("RoleTags"), Roles);
-		if (NSpec->RelationNotes.Num() > 0)
-		{
-			TSharedRef<FJsonObject> NotesObj = MakeShared<FJsonObject>();
-			for (const TPair<FName, FString>& NP : NSpec->RelationNotes) { NotesObj->SetStringField(Reg->ResolveEntityDisplayName(NP.Key), NP.Value); }
-			Ctx->SetObjectField(TEXT("RelationNotes"), NotesObj);
-		}
-	}
-	Ctx->SetNumberField(TEXT("RelationToPlayer"), WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0));
-	CWDialogueHelper::AppendPlayerAndShopContext(Ctx, WS, Reg, NSpec);
-
-	// 严格零上帝视角：仅传入此 NPC 的局部信念与近期亲历事件，绝不注入 WorldTruth
-	TArray<TSharedPtr<FJsonValue>> BeliefsArr;
-	if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(NPC->NPCID))
-	{
-		for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
-		{
-			if (BeliefsArr.Num() >= 8) { break; }
-			FString SafeBelief;
-			if (CWDialogueHelper::FilterLocalBeliefForLiveDialogue(Reg, BP.Key, BP.Value.Value, SafeBelief)) { BeliefsArr.Add(MakeShared<FJsonValueString>(SafeBelief)); }
-		}
-	}
-	Ctx->SetArrayField(TEXT("LocalBeliefs"), BeliefsArr);
-
-	if (const UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
-	{
-		TArray<TSharedPtr<FJsonValue>> EvArr;
-		for (const FString& Ev : Cog->GetRecentPerceivedEvents()) { EvArr.Add(MakeShared<FJsonValueString>(Ev)); }
-		Ctx->SetArrayField(TEXT("RecentPerceivedEvents"), EvArr);
-	}
-
-	TArray<TSharedPtr<FJsonValue>> QuestArr;
-	for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
-	{
-		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
-		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
-		if (!QState || QState->Lifecycle == ECWQuestLifecycle::Latent) { continue; }
-		const FString LifeStr = (QState->Lifecycle == ECWQuestLifecycle::Resolved) ? TEXT("Resolved")
-			: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("Failed") : TEXT("Active"));
-		TSharedRef<FJsonObject> QObj = MakeShared<FJsonObject>();
-		QObj->SetStringField(TEXT("Title"), QSpec.Title);
-		QObj->SetStringField(TEXT("Lifecycle"), LifeStr);
-		const FString StakeHint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
-		if (QState->Lifecycle == ECWQuestLifecycle::Active && StakeHint.IsEmpty() && !QSpec.InvolvedNPCs.Contains(NPC->NPCID)) { continue; }
-		if (!StakeHint.IsEmpty()) { QObj->SetStringField(TEXT("StakeHint"), StakeHint); }
-		QuestArr.Add(MakeShared<FJsonValueObject>(QObj));
-	}
-	TArray<TSharedPtr<FJsonValue>> VisibleItemsArr;
-	TArray<TSharedPtr<FJsonValue>> HandoffsArr;
-	for (const CWDialogueHelper::FCWItemHandoffInfo& H : CWDialogueHelper::ResolveAllActiveItemHandoffs(WS, Reg, NPC->NPCID, MyFaction))
-	{
-		if (H.bConcealed || H.bSpeakerIsAdverseToHandoff) { continue; }
-		VisibleItemsArr.Add(MakeShared<FJsonValueString>(H.ItemDisplayName));
-		TSharedRef<FJsonObject> HObj = MakeShared<FJsonObject>();
-		HObj->SetStringField(TEXT("item_name"), H.ItemDisplayName);
-		HObj->SetStringField(TEXT("role"), CWDialogueHelper::FormatItemHandoffRoleCode(H.Role));
-		HObj->SetStringField(TEXT("delivery_target_name"), H.RecipientDisplayName);
-		HObj->SetStringField(TEXT("hook_label"), H.HookLabel);
-		HandoffsArr.Add(MakeShared<FJsonValueObject>(HObj));
-	}
-	Ctx->SetArrayField(TEXT("RelatedQuests"), QuestArr);
-	Ctx->SetArrayField(TEXT("PlayerVisibleCarriedItems"), VisibleItemsArr);
-	Ctx->SetArrayField(TEXT("ItemHandoffs"), HandoffsArr);
-	Ctx->SetStringField(TEXT("Mode"), bIsOpening ? TEXT("OpeningGreeting") : TEXT("PlayerQuestion"));
-	if (!bIsOpening) { Ctx->SetStringField(TEXT("PlayerQuestion"), PlayerUtterance); }
-	(void)NamesObj; (void)PresetFallbackText;
-
-	FString UserPrompt;
-	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&UserPrompt);
-	FJsonSerializer::Serialize(Ctx, Writer);
-
-	FString RoleBrief = TEXT("You are an in-world RPG NPC speaking directly to the player in natural first-person Simplified Chinese.");
-	RoleBrief = Reg->GetLLMPrompt(TEXT("NPCDialogueRoleBrief"), RoleBrief);
-	const FString SysPrompt = FString::Printf(TEXT(
-		"%s\n"
-		"Output ONLY valid JSON: {\"line\":\"<简体中文台词，1-2句>\",\"mood\":\"Calm|Cooperative|Suspicious|Hostile\",\"options\":[\"<玩家下一步可说的话，<=18字>\"]}\n"
-		"Strict Rules:\n"
-		"1. Knowledge Isolation: You ONLY know LocalBeliefs, RelationNotes, RecentPerceivedEvents, RelatedQuests (Lifecycle + StakeHint), PlayerVisibleCarriedItems, and ItemHandoffs. Unlisted secrets are UNKNOWN—do NOT mention or guess them, and do NOT invent weather/seasons (e.g., snowstorms) or unlisted NPC names. If PlayerQuestion claims to hold an item/evidence NOT listed in PlayerVisibleCarriedItems or ItemHandoffs, treat it as an unverified verbal claim (you may demand proof or dismiss it).\n"
-		"2. State Consistency & Grounding: If a related quest's Lifecycle is \"Resolved\", NEVER say its shortage/crisis is still unsolved; acknowledge it is handled. Conversely, NEVER claim any shortage, illness, blockade, or problem is solved/restored/supplied unless a RelatedQuests entry explicitly has Lifecycle==\"Resolved\"—when RelatedQuests is Active or empty, treat ongoing issues in LocalBeliefs/RelationNotes as UNRESOLVED. Map fearful/cornered reactions (e.g., Trait.Craven) to mood \"Suspicious\" (or \"Hostile\" when actively driving the player away).\n"
-		"3. ItemHandoffs: For role==\"self_recipient\", YOU (SpeakerID) are the intended recipient—thank the player or ask them to hand it to YOU directly right now; NEVER tell them to give it to someone else. For role==\"other_recipient\", you are NOT the recipient—direct the player to delivery_target_name and never offer to buy/take it yourself. For role==\"related_only\", acknowledge it cautiously without inventing a delivery recipient.\n"
-		"4. Options: Provide 1-2 short, natural Simplified Chinese player follow-up options that fit the current state. Never repeat resolved crises.\n"
-		"5. Never output English IDs, markdown, or extra commentary."), *RoleBrief);
-
-	const uint32 CapturedGen = LiveDialogueRequestGen;
-	const FName CapturedNPCID = NPC->NPCID;
-	TWeakObjectPtr<UCWDialogueSession> WeakThis(this);
-	Transport->SendChatCompletionAsync(
-		SysPrompt,
-		UserPrompt,
-		8.0f,
-		320,
-		0.4f,
-		FString::Printf(TEXT("DLG-%s"), *CapturedNPCID.ToString()),
-		[WeakThis, CapturedGen, CapturedNPCID, bIsOpening, bUpdateLine](const FGuid&, bool bHttpOk, int32, int32, const FString& Content)
-		{
-			if (!bHttpOk || !WeakThis.IsValid() || WeakThis->bIsEnded || WeakThis->LiveDialogueRequestGen != CapturedGen)
-			{
-				return;
-			}
-			ACWNPCCharacter* CurNPC = WeakThis->CachedNPC.Get();
-			if (!CurNPC || CurNPC->NPCID != CapturedNPCID)
-			{
-				return;
-			}
-			FString CleanJson = Content.TrimStartAndEnd();
-			const int32 BraceStart = CleanJson.Find(TEXT("{"));
-			const int32 BraceEnd = CleanJson.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-			if (BraceStart == INDEX_NONE || BraceEnd <= BraceStart)
-			{
-				return;
-			}
-			CleanJson = CleanJson.Mid(BraceStart, BraceEnd - BraceStart + 1);
-			TSharedPtr<FJsonObject> Obj;
-			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(CleanJson);
-			if (!FJsonSerializer::Deserialize(Reader, Obj) || !Obj.IsValid())
-			{
-				return;
-			}
-			if (bUpdateLine)
-			{
-				FString NewLine;
-				if (Obj->TryGetStringField(TEXT("line"), NewLine))
-				{
-					NewLine = NewLine.TrimStartAndEnd();
-					if (!NewLine.IsEmpty())
-					{
-						ECWEmotion Mood = ECWEmotion::Calm;
-						FString MoodStr;
-						if (Obj->TryGetStringField(TEXT("mood"), MoodStr))
-						{
-							if (MoodStr.Equals(TEXT("Cooperative"), ESearchCase::IgnoreCase)) { Mood = ECWEmotion::Cooperative; }
-							else if (MoodStr.Equals(TEXT("Suspicious"), ESearchCase::IgnoreCase)) { Mood = ECWEmotion::Suspicious; }
-							else if (MoodStr.Equals(TEXT("Hostile"), ESearchCase::IgnoreCase)) { Mood = ECWEmotion::Hostile; }
-						}
-						WeakThis->ActiveTopicResponseText = NewLine;
-						WeakThis->ActiveTopicEmotion = Mood;
-						WeakThis->bHasActiveTopicResponse = true;
-						if (bIsOpening && WeakThis->ConversationHistory.Num() > 0 && !WeakThis->ConversationHistory[0].bIsPlayerLine)
-						{
-							WeakThis->ConversationHistory[0].LineText = NewLine;
-							WeakThis->ConversationHistory[0].Emotion = Mood;
-						}
-						else if (!bIsOpening && WeakThis->ConversationHistory.Num() > 0 && !WeakThis->ConversationHistory.Last().bIsPlayerLine)
-						{
-							WeakThis->ConversationHistory.Last().LineText = NewLine;
-							WeakThis->ConversationHistory.Last().Emotion = Mood;
-						}
-					}
-				}
-			}
-			const TArray<TSharedPtr<FJsonValue>>* OptArr = nullptr;
-			if (Obj->TryGetArrayField(TEXT("options"), OptArr) && OptArr)
-			{
-				WeakThis->DynamicAIOptions.Reset();
-				for (const TSharedPtr<FJsonValue>& Val : *OptArr)
-				{
-					if (WeakThis->DynamicAIOptions.Num() >= 2) { break; }
-					FString Label = Val.IsValid() ? Val->AsString().TrimStartAndEnd() : FString();
-					if (UCWNPCStrategyService::IsSafeDynamicDialogueOption(Label))
-					{
-						WeakThis->DynamicAIOptions.Add(Label);
-					}
-				}
-			}
-		});
 }
 
 FString UCWDialogueSession::ResolveDynamicOpeningText() const
@@ -409,15 +247,22 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 	FString CachedAIGreeting;
 	if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
 	{
-		const uint32 QuestSig = (GM && GM->WorldState && Reg)
-			? CWDialogueHelper::BuildQuestStateSignature(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName())
-			: 0;
-		CachedAIGreeting = (QuestSig != 0)
-			? Cog->GetValidGreetingBriefForState(QuestSig)
-			: Cog->GetValidGreetingBrief();
+		if (Cog->GetCachedMicroTree().HasValidOpening())
+		{
+			CachedAIGreeting = Cog->GetCachedMicroTree().OpeningLine;
+		}
+		else
+		{
+			const uint32 QuestSig = (GM && GM->WorldState && Reg)
+				? CWDialogueHelper::BuildQuestStateSignature(GM->WorldState, Reg, NPC->NPCID, NSpec ? NSpec->FactionTag : FName())
+				: 0;
+			CachedAIGreeting = (QuestSig != 0)
+				? Cog->GetValidGreetingBriefForState(QuestSig)
+				: Cog->GetValidGreetingBrief();
+		}
 	}
 
-	// 优先级：可见交付物引导 -> 新鲜有效的 AI 涌现台词/熟人传闻 -> 策划条件兜底 -> 通用兜底 -> 策划基线开场白
+	// 优先级：可见交付物引导 -> 新鲜有效的 AI 涌现开场白 -> 策划条件兜底 -> 通用兜底 -> 基线开场白
 	FString Opening;
 	if (bHasVisibleItem && bHasStateFallback)
 	{
@@ -477,6 +322,15 @@ bool UCWDialogueSession::CanChooseOption(const FCWDialogueChoice& Choice, FStrin
 		}
 	}
 
+	// [v2] 0ms 客户端本地重验：目标存活断言
+	if (!Choice.RequiredAliveEntityID.IsNone() && WS && WS->IsEntityDead(Choice.RequiredAliveEntityID))
+	{
+		const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(CachedNPC.Get());
+		const FString TargetName = Reg ? Reg->ResolveEntityDisplayName(Choice.RequiredAliveEntityID) : Choice.RequiredAliveEntityID.ToString();
+		OutDisabledReason = FString::Printf(TEXT("「%s」已身亡，无法执行"), *TargetName);
+		return false;
+	}
+
 	if (!Choice.RequiredItemID.IsNone())
 	{
 		const bool bHasItem = WS && (WS->GetItemCount(FName(TEXT("Player_Inventory")), Choice.RequiredItemID) > 0);
@@ -484,7 +338,7 @@ bool UCWDialogueSession::CanChooseOption(const FCWDialogueChoice& Choice, FStrin
 		{
 			const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(CachedNPC.Get());
 			const FString FriendlyName = Reg ? Reg->ResolveEntityDisplayName(Choice.RequiredItemID) : Choice.RequiredItemID.ToString();
-			OutDisabledReason = FString::Printf(TEXT("缺少必要信物: 【%s】"), *FriendlyName);
+			OutDisabledReason = FString::Printf(TEXT("缺少必要物品: 【%s】"), *FriendlyName);
 			return false;
 		}
 	}
@@ -509,10 +363,11 @@ bool UCWDialogueSession::CanChooseOption(const FCWDialogueChoice& Choice, FStrin
 
 	if (!Choice.RequiredBeliefKey.IsNone())
 	{
-		const FName ScopeNPC = Choice.RequiredBeliefKey.ToString().StartsWith(TEXT("Belief.Player."))
-			? FName(TEXT("Player"))
-			: (CachedNPC.IsValid() ? CachedNPC->NPCID : FName(TEXT("Player")));
-		if (!WS || !WS->IsNPCBeliefTrue(ScopeNPC, Choice.RequiredBeliefKey))
+		const bool bIsPlayerKey = Choice.RequiredBeliefKey.ToString().StartsWith(TEXT("Belief.Player."));
+		const bool bSatisfied = WS && (bIsPlayerKey
+			? (WS->HasPlayerKnowledge(Choice.RequiredBeliefKey) || WS->IsNPCBeliefTrue(FName(TEXT("Player")), Choice.RequiredBeliefKey))
+			: WS->IsNPCBeliefTrue(CachedNPC.IsValid() ? CachedNPC->NPCID : FName(TEXT("Player")), Choice.RequiredBeliefKey));
+		if (!bSatisfied)
 		{
 			OutDisabledReason = TEXT("尚未印证对应认知");
 			return false;
@@ -521,10 +376,11 @@ bool UCWDialogueSession::CanChooseOption(const FCWDialogueChoice& Choice, FStrin
 
 	if (!Choice.ForbiddenBeliefKey.IsNone())
 	{
-		const FName ScopeNPC = Choice.ForbiddenBeliefKey.ToString().StartsWith(TEXT("Belief.Player."))
-			? FName(TEXT("Player"))
-			: (CachedNPC.IsValid() ? CachedNPC->NPCID : FName(TEXT("Player")));
-		if (WS && WS->IsNPCBeliefTrue(ScopeNPC, Choice.ForbiddenBeliefKey))
+		const bool bIsPlayerKey = Choice.ForbiddenBeliefKey.ToString().StartsWith(TEXT("Belief.Player."));
+		const bool bMatched = WS && (bIsPlayerKey
+			? (WS->HasPlayerKnowledge(Choice.ForbiddenBeliefKey) || WS->IsNPCBeliefTrue(FName(TEXT("Player")), Choice.ForbiddenBeliefKey))
+			: WS->IsNPCBeliefTrue(CachedNPC.IsValid() ? CachedNPC->NPCID : FName(TEXT("Player")), Choice.ForbiddenBeliefKey));
+		if (bMatched)
 		{
 			OutDisabledReason = TEXT("相关认知已经查明");
 			return false;
@@ -584,15 +440,17 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		return false;
 	}
 
-	// 二级菜单层级切换：不追加伪对话历史、不触发 NPC 回复
-	if (Choice.ChoiceID == SubmenuEvidenceActionsID)
+	const FString ChoiceIDStr = Choice.ChoiceID.ToString();
+
+	// 菜单路径栈导航：不追加伪对话历史、不重置 NPC 回复
+	if (Choice.ChoiceID == SubmenuEvidenceActionsID || ChoiceIDStr.StartsWith(TEXT("Topic_")) && Choice.bIsSubmenuNavigation)
 	{
-		EnterSubmenu(ECWDialogueMenuLevel::EvidenceAndActions);
+		PushMenuLevel(Choice.ChoiceID);
 		return true;
 	}
 	if (Choice.ChoiceID == SubmenuBackID)
 	{
-		ReturnToRootMenu();
+		PopMenuLevel();
 		return true;
 	}
 
@@ -601,9 +459,6 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		EndSession();
 		return true;
 	}
-
-	// 新选项一旦执行即废弃此前在途的开场白/旧话题 LLM 回调，防止迟到响应覆盖当前回复
-	++LiveDialogueRequestGen;
 
 	ACWNPCCharacter* NPC = CachedNPC.Get();
 	UWorld* World = NPC ? NPC->GetWorld() : nullptr;
@@ -623,12 +478,23 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 
 	FString ReactionLine;
 	ECWEmotion ReactionMood = ECWEmotion::Calm;
-	const FString ChoiceIDStr = Choice.ChoiceID.ToString();
 	bool bActionSucceeded = true;
+	bool bShouldEndAfterRecovery = false;
+	bool bPushedRecoveryMenu = false;
 
 	if (Choice.ChoiceID == FName(TEXT("Dyn_AskStatus")))
 	{
 		ExecuteAskStatus(NPC, GM, Reg, QuestWeb, RelScore, ReactionLine, ReactionMood);
+	}
+	else if (ChoiceIDStr.StartsWith(TEXT("MicroAsk_")) || ChoiceIDStr.StartsWith(TEXT("MicroCommit_")))
+	{
+		const int32 StackDepthBefore = MenuStack.Num();
+		bActionSucceeded = ExecuteMicroTreeNodeChoice(Choice, ChoiceIDStr, NPC, World, GM, PlayerStats, ReactionLine, ReactionMood);
+		bPushedRecoveryMenu = (MenuStack.Num() > StackDepthBefore);
+	}
+	else if (ChoiceIDStr.StartsWith(TEXT("MicroRec_")))
+	{
+		bActionSucceeded = ExecuteMicroTreeRecoveryChoice(Choice, ChoiceIDStr, NPC, World, GM, ReactionLine, ReactionMood, bShouldEndAfterRecovery);
 	}
 	else if (ChoiceIDStr.StartsWith(TEXT("Anchor_")))
 	{
@@ -644,10 +510,6 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	{
 		ExecutePresentItem(Choice, NPC, World, GM, Reg, RelScore, ReactionLine, ReactionMood);
 	}
-	else if (ChoiceIDStr.StartsWith(TEXT("Dyn_Claim_")))
-	{
-		ExecuteClaim(Choice, ChoiceIDStr, NPC, World, GM, Reg, RelScore, ReactionLine, ReactionMood);
-	}
 	else if (Choice.ChoiceID == FName(TEXT("Dyn_DealTerms_Accept")))
 	{
 		ExecuteDealTerms(Choice, NPC, World, GM, Reg, ReactionLine, ReactionMood);
@@ -657,17 +519,35 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		bActionSucceeded = ExecuteCapabilityAction(Choice, ChoiceIDStr, NPC, World, GM, Reg, RelScore, ReactionLine, ReactionMood);
 	}
 
-	// 执行完二级菜单内的实质动作后自动回到一级主菜单，便于玩家查看回复并继续主线对话
-	if (IsInSubmenu())
-	{
-		ReturnToRootMenu();
-	}
-
 	if (QuestWeb)
 	{
 		QuestWeb->EvaluateAllActiveQuests();
 	}
-	if (NPC && ChoiceIDStr.StartsWith(TEXT("Hook_"))) { TryDeliverProactiveGiftOnOpen(NPC, World, GM, Reg, ReactionLine); }
+
+	// 若刚进入预烘焙失败挽回分支，则留在当前栈层；
+	// 1) 执行完二级物证/行动子菜单内的实质动作后自动弹出；
+	// 2) 若当前所在话题目录（Topic_<QuestID>）对应的任务刚刚收敛（Resolved/Failed），自动退回上级菜单避免空壳滞留。
+	if (!bPushedRecoveryMenu)
+	{
+		const FName CurMenu = GetCurrentMenuID();
+		if (CurMenu == SubmenuEvidenceActionsID)
+		{
+			PopMenuLevel();
+		}
+		else if (GM && GM->WorldState && CurMenu.ToString().StartsWith(TEXT("Topic_")))
+		{
+			const FName TopicQuestID(*CurMenu.ToString().RightChop(6));
+			const FCWQuestRuntimeState* TopicQ = GM->WorldState->FindQuestState(TopicQuestID);
+			if (!TopicQ || TopicQ->Lifecycle == ECWQuestLifecycle::Resolved || TopicQ->Lifecycle == ECWQuestLifecycle::Failed)
+			{
+				PopMenuLevel();
+			}
+		}
+	}
+	if (NPC && ChoiceIDStr.StartsWith(TEXT("Hook_")))
+	{
+		TryDeliverProactiveGiftOnOpen(NPC, World, GM, Reg, ReactionLine);
+	}
 
 	if (ReactionLine.IsEmpty())
 	{
@@ -678,44 +558,17 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 	bHasActiveTopicResponse = true;
 	AppendHistoryEntry(NPCSpeakerName, ReactionLine, ReactionMood, false);
 
-	// 自由追问（AIDyn_*）在玩家主动点击时才现场请求回复；
-	// 交付/出示/告知等权威动作保留确定性回复，且不往当前打开的菜单强插按钮，改在后台预烘焙供下次对话使用。
-	const bool bIsAIDynOption = ChoiceIDStr.StartsWith(TEXT("AIDyn_"));
-	if (bIsAIDynOption)
+	if (ChoiceIDStr.StartsWith(TEXT("Dyn_Present_")) && NPC)
 	{
-		const FString OptText = Choice.ChoiceText.ToString();
-		if (!CachedGuidedDeliveryTargetName.IsEmpty() && OptText.Contains(TEXT("交给谁")))
+		if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
 		{
-			ReactionLine = FString::Printf(
-				TEXT("这正是%s急着要的东西！我做不了主收下，你赶紧拿去交给%s吧，别在我这儿耽搁了。"),
-				*CachedGuidedDeliveryTargetName, *CachedGuidedDeliveryTargetName);
-			ReactionMood = ECWEmotion::Cooperative;
-			ActiveTopicResponseText = ReactionLine;
-			ActiveTopicEmotion = ReactionMood;
-			if (ConversationHistory.Num() > 0 && !ConversationHistory.Last().bIsPlayerLine)
-			{
-				ConversationHistory.Last().LineText = ReactionLine;
-				ConversationHistory.Last().Emotion = ReactionMood;
-			}
-		}
-		else
-		{
-			ActiveTopicResponseText = TEXT("（对方正沉吟着你的话……）");
-			DynamicAIOptions.Reset();
-			RequestLiveDialogueResponse(OptText, false, FString(), true);
+			Cog->MarkDialogueDirty();
 		}
 	}
-	else if (ChoiceIDStr.StartsWith(TEXT("Dyn_Present_")) || ChoiceIDStr.StartsWith(TEXT("Dyn_Claim_")))
+
+	if (bShouldEndAfterRecovery)
 	{
-		DynamicAIOptions.Reset();
-		if (UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr)
-		{
-			StrategySvc->PrebakeDialogueForNPC(NPC, NAME_None, TEXT("PostDialogueAction"));
-		}
-	}
-	else if (ChoiceIDStr.StartsWith(TEXT("Hook_")))
-	{
-		DynamicAIOptions.Reset();
+		EndSession();
 	}
 	return bActionSucceeded;
 }
@@ -734,11 +587,10 @@ void UCWDialogueSession::EndSession()
 		return;
 	}
 	bIsEnded = true;
-	++LiveDialogueRequestGen;
-	DynamicAIOptions.Reset();
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
+	MenuStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
-	UE_LOG(LogCW, Log, TEXT("[DialogueSession] 统一语境对话会话结束。"));
+	UE_LOG(LogCW, Log, TEXT("[DialogueSession] 四抽屉对话会话结束。"));
 	OnSessionEnded.Broadcast();
 }

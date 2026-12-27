@@ -13,7 +13,25 @@
 
 TArray<FCWDialogueChoice> UCWDialogueSession::GetAvailableChoices() const
 {
-	return GetChoicesForMenuLevel(CurrentMenuLevel);
+	const FName TopMenu = GetCurrentMenuID();
+	if (TopMenu.IsNone())
+	{
+		return BuildRootChoices();
+	}
+	if (TopMenu == SubmenuEvidenceActionsID)
+	{
+		return GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
+	}
+	const FString TopStr = TopMenu.ToString();
+	if (TopStr.StartsWith(TEXT("Topic_")))
+	{
+		return BuildTopicChoices(FName(*TopStr.RightChop(6)));
+	}
+	if (TopStr.StartsWith(TEXT("Recovery_")))
+	{
+		return BuildRecoveryChoices(FName(*TopStr.RightChop(9)));
+	}
+	return BuildRootChoices();
 }
 
 TArray<FCWDialogueChoice> UCWDialogueSession::GetChoicesForMenuLevel(ECWDialogueMenuLevel Level) const
@@ -33,6 +51,213 @@ TArray<FCWDialogueChoice> UCWDialogueSession::GetChoicesForMenuLevel(ECWDialogue
 	return BuildRootChoices();
 }
 
+TArray<UCWDialogueSession::FCWDialogueTopicEntry> UCWDialogueSession::CollectActiveTopicsForNPC() const
+{
+	TArray<FCWDialogueTopicEntry> Topics;
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	if (!NPC) { return Topics; }
+	UWorld* World = NPC->GetWorld();
+	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
+	if (!WS || !Reg) { return Topics; }
+
+	const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPC->NPCID);
+	const FName MyFaction = Spec ? Spec->FactionTag : FName();
+	const TArray<FCWDynamicInteractionHook> ActiveHooks = QuestWeb
+		? QuestWeb->CollectActiveHooksForTarget(NPC->NPCID, WS, Reg)
+		: TArray<FCWDynamicInteractionHook>();
+	const UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent();
+
+	for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+	{
+		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+		if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active)
+		{
+			continue;
+		}
+		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction))
+		{
+			continue;
+		}
+		const bool bHasHook = ActiveHooks.ContainsByPredicate([&QSpec](const FCWDynamicInteractionHook& H)
+		{
+			return H.QuestID == QSpec.QuestID;
+		});
+		const bool bHasAnchor = Spec && Spec->KeyAnchors.ContainsByPredicate([&QSpec](const FCWContentDialogueAnchorSpec& A)
+		{
+			return A.RelatedQuestID == QSpec.QuestID;
+		});
+		const bool bHasMicroNode = Cog && Cog->GetCachedMicroTree().Nodes.ContainsByPredicate([&QSpec](const FCWMicroTreeNode& N)
+		{
+			return !N.bConsumed && N.TopicQuestID == QSpec.QuestID;
+		});
+		if (bHasHook || bHasAnchor || bHasMicroNode || QSpec.InvolvedNPCs.Contains(NPC->NPCID))
+		{
+			FCWDialogueTopicEntry Entry;
+			Entry.TopicID = QSpec.QuestID;
+			Entry.Label = QSpec.Title.IsEmpty() ? QSpec.QuestID.ToString() : QSpec.Title;
+			Topics.Add(MoveTemp(Entry));
+		}
+	}
+	return Topics;
+}
+
+void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID) const
+{
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+	if (!Cog || !Cog->GetCachedMicroTree().HasNodes())
+	{
+		return;
+	}
+
+	// 抽屉 3（ask）与抽屉 4（commit）：ask 点击后置灰保留不销毁微树；commit 消耗后隐藏
+	for (const FCWMicroTreeNode& Node : Cog->GetCachedMicroTree().Nodes)
+	{
+		if (Node.bConsumed)
+		{
+			continue;
+		}
+		if (!FilterTopicID.IsNone() && !Node.TopicQuestID.IsNone() && Node.TopicQuestID != FilterTopicID)
+		{
+			continue;
+		}
+		FCWDialogueChoice Opt;
+		const bool bIsCommit = (Node.Kind == ECWMicroTreeNodeKind::Commit);
+		Opt.ChoiceID = FName(*FString::Printf(
+			TEXT("%s%s"),
+			bIsCommit ? TEXT("MicroCommit_") : TEXT("MicroAsk_"),
+			*Node.NodeID.ToString()));
+		Opt.ChoiceText = FText::FromString(Node.PlayerText);
+		Opt.RequiredItemID = Node.RequiredItemID;
+		Opt.RequiredMinCoins = Node.RequiredMinCoins;
+		Opt.EffectiveCoinCost = Node.RequiredMinCoins;
+		Opt.RequiredAliveEntityID = Node.RequiredAliveEntityID;
+		Opt.RequiredStatName = Node.SkillName;
+		Opt.RequiredMinStatValue = 0; // 检定允许点击并触发成功或 0ms 预烘焙失败挽回分支
+		Opt.SkillCheckDC = Node.SkillCheckDC;
+		Opt.bIsVisited = (!bIsCommit && Node.bVisited);
+		Opt.Channel = (Node.SkillCheckDC > 0)
+			? ECWInteractionChannel::Channel2_AttributeCheck
+			: (bIsCommit ? ECWInteractionChannel::Channel3_EvidenceLeverage : ECWInteractionChannel::Channel1_NativeDirect);
+		OutChoices.Add(MoveTemp(Opt));
+	}
+}
+
+TArray<FCWDialogueChoice> UCWDialogueSession::BuildTopicChoices(FName TopicQuestID) const
+{
+	TArray<FCWDialogueChoice> Result;
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	if (!NPC || NPC->IsDead()) { return Result; }
+
+	UWorld* World = NPC->GetWorld();
+	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
+	const FName NPCID = NPC->NPCID;
+
+	// 该话题下的微树打听项（抽屉 3）与拍板项（抽屉 4）
+	AppendMicroTreeChoices(Result, TopicQuestID);
+
+	// 该话题下的活跃任务钩子
+	if (QuestWeb && WS)
+	{
+		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
+		TSet<FString> SeenLabels;
+		for (const FCWDynamicInteractionHook& Hook : Hooks)
+		{
+			if (!Hook.QuestID.IsNone() && Hook.QuestID != TopicQuestID) { continue; }
+			const FString LabelKey = Hook.PlayerOptionLabel.ToString().TrimStartAndEnd();
+			if (!LabelKey.IsEmpty() && SeenLabels.Contains(LabelKey)) { continue; }
+			SeenLabels.Add(LabelKey);
+			FCWDialogueChoice HookChoice;
+			HookChoice.ChoiceID = FName(*FString::Printf(TEXT("Hook_%s"), *Hook.HookID.ToString()));
+			HookChoice.RequiredStatName = Hook.RequiredSkillName;
+			HookChoice.SkillCheckDC = Hook.SkillCheckDC;
+			HookChoice.bOneShot = Hook.bOneShot;
+			HookChoice.ChoiceText = Hook.PlayerOptionLabel;
+			const int32 HookBaseCoins = CWDialogueHelper::ResolveHookBaseCoinCost(Reg, NPCID, Hook.HookID);
+			if (HookBaseCoins > 0)
+			{
+				HookChoice.RequiredMinCoins = HookBaseCoins;
+				HookChoice.EffectiveCoinCost = HookBaseCoins;
+			}
+			Result.Add(MoveTemp(HookChoice));
+		}
+	}
+
+	// 该话题下的策划关键锚点
+	if (Reg)
+	{
+		if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPCID))
+		{
+			for (const FCWContentDialogueAnchorSpec& Anchor : Spec->KeyAnchors)
+			{
+				if (Anchor.AnchorID.IsNone() || Anchor.RelatedQuestID != TopicQuestID) { continue; }
+				const FName AnchorChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.AnchorID.ToString()));
+				if (Anchor.bOneShot && ChoicesTaken.Contains(AnchorChoiceID)) { continue; }
+				if (Anchor.ConditionGroups.Num() > 0 &&
+					!UCWQuestWebSubsystem::EvaluatePredicateGroups(Anchor.ConditionGroups, WS, NPCID, Reg))
+				{
+					continue;
+				}
+				FCWDialogueChoice AnchorChoice;
+				AnchorChoice.ChoiceID = AnchorChoiceID;
+				AnchorChoice.RequiredStatName = Anchor.RequiredSkillName;
+				AnchorChoice.RequiredMinStatValue = Anchor.SkillCheckDC;
+				AnchorChoice.SkillCheckDC = Anchor.SkillCheckDC;
+				AnchorChoice.bOneShot = Anchor.bOneShot;
+				AnchorChoice.ChoiceText = FText::FromString(Anchor.PlayerOptionLabel);
+				Result.Add(MoveTemp(AnchorChoice));
+			}
+		}
+	}
+
+	FCWDialogueChoice BackChoice;
+	BackChoice.ChoiceID = SubmenuBackID;
+	BackChoice.ChoiceText = FText::FromString(TEXT("返回上级话题目录"));
+	BackChoice.bIsSubmenuNavigation = true;
+	Result.Add(MoveTemp(BackChoice));
+	return Result;
+}
+
+TArray<FCWDialogueChoice> UCWDialogueSession::BuildRecoveryChoices(FName ParentNodeID) const
+{
+	TArray<FCWDialogueChoice> Result;
+	ACWNPCCharacter* NPC = CachedNPC.Get();
+	const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
+	if (!Cog) { return Result; }
+
+	for (const FCWMicroTreeNode& Node : Cog->GetCachedMicroTree().Nodes)
+	{
+		if (Node.NodeID != ParentNodeID) { continue; }
+		for (int32 i = 0; i < Node.OnFailRecoveryOptions.Num(); ++i)
+		{
+			const FCWMicroTreeRecoveryOption& Rec = Node.OnFailRecoveryOptions[i];
+			FCWDialogueChoice Choice;
+			Choice.ChoiceID = FName(*FString::Printf(TEXT("MicroRec_%s_%d"), *ParentNodeID.ToString(), i));
+			Choice.ChoiceText = FText::FromString(Rec.PlayerText);
+			Choice.RequiredItemID = Rec.RequiredItemID;
+			Choice.RequiredMinCoins = Rec.RequiredMinCoins;
+			Choice.EffectiveCoinCost = Rec.RequiredMinCoins;
+			Choice.bIsExit = Rec.bIsExit && Rec.Effects.Num() == 0 && Rec.NPCResponse.IsEmpty();
+			Choice.Channel = ECWInteractionChannel::Channel3_EvidenceLeverage;
+			Result.Add(MoveTemp(Choice));
+		}
+		break;
+	}
+
+	FCWDialogueChoice BackChoice;
+	BackChoice.ChoiceID = SubmenuBackID;
+	BackChoice.ChoiceText = FText::FromString(TEXT("算了，换个话题"));
+	BackChoice.bIsSubmenuNavigation = true;
+	Result.Add(MoveTemp(BackChoice));
+	return Result;
+}
+
 TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 {
 	TArray<FCWDialogueChoice> Result;
@@ -49,13 +274,12 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 
-	const UCWNPCCognitiveComponent* RootCog = NPC->GetCognitiveComponent();
-	const bool bCrisisTop = RootCog && RootCog->IsHighPriorityEventGreeting();
+	const int32 RelScore = WS ? WS->GetRelation(NPCID, FName(TEXT("Player")), 0) : 0;
+	const bool bHostileLocked = (RelScore <= -50 || NPC->IsCombatActive());
 	const int32 RootBounty = WS ? WS->GetBounty(FName(TEXT("Player"))) : 0;
 	const bool bWantedAuthTop = WS && CWDialogueHelper::IsPlayerWanted(WS) && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags) && RootBounty > 0;
-	const TArray<FCWDynamicInteractionHook> PreActiveHooks = (QuestWeb && WS) ? QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg) : TArray<FCWDynamicInteractionHook>();
 
-	// 0. 通缉态权威角色：把缴纳赏金销案直接置顶，避免玩家以为只能从子菜单才能销案
+	// 抽屉 1（顶置紧急项）：通缉态权威角色直接置顶销案按钮
 	if (bWantedAuthTop)
 	{
 		FCWDialogueChoice PayTop;
@@ -65,44 +289,46 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		PayTop.ChoiceText = FText::FromString(PayFmt.Contains(TEXT("%d")) ? PayFmt.Replace(TEXT("%d"), *BountyStr) : FString::Printf(TEXT("%s (%s)"), *PayFmt, *BountyStr));
 		PayTop.RequiredMinCoins = RootBounty;
 		PayTop.EffectiveCoinCost = RootBounty;
-		Result.Add(PayTop);
+		Result.Add(MoveTemp(PayTop));
 	}
 
-	auto AppendDynamicOptions = [&]()
+	// 抽屉 2（话题目录）：当 NPC 同时关联 >=2 个活跃任务议题时，根菜单自动折叠为确定性话题入口
+	const TArray<FCWDialogueTopicEntry> ActiveTopics = CollectActiveTopicsForNPC();
+	const bool bUseTopicDirectory = (ActiveTopics.Num() >= 2);
+	if (bUseTopicDirectory)
 	{
-		for (int32 OptIdx = 0; OptIdx < DynamicAIOptions.Num(); ++OptIdx)
+		for (const FCWDialogueTopicEntry& T : ActiveTopics)
 		{
-			const FString& OptLabel = DynamicAIOptions[OptIdx];
-			if (OptLabel.IsEmpty() || CWDialogueHelper::ShouldSuppressDuplicateAIOption(OptLabel, Reg, PreActiveHooks))
-			{
-				continue;
-			}
-			FCWDialogueChoice DynOpt;
-			DynOpt.ChoiceID = FName(*FString::Printf(TEXT("AIDyn_%d"), OptIdx));
-			DynOpt.ChoiceText = FText::FromString(OptLabel);
-			Result.Add(DynOpt);
+			FCWDialogueChoice TopicChoice;
+			TopicChoice.ChoiceID = FName(*FString::Printf(TEXT("Topic_%s"), *T.TopicID.ToString()));
+			TopicChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("关于：%s…"), *T.Label));
+			TopicChoice.bIsSubmenuNavigation = true;
+			Result.Add(MoveTemp(TopicChoice));
 		}
-	};
+		// 未归属特定任务的微树选项仍直接展示
+		AppendMicroTreeChoices(Result, NAME_None);
+	}
+	else
+	{
+		// 单话题或无话题时直接铺开抽屉 3（打听 ask）与抽屉 4（拍板 commit）
+		AppendMicroTreeChoices(Result, NAME_None);
+	}
 
-	// 1. 高危事件（命案/毁证/失败）时动态危机追问置顶；常规语境“探询近况”在先
-	if (bCrisisTop) { AppendDynamicOptions(); }
+	// 抽屉 1（常驻基础项）：敌对翻脸时自动屏蔽友好闲聊与常规买卖
+	if (!bHostileLocked)
 	{
 		FCWDialogueChoice AskStatus;
 		AskStatus.ChoiceID = FName(TEXT("Dyn_AskStatus"));
 		AskStatus.ChoiceText = FText::FromString(TEXT("探询近况与当前局势"));
-		Result.Add(AskStatus);
+		Result.Add(MoveTemp(AskStatus));
 	}
-	if (!bCrisisTop) { AppendDynamicOptions(); }
 
-	// 2. 策划关键叙事锚点（KeyAnchors，归属任务终结自动隐藏，再按 ConditionGroups 实时求值）
-	if (Reg)
+	// 常驻/任务锚点（当归属任务终结自动隐藏；已并入抽屉 2 话题目录的锚点不再在根菜单重复）
+	if (Reg && !bHostileLocked)
 	{
 		auto IsAnchorQuestEnded = [WS](const FCWContentDialogueAnchorSpec& InAnchor) -> bool
 		{
-			if (InAnchor.RelatedQuestID.IsNone() || !WS)
-			{
-				return false;
-			}
+			if (InAnchor.RelatedQuestID.IsNone() || !WS) { return false; }
 			if (const FCWQuestRuntimeState* QS = WS->FindQuestState(InAnchor.RelatedQuestID))
 			{
 				return QS->Lifecycle == ECWQuestLifecycle::Resolved || QS->Lifecycle == ECWQuestLifecycle::Failed;
@@ -113,12 +339,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		{
 			for (const FCWContentDialogueAnchorSpec& Anchor : Spec->KeyAnchors)
 			{
-				if (Anchor.AnchorID.IsNone() || IsAnchorQuestEnded(Anchor))
-				{
-					continue;
-				}
-				// 2~3 层浅层对话树：子锚点需在父锚点被询问后（或父锚点产出的全局事实已落账时）才解锁，
-				// 且任一祖先锚点的归属任务终结或 ConditionGroups 失效时，子锚点也必须一并隐藏。
+				if (Anchor.AnchorID.IsNone() || IsAnchorQuestEnded(Anchor)) { continue; }
+				if (bUseTopicDirectory && !Anchor.RelatedQuestID.IsNone()) { continue; }
 				if (!Anchor.ParentAnchorID.IsNone())
 				{
 					bool bAncestorsValid = true;
@@ -130,16 +352,9 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 						const FCWContentDialogueAnchorSpec* AncestorSpec = nullptr;
 						for (const FCWContentDialogueAnchorSpec& Cand : Spec->KeyAnchors)
 						{
-							if (Cand.AnchorID == CursorParentID)
-							{
-								AncestorSpec = &Cand;
-								break;
-							}
+							if (Cand.AnchorID == CursorParentID) { AncestorSpec = &Cand; break; }
 						}
-						if (!AncestorSpec)
-						{
-							break;
-						}
+						if (!AncestorSpec) { break; }
 						if (IsAnchorQuestEnded(*AncestorSpec) ||
 							(AncestorSpec->ConditionGroups.Num() > 0 &&
 							!UCWQuestWebSubsystem::EvaluatePredicateGroups(AncestorSpec->ConditionGroups, WS, NPCID, Reg)))
@@ -149,10 +364,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 						}
 						CursorParentID = AncestorSpec->ParentAnchorID;
 					}
-					if (!bAncestorsValid)
-					{
-						continue;
-					}
+					if (!bAncestorsValid) { continue; }
 
 					const FName ParentChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.ParentAnchorID.ToString()));
 					bool bParentUnlocked = ChoicesTaken.Contains(ParentChoiceID);
@@ -169,11 +381,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 									if (Pred.Op == ECWPredicateOp::GlobalFactPresent && !Pred.TagOrKey.IsNone())
 									{
 										bHasFactPred = true;
-										if (!WS->HasGlobalFact(Pred.TagOrKey))
-										{
-											bAllFactsPresent = false;
-											break;
-										}
+										if (!WS->HasGlobalFact(Pred.TagOrKey)) { bAllFactsPresent = false; break; }
 									}
 								}
 								bParentUnlocked = bHasFactPred && bAllFactsPresent;
@@ -181,22 +389,15 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 							}
 						}
 					}
-					if (!bParentUnlocked)
-					{
-						continue;
-					}
+					if (!bParentUnlocked) { continue; }
 				}
 				const FName AnchorChoiceID(*FString::Printf(TEXT("Anchor_%s"), *Anchor.AnchorID.ToString()));
-				if (Anchor.bOneShot && ChoicesTaken.Contains(AnchorChoiceID))
-				{
-					continue;
-				}
+				if (Anchor.bOneShot && ChoicesTaken.Contains(AnchorChoiceID)) { continue; }
 				if (Anchor.ConditionGroups.Num() > 0 &&
 					!UCWQuestWebSubsystem::EvaluatePredicateGroups(Anchor.ConditionGroups, WS, NPCID, Reg))
 				{
 					continue;
 				}
-
 				FCWDialogueChoice AnchorChoice;
 				AnchorChoice.ChoiceID = AnchorChoiceID;
 				AnchorChoice.RequiredStatName = Anchor.RequiredSkillName;
@@ -204,28 +405,22 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 				AnchorChoice.SkillCheckDC = Anchor.SkillCheckDC;
 				AnchorChoice.bOneShot = Anchor.bOneShot;
 				AnchorChoice.ChoiceText = FText::FromString(Anchor.PlayerOptionLabel);
-				Result.Add(AnchorChoice);
+				Result.Add(MoveTemp(AnchorChoice));
 			}
 		}
 	}
 
-	// 3. 动态付费/议价条款（纯免费回馈已在 StartSession 由 NPC 主动递交，不作为机械按钮占用菜单）
+	// 动态付费/议价条款（纯免费回馈已在 StartSession 主动递交）
+	if (!bHostileLocked)
 	{
 		const FString DealTerms = SessionDealTerms.TrimStartAndEnd();
 		const bool bIsFreeGift = SessionDealProposal.IsValidProposal() && SessionDealProposal.PlayerGives.Num() == 0;
-		const FName DealChoiceID(TEXT("Dyn_DealTerms_Accept"));
 		if (!DealTerms.IsEmpty() && !bIsFreeGift)
 		{
 			FCWDialogueChoice DealChoice;
-			DealChoice.ChoiceID = DealChoiceID;
+			DealChoice.ChoiceID = FName(TEXT("Dyn_DealTerms_Accept"));
 			DealChoice.bOneShot = true;
-
-			FString Summary = DealTerms;
-			if (Summary.Len() > 36)
-			{
-				Summary = Summary.Left(36) + TEXT("…");
-			}
-
+			FString Summary = (DealTerms.Len() > 36) ? (DealTerms.Left(36) + TEXT("…")) : DealTerms;
 			int32 DirectCoinCost = 0;
 			if (SessionDealProposal.IsValidProposal())
 			{
@@ -242,53 +437,47 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 			{
 				DirectCoinCost = CWDialogueHelper::ParseCurrencyAmount(DealTerms);
 			}
-
 			const FString AcceptFormat = Reg
 				? Reg->GetMetadataString(FName(TEXT("HUD.Dialogue.DealTerms.Accept")), TEXT("[回应条件：%s]"))
 				: TEXT("[回应条件：%s]");
 			DealChoice.ChoiceText = FText::FromString(AcceptFormat.Replace(TEXT("%s"), *Summary));
-
 			if (DirectCoinCost > 0)
 			{
 				DealChoice.RequiredMinCoins = DirectCoinCost;
 				DealChoice.EffectiveCoinCost = DirectCoinCost;
 			}
-			Result.Add(DealChoice);
+			Result.Add(MoveTemp(DealChoice));
 		}
 	}
 
-	// 4. 任务中枢动态交互钩子（按文案去重，防止异常重入产生同名重复选项）
-	if (QuestWeb && WS)
+	// 任务钩子（当未折叠进抽屉 2 话题目录时在根菜单展示）
+	if (!bUseTopicDirectory && QuestWeb && WS)
 	{
 		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
 		TSet<FString> SeenHookLabels;
 		for (const FCWDynamicInteractionHook& Hook : Hooks)
 		{
 			const FString LabelKey = Hook.PlayerOptionLabel.ToString().TrimStartAndEnd();
-			if (!LabelKey.IsEmpty() && SeenHookLabels.Contains(LabelKey))
-			{
-				continue;
-			}
+			if (!LabelKey.IsEmpty() && SeenHookLabels.Contains(LabelKey)) { continue; }
 			SeenHookLabels.Add(LabelKey);
 			FCWDialogueChoice HookChoice;
 			HookChoice.ChoiceID = FName(*FString::Printf(TEXT("Hook_%s"), *Hook.HookID.ToString()));
 			HookChoice.RequiredStatName = Hook.RequiredSkillName;
-			HookChoice.RequiredMinStatValue = 0; // 允许玩家尝试检定并由 ExecuteHookSelection 判定成败
+			HookChoice.RequiredMinStatValue = 0;
 			HookChoice.SkillCheckDC = Hook.SkillCheckDC;
 			HookChoice.bOneShot = Hook.bOneShot;
 			HookChoice.ChoiceText = Hook.PlayerOptionLabel;
-
 			const int32 HookBaseCoins = CWDialogueHelper::ResolveHookBaseCoinCost(Reg, NPCID, Hook.HookID);
 			if (HookBaseCoins > 0)
 			{
 				HookChoice.RequiredMinCoins = HookBaseCoins;
 				HookChoice.EffectiveCoinCost = HookBaseCoins;
 			}
-			Result.Add(HookChoice);
+			Result.Add(MoveTemp(HookChoice));
 		}
 	}
 
-	// 5. 二级菜单入口：仅当存在可用的物证出示 / 质询指证 / 职能行动时展示
+	// 二级子菜单入口（常规买卖 / 出示物证 / 执法指证）
 	const TArray<FCWDialogueChoice> SecondaryActions = BuildSecondaryActionChoices();
 	if (SecondaryActions.Num() > 0)
 	{
@@ -296,15 +485,15 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		SubmenuEntry.ChoiceID = SubmenuEvidenceActionsID;
 		SubmenuEntry.ChoiceText = FText::FromString(CWDialogueHelper::BuildSubmenuEntryLabel(SecondaryActions));
 		SubmenuEntry.bIsSubmenuNavigation = true;
-		Result.Add(SubmenuEntry);
+		Result.Add(MoveTemp(SubmenuEntry));
 	}
 
-	// 6. 离开对话
+	// 抽屉 1：离开对话
 	FCWDialogueChoice LeaveChoice;
 	LeaveChoice.ChoiceID = FName(TEXT("Topic_Leave"));
 	LeaveChoice.ChoiceText = FText::FromString(TEXT("暂且告辞，稍后再谈"));
 	LeaveChoice.bIsExit = true;
-	Result.Add(LeaveChoice);
+	Result.Add(MoveTemp(LeaveChoice));
 
 	return Result;
 }
@@ -324,8 +513,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 	const FName PlayerInv(TEXT("Player_Inventory"));
+	const int32 RelScore = WS ? WS->GetRelation(NPCID, FName(TEXT("Player")), 0) : 0;
+	const bool bHostileLocked = (RelScore <= -50 || NPC->IsCombatActive());
 
-	// 1. 出示背包物证/信物（按本体分类跳过纯货币与常规补给消耗品，不硬编码具体道具名）
+	// 1. 出示背包物证/信物
 	if (WS)
 	{
 		if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(PlayerInv))
@@ -337,106 +528,26 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 			TSet<FName> SeenItems;
 			for (const FCWItemStack& Stk : PlayerBag->Stacks)
 			{
-				if (Stk.Count <= 0 || CWDialogueHelper::IsCurrencyItem(Reg, Stk.ItemID))
-				{
-					continue;
-				}
-				if (!CWDialogueHelper::ShouldShowInPresentSubmenu(Reg, Stk.ItemID, ActiveHandoffs))
-				{
-					continue;
-				}
-				if (SeenItems.Contains(Stk.ItemID))
-				{
-					continue;
-				}
+				if (Stk.Count <= 0 || CWDialogueHelper::IsCurrencyItem(Reg, Stk.ItemID)) { continue; }
+				if (!CWDialogueHelper::ShouldShowInPresentSubmenu(Reg, Stk.ItemID, ActiveHandoffs)) { continue; }
+				if (SeenItems.Contains(Stk.ItemID)) { continue; }
 				SeenItems.Add(Stk.ItemID);
 
 				const FName ChoiceID(*FString::Printf(TEXT("Dyn_Present_%s_%s"), *NPCID.ToString(), *Stk.ItemID.ToString()));
-				if (ChoicesTaken.Contains(ChoiceID))
-				{
-					continue;
-				}
+				if (ChoicesTaken.Contains(ChoiceID)) { continue; }
 				const FString DisplayName = Reg ? Reg->ResolveEntityDisplayName(Stk.ItemID) : Stk.ItemID.ToString();
 				FCWDialogueChoice Pres;
 				Pres.ChoiceID = ChoiceID;
 				Pres.RequiredItemID = Stk.ItemID;
 				Pres.ChoiceText = FText::FromString(FString::Printf(TEXT("[出示：%s]"), *DisplayName));
-				Secondary.Add(Pres);
+				Secondary.Add(MoveTemp(Pres));
 			}
 		}
 	}
 
-	// 2. 告知线索发现与栽赃举报（从 ContentPack Dyn_ClaimCandidate 与 Truth.ItemPlanted.* 动态扫描）
-	if (WS)
-	{
-		struct FClaimCandidate { FName FactOrTruthKey; FName ClaimKey; FString Label; };
-		TArray<FClaimCandidate> Candidates;
-		if (Reg)
-		{
-			for (const FCWContentInteractionRule& IR : Reg->GetAllInteractionRules())
-			{
-				if (IR.TriggerAction == FName(TEXT("Dyn_ClaimCandidate")) && !IR.TargetID.IsNone())
-				{
-					Candidates.Add({ IR.RequiredItemOrFactID, IR.TargetID, IR.NotificationMessage });
-				}
-			}
-		}
-
-		for (const TPair<FName, FString>& TruthPair : WS->GetWorldTruthMap())
-		{
-			const FString TruthKeyStr = TruthPair.Key.ToString();
-			if (TruthKeyStr.StartsWith(TEXT("Truth.ItemPlanted.")) && TruthPair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
-			{
-				TArray<FString> Parts;
-				TruthKeyStr.ParseIntoArray(Parts, TEXT("."), true);
-				if (Parts.Num() >= 4)
-				{
-					const FName TargetNPCID(*Parts.Last());
-					const FName ClaimKey(*FString::Printf(TEXT("Belief.PlayerClaim.%s_CarriesContraband"), *TargetNPCID.ToString()));
-					const bool bAlreadyAdded = Candidates.ContainsByPredicate([&ClaimKey](const FClaimCandidate& C) { return C.ClaimKey == ClaimKey; });
-					if (!bAlreadyAdded)
-					{
-						FString DisplayName = TargetNPCID.ToString();
-						if (Reg)
-						{
-							if (const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(TargetNPCID))
-							{
-								if (!Spec->DisplayName.IsEmpty())
-								{
-									DisplayName = Spec->DisplayName.ToString();
-								}
-							}
-						}
-						Candidates.Insert({ FName(TEXT("")), ClaimKey, FString::Printf(TEXT("%s随身藏有可疑违禁物证"), *DisplayName) }, 0);
-					}
-				}
-			}
-		}
-
-		for (const FClaimCandidate& Cand : Candidates)
-		{
-			const bool bPlayerKnows = Cand.FactOrTruthKey.IsNone() ||
-				WS->HasGlobalFact(Cand.FactOrTruthKey) ||
-				WS->IsWorldTruthTrue(Cand.FactOrTruthKey);
-			if (!bPlayerKnows || WS->HasIsolatedBelief(NPCID, Cand.ClaimKey))
-			{
-				continue;
-			}
-			const FName ClaimChoiceID(*FString::Printf(TEXT("Dyn_Claim_%s_%s"), *NPCID.ToString(), *Cand.ClaimKey.ToString()));
-			if (ChoicesTaken.Contains(ClaimChoiceID))
-			{
-				continue;
-			}
-			FCWDialogueChoice ClaimChoice;
-			ClaimChoice.ChoiceID = ClaimChoiceID;
-			ClaimChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[告知：%s]"), *Cand.Label));
-			Secondary.Add(ClaimChoice);
-		}
-	}
-
-	// 3. NPC 能力上下文服务、交易与执法指证动作
+	// 2. NPC 能力服务、常规买卖（敌对翻脸时自动关闭买卖与友好服务）与执法指证动作
 	const TArray<ECWNPCCapability> Caps = UCWCausalOntologyLibrary::GetEffectiveNPCCapabilities(NPCID, NPC->ActionRuleSet);
-	if (Caps.Contains(ECWNPCCapability::AnalyzeSubstance) && WS)
+	if (!bHostileLocked && Caps.Contains(ECWNPCCapability::AnalyzeSubstance) && WS)
 	{
 		const FString ConfiguredKey = Reg ? Reg->GetMetadataString(TEXT("AnalyzedPoisonPlayerBeliefKey")) : FString();
 		const FName PlayerSubstanceBeliefKey = ConfiguredKey.IsEmpty()
@@ -454,17 +565,16 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				}
 			}
 		}
-		if (bHasUnknownOrToxic && !WS->IsNPCBeliefTrue(FName(TEXT("Player")), PlayerSubstanceBeliefKey))
+		if (bHasUnknownOrToxic && !WS->HasPlayerKnowledge(PlayerSubstanceBeliefKey) && !WS->IsNPCBeliefTrue(FName(TEXT("Player")), PlayerSubstanceBeliefKey))
 		{
 			FCWDialogueChoice Svc;
 			Svc.ChoiceID = FName(TEXT("Dyn_Action_AnalyzeSubstance"));
 			Svc.ChoiceText = FText::FromString(FString::Printf(TEXT("[委托检验：请%s化验未知样本成分]"), *NPC->DisplayName.ToString()));
-			Secondary.Add(Svc);
+			Secondary.Add(MoveTemp(Svc));
 		}
 	}
 
-	// 数据驱动常规买卖：按 NPC 配置的 ItemOrServiceCoinCost 生成交易项（去除旧关卡硬编码撬锁/通风栅特判与物价倍率膨胀）
-	if (Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
+	if (!bHostileLocked && Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
 	{
 		if (const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPCID))
 		{
@@ -472,27 +582,14 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 			{
 				const FName OfferItemID = CostPair.Key;
 				const int32 BaseCost = CostPair.Value;
-				if (OfferItemID.IsNone() || BaseCost <= 0)
-				{
-					continue;
-				}
+				if (OfferItemID.IsNone() || BaseCost <= 0) { continue; }
 				const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(OfferItemID);
-				if (!ItemSpec)
-				{
-					continue;
-				}
-				// 已由本角色专属任务钩子（Hook_*）售卖的关键凭证不重复出现在常规买卖菜单中
+				if (!ItemSpec) { continue; }
 				bool bSoldByQuestHook = false;
 				for (const FCWContentInteractionRule& IR : Reg->GetAllInteractionRules())
 				{
-					if (!IR.TriggerAction.ToString().StartsWith(TEXT("Hook_")))
-					{
-						continue;
-					}
-					if (!IR.ActorNPCID.IsNone() && IR.ActorNPCID != NPCID)
-					{
-						continue;
-					}
+					if (!IR.TriggerAction.ToString().StartsWith(TEXT("Hook_"))) { continue; }
+					if (!IR.ActorNPCID.IsNone() && IR.ActorNPCID != NPCID) { continue; }
 					for (const FCWContentInteractionEffect& Eff : IR.Effects)
 					{
 						const FName EffItem = Eff.KeyOrItemID.IsNone() ? Eff.TargetID : Eff.KeyOrItemID;
@@ -504,27 +601,17 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 					}
 					if (bSoldByQuestHook) { break; }
 				}
-				if (bSoldByQuestHook)
-				{
-					continue;
-				}
-				const bool bWantedForMurder = CWDialogueHelper::IsPlayerWanted(WS);
-				if (bWantedForMurder && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags))
-				{
-					continue;
-				}
+				if (bSoldByQuestHook) { continue; }
+				if (CWDialogueHelper::IsPlayerWanted(WS) && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags)) { continue; }
 				const bool bIsConsumable = (ItemSpec->Category == ECWItemCategory::Consumable);
-				if (!bIsConsumable && WS->HasItem(PlayerInv, OfferItemID, 1))
-				{
-					continue;
-				}
+				if (!bIsConsumable && WS->HasItem(PlayerInv, OfferItemID, 1)) { continue; }
 				FCWDialogueChoice BuyChoice;
 				BuyChoice.ChoiceID = FName(*FString::Printf(TEXT("Dyn_Action_BuyItem_%s"), *OfferItemID.ToString()));
 				const FString ItemName = ItemSpec->DisplayName.IsEmpty() ? OfferItemID.ToString() : ItemSpec->DisplayName;
 				BuyChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[交易：花 %d 枚银币购买%s]"), BaseCost, *ItemName));
 				BuyChoice.RequiredMinCoins = BaseCost;
 				BuyChoice.EffectiveCoinCost = BaseCost;
-				Secondary.Add(BuyChoice);
+				Secondary.Add(MoveTemp(BuyChoice));
 			}
 		}
 	}
@@ -545,7 +632,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 				: FString::Printf(TEXT("%s (%s)"), *PayFmt, *BountyStr));
 			PayChoice.RequiredMinCoins = Bounty;
 			PayChoice.EffectiveCoinCost = Bounty;
-			Secondary.Add(PayChoice);
+			Secondary.Add(MoveTemp(PayChoice));
 		}
 	}
 
@@ -555,22 +642,16 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		for (const TPair<FName, FCWSceneNPCSpec>& Pair : Reg->GetNPCSpecMap())
 		{
 			const FCWSceneNPCSpec& OtherSpec = Pair.Value;
-			if (OtherSpec.NPCID == NPCID || (WS && WS->IsEntityDead(OtherSpec.NPCID)))
-			{
-				continue;
-			}
+			if (OtherSpec.NPCID == NPCID || (WS && WS->IsEntityDead(OtherSpec.NPCID))) { continue; }
 			const TArray<ECWNPCCapability> OtherCaps = UCWCausalOntologyLibrary::GetNPCCapabilities(OtherSpec.NPCID);
-			if (OtherCaps.Contains(ECWNPCCapability::EnforceLaw))
-			{
-				continue;
-			}
+			if (OtherCaps.Contains(ECWNPCCapability::EnforceLaw)) { continue; }
 			if (OtherCaps.Contains(ECWNPCCapability::BlackmailTarget) || OtherCaps.Contains(ECWNPCCapability::HostileRival))
 			{
 				FCWDialogueChoice InspectChoice;
 				InspectChoice.ChoiceID = FName(*FString::Printf(TEXT("Dyn_Action_InspectTarget_%s"), *OtherSpec.NPCID.ToString()));
 				const FString TargetLabel = OtherSpec.DisplayName.IsEmpty() ? OtherSpec.NPCID.ToString() : OtherSpec.DisplayName.ToString();
 				InspectChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[指证：请%s当场搜查%s]"), *NPC->DisplayName.ToString(), *TargetLabel));
-				Secondary.Add(InspectChoice);
+				Secondary.Add(MoveTemp(InspectChoice));
 			}
 		}
 	}
@@ -593,7 +674,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		FCWDialogueChoice Provoke;
 		Provoke.ChoiceID = FName(TEXT("Dyn_Action_ProvokeRival"));
 		Provoke.ChoiceText = FText::FromString(FString::Printf(TEXT("[挑拨：暗示%s已盯上商队准备没收货物]"), *LawName));
-		Secondary.Add(Provoke);
+		Secondary.Add(MoveTemp(Provoke));
 	}
 
 	return Secondary;
@@ -603,18 +684,12 @@ bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallb
 {
 	OutFallbackGreeting.Empty();
 	ACWNPCCharacter* NPC = CachedNPC.Get();
-	if (!NPC)
-	{
-		return false;
-	}
+	if (!NPC) { return false; }
 	UWorld* World = NPC->GetWorld();
 	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
 	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
-	if (!WS || !Reg)
-	{
-		return false;
-	}
+	if (!WS || !Reg) { return false; }
 	const FCWSceneNPCSpec* NSpec = Reg->FindNPCSpec(NPC->NPCID);
 	const FName MyFaction = NSpec ? NSpec->FactionTag : FName();
 
@@ -641,23 +716,11 @@ bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallb
 	bool bAnyResolvedRelated = false;
 	for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
 	{
-		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction))
-		{
-			continue;
-		}
+		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
 		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
-		if (!QState)
-		{
-			continue;
-		}
-		if (QState->Lifecycle == ECWQuestLifecycle::Active)
-		{
-			bAnyActiveRelated = true;
-		}
-		else if (QState->Lifecycle == ECWQuestLifecycle::Resolved)
-		{
-			bAnyResolvedRelated = true;
-		}
+		if (!QState) { continue; }
+		if (QState->Lifecycle == ECWQuestLifecycle::Active) { bAnyActiveRelated = true; }
+		else if (QState->Lifecycle == ECWQuestLifecycle::Resolved) { bAnyResolvedRelated = true; }
 	}
 
 	if (bAnyResolvedRelated && !bAnyActiveRelated)

@@ -300,8 +300,12 @@ void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
 		if (ProbePC)
 		{
 			UE_LOG(LogCW, Warning, TEXT("[CombatProbe] >>> 注入单次鼠标左键按下事件，请核对下方 OnLeftClick 派发次数（应为 1）"));
-			ProbePC->InputKey(FInputKeyParams(EKeys::LeftMouseButton, IE_Pressed, 1.0, false));
-			ProbePC->InputKey(FInputKeyParams(EKeys::LeftMouseButton, IE_Released, 0.0, false));
+			FInputKeyEventArgs PressArgs = FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Pressed, 1.0f, 0);
+			PressArgs.DeltaTime = 1.0f / 60.0f;
+			ProbePC->InputKey(PressArgs);
+			FInputKeyEventArgs ReleaseArgs = FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Released, 0.0f, 0);
+			ReleaseArgs.DeltaTime = 1.0f / 60.0f;
+			ProbePC->InputKey(ReleaseArgs);
 		}
 		if (bAutoExit && W)
 		{
@@ -512,7 +516,9 @@ void UCWVisualProbeSubsystem::RunSandboxVisualProbe(ACWGameModeBase* GM)
 	{
 		if (WeakPC.IsValid())
 		{
-			WeakPC->InputKey(FInputKeyParams(EKeys::W, IE_Pressed, 1.0, false));
+			FInputKeyEventArgs WPressArgs = FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f, 0);
+			WPressArgs.DeltaTime = 1.0f / 60.0f;
+			WeakPC->InputKey(WPressArgs);
 		}
 	});
 
@@ -540,7 +546,9 @@ void UCWVisualProbeSubsystem::RunSandboxVisualProbe(ACWGameModeBase* GM)
 	{
 		if (WeakPC.IsValid())
 		{
-			WeakPC->InputKey(FInputKeyParams(EKeys::W, IE_Released, 0.0, false));
+			FInputKeyEventArgs WReleaseArgs = FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f, 0);
+			WReleaseArgs.DeltaTime = 1.0f / 60.0f;
+			WeakPC->InputKey(WReleaseArgs);
 		}
 		if (WeakChar.IsValid() && WeakChar->GetCharacterMovement())
 		{

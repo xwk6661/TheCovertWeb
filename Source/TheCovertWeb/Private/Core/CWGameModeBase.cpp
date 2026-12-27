@@ -30,7 +30,6 @@
 #include "AI/CWAIController.h"
 #include "AI/CWNPCAIDataAsset.h"
 #include "AI/CWKnowledgePropagationSubsystem.h"
-#include "AI/CWQuestArbiterService.h"
 #include "AI/CWNPCStrategyService.h"
 #include "Core/CWSaveManager.h"
 #include "Core/CWHUD.h"
@@ -44,6 +43,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "Camera/CameraActor.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/MessageDialog.h"
 #include "UnrealClient.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
@@ -112,10 +113,6 @@ void ACWGameModeBase::InitGame(const FString& MapName, const FString& Options, F
 		{
 			QuestWeb->BindToWorldSimulation(WorldSimulation);
 		}
-		if (UCWQuestArbiterService* Arbiter = World->GetSubsystem<UCWQuestArbiterService>())
-		{
-			Arbiter->BindToWorldSimulation(WorldSimulation);
-		}
 	}
 
 	// 3. 初始化语义等价标签匹配器并加载默认同义闭包规则
@@ -170,6 +167,58 @@ void ACWGameModeBase::StartPlay()
 	else
 #endif
 	{
+		// [v2] 启动前强制 LLM API Key 门禁：未配置有效 Key 时直接说明并阻断进入游戏（仅自动化无头命令/非 Shipping 视觉探针豁免）
+		bool bIsAutomatedProbe = IsRunningCommandlet()
+			|| GIsAutomationTesting
+			|| FApp::IsUnattended();
+		const TCHAR* StartupCmd = FCommandLine::Get();
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(StartupCmd, TEXT("cwsceneprobe")) || FParse::Param(StartupCmd, TEXT("cwcombatprobe"))) { bIsAutomatedProbe = true; }
+#endif
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(StartupCmd, TEXT("cwsandboxprobe")) || FParse::Param(StartupCmd, TEXT("cwminimalprobe"))) { bIsAutomatedProbe = true; }
+#endif
+
+		UCWLLMTransportClient* StartupTransport = SemanticProvider ? SemanticProvider->GetOrCreateTransportClient() : nullptr;
+		if (StartupTransport)
+		{
+			StartupTransport->EnsureConfigLoaded();
+		}
+		const bool bHasConfiguredLLMKey = StartupTransport && StartupTransport->HasConfiguredApiKey();
+		FString KeyBlockNotice;
+		if (!EvaluatePreGameLLMKeyGate(bHasConfiguredLLMKey, bIsAutomatedProbe, KeyBlockNotice))
+		{
+			UE_LOG(LogCW, Error, TEXT("[PreGameGate] %s"), *KeyBlockNotice);
+			FMessageDialog::Open(
+				EAppMsgType::Ok,
+				FText::FromString(KeyBlockNotice),
+				FText::FromString(TEXT("TheCovertWeb — 启动前需要配置 LLM API Key")));
+
+			if (UWorld* BlockWorld = GetWorld())
+			{
+				if (BlockWorld->WorldType == EWorldType::PIE)
+				{
+					TWeakObjectPtr<UWorld> WeakBlockWorld(BlockWorld);
+					BlockWorld->GetTimerManager().SetTimerForNextTick([WeakBlockWorld]()
+					{
+						if (UWorld* W = WeakBlockWorld.Get())
+						{
+							UKismetSystemLibrary::QuitGame(W, W->GetFirstPlayerController(), EQuitPreference::Quit, false);
+						}
+					});
+				}
+				else
+				{
+					FPlatformMisc::RequestExit(false);
+				}
+			}
+			else
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+			return;
+		}
+
 		UWorld* World = GetWorld();
 		FString MapName = World ? World->GetMapName() : TEXT("");
 		if (World)
@@ -378,4 +427,21 @@ void ACWGameModeBase::RunMinimalVisualProbe()
 #if !UE_BUILD_SHIPPING
 	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunMinimalVisualProbe(this); } }
 #endif
+}
+
+bool ACWGameModeBase::EvaluatePreGameLLMKeyGate(bool bHasConfiguredKey, bool bIsAutomatedSession, FString& OutBlockNotice)
+{
+	OutBlockNotice.Reset();
+	if (bHasConfiguredKey || bIsAutomatedSession)
+	{
+		return true;
+	}
+	OutBlockNotice = TEXT(
+		"未检测到有效的大模型（LLM）API Key，无法进入游戏。\n\n"
+		"《TheCovertWeb》以大模型深度结合为核心玩法，不再提供无 LLM 离线游玩通道。\n"
+		"请在启动游戏前任选以下一种方式完成配置：\n"
+		"1. 复制 Config/aiworld_llm.json.example 为 Config/aiworld_llm.json，填入真实 api_key、endpoint 与 model；\n"
+		"2. 或设置系统环境变量 CW_LLM_API_KEY（优先级高于配置文件）。\n\n"
+		"配置完成后请重新启动游戏。");
+	return false;
 }

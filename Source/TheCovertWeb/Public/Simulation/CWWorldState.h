@@ -52,6 +52,114 @@ struct THECOVERTWEB_API FCWBeliefSlice
 };
 
 /**
+ * @enum ECWPlayerKnowledgeState
+ * @brief 玩家独立认知条目生命周期状态（用于驱动锚点化任务栏打勾 ✓ / 划叉 ✕）
+ */
+UENUM(BlueprintType)
+enum class ECWPlayerKnowledgeState : uint8
+{
+	Active      UMETA(DisplayName = "有效待查"),
+	Resolved    UMETA(DisplayName = "已核实达成"),
+	Invalidated UMETA(DisplayName = "已失效作废")
+};
+
+/**
+ * @struct FCWPlayerKnowledgeEntry
+ * @brief 玩家独立认知切片条目（严格隔离于 WorldTruth，含来源标注与实体锚点）
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWPlayerKnowledgeEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	FName FactKey = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	FString Summary;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	ECWBeliefSource SourceType = ECWBeliefSource::DirectWitness;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	FName SourceEntityID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	TArray<FName> AnchorEntityIDs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	ECWPlayerKnowledgeState State = ECWPlayerKnowledgeState::Active;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	int64 FirstAcquiredSeqID = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayerKnowledge")
+	int64 LastUpdatedSeqID = 0;
+};
+
+/**
+ * @struct FCWPlayerKnowledgeSlice
+ * @brief 玩家独占的认知账本切片（取代旧版混挂 IsolatedNPCBeliefs["Player"]）
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWPlayerKnowledgeSlice
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PlayerKnowledge")
+	TMap<FName, FCWPlayerKnowledgeEntry> Entries;
+};
+
+/**
+ * @struct FCWPendingWitnessReport
+ * @brief 时间差目击传播队列中的一条待送达通报记录
+ *
+ * 到期前击杀目击者可彻底截断该通报；一旦到期（或玩家离区加速）正式写入目标 NPC 认知后，
+ * 后续击杀目击者绝不回滚已送达事实。
+ */
+USTRUCT(BlueprintType)
+struct THECOVERTWEB_API FCWPendingWitnessReport
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName ReportID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName WitnessNPCID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName TargetFactionID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	TArray<FName> TargetNPCIDs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FGameplayTag EventTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	int64 EventSeqID = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName EventZoneID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName InstigatorID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FName BeliefKey = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	FString BeliefValue;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	double ReadyWorldTime = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propagation")
+	bool bCommitted = false;
+};
+
+/**
  * UCWWorldState
  * 开放世界单一真理源 (Single Source of Truth, SSOT) 状态实体。
  * 纯 C++ 运行时数据模型，与 Actor 表现层、UMG 视图层彻底解耦。
@@ -89,6 +197,15 @@ public:
 
 	const TMap<FName, FCWBeliefSlice>& GetIsolatedNPCBeliefsMap() const { return IsolatedNPCBeliefs; }
 	const FCWBeliefSlice* FindNPCBeliefSlice(FName NPCID) const { return NPCID.IsNone() ? nullptr : IsolatedNPCBeliefs.Find(NPCID); }
+
+	/** [v2] 独立玩家认知切片只读访问（严禁回退查询 WorldTruth） */
+	const FCWPlayerKnowledgeSlice& GetPlayerKnowledge() const { return PlayerKnowledge; }
+	bool HasPlayerKnowledge(FName FactKey) const;
+	bool IsPlayerKnowledgeActive(FName FactKey) const;
+	const FCWPlayerKnowledgeEntry* FindPlayerKnowledgeEntry(FName FactKey) const;
+
+	/** [v2] 时间差目击传播队列只读访问 */
+	const TArray<FCWPendingWitnessReport>& GetPendingWitnessReports() const { return PendingWitnessReports; }
 
 	/** 严格 NPC 范围化三层记忆账本只读访问（严禁跨 NPC 遍历） */
 	const TMap<FName, FCWNPCMemoryBankSnapshot>& GetNPCMemoryBanksMap() const { return NPCMemoryBanks; }
@@ -181,6 +298,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WorldState|DualLayer", meta = (AllowPrivateAccess = "true"))
 	TMap<FName, FCWBeliefSlice> IsolatedNPCBeliefs;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WorldState|PlayerKnowledge", meta = (AllowPrivateAccess = "true"))
+	FCWPlayerKnowledgeSlice PlayerKnowledge;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WorldState|Propagation", meta = (AllowPrivateAccess = "true"))
+	TArray<FCWPendingWitnessReport> PendingWitnessReports;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WorldState|Memory", meta = (AllowPrivateAccess = "true"))
 	TMap<FName, FCWNPCMemoryBankSnapshot> NPCMemoryBanks;

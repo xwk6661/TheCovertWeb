@@ -650,11 +650,19 @@ struct THECOVERTWEB_API FCWContentQuestFrameSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	FString Summary;
 
+	/** [v2 Schema v3] 任务栏顶置的稳定一句主目标（缺省时回落 Summary） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	FString MainObjectiveText;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	FName InitialLifecycle = FName(TEXT("Active"));
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FName> InvolvedNPCs;
+
+	/** [v2 Schema v3] 任务唯一/必须存活的受益人列表（全部身亡时触发通用不可达收敛至 Failed） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TArray<FName> RequiredBeneficiaryNPCs;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FName> InvolvedFactions;
@@ -680,11 +688,19 @@ struct THECOVERTWEB_API FCWContentQuestFrameSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FCWContentBeliefUpdate> BeliefUpdatesOnResolve;
 
+	/** [v2 Schema v3] 任务终局 Resolved 时自动沉淀的世界级标准事实 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TArray<FCWSemanticEntry> OnConvergeWorldFacts;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FString> HardInvariants;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FCWPredicateGroup> ResolutionPredicateGroups;
+
+	/** [v2 Schema v3] 显式失败条件（析取范式 PredicateGroups） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TArray<FCWPredicateGroup> FailConditionGroups;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FCWContentQuestObjectiveSpec> Objectives;

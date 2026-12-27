@@ -2,7 +2,6 @@
 
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCStrategyService.h"
-#include "AI/CWQuestArbiterService.h"
 #include "Character/CWNPCCharacter.h"
 #include "Core/CWGameModeBase.h"
 #include "Engine/World.h"
@@ -132,11 +131,6 @@ void UCWCausalTelemetryController::BindToEvents()
 		StrategySvc->OnTelemetryUpdated.AddDynamic(
 			this, &UCWCausalTelemetryController::HandleCognitiveTelemetryUpdated);
 	}
-	if (UCWQuestArbiterService* Arbiter = BoundWorld->GetSubsystem<UCWQuestArbiterService>())
-	{
-		Arbiter->OnArbiterTelemetryUpdated.AddDynamic(
-			this, &UCWCausalTelemetryController::HandleArbiterTelemetryUpdated);
-	}
 	if (UCWQuestWebSubsystem* QuestWeb = BoundWorld->GetSubsystem<UCWQuestWebSubsystem>())
 	{
 		QuestWeb->OnQuestWebUpdated.RemoveAll(this);
@@ -173,11 +167,6 @@ void UCWCausalTelemetryController::UnbindFromEvents()
 			StrategySvc->OnTelemetryUpdated.RemoveDynamic(
 				this, &UCWCausalTelemetryController::HandleCognitiveTelemetryUpdated);
 		}
-		if (UCWQuestArbiterService* Arbiter = BoundWorld->GetSubsystem<UCWQuestArbiterService>())
-		{
-			Arbiter->OnArbiterTelemetryUpdated.RemoveDynamic(
-				this, &UCWCausalTelemetryController::HandleArbiterTelemetryUpdated);
-		}
 		if (UCWQuestWebSubsystem* QuestWeb = BoundWorld->GetSubsystem<UCWQuestWebSubsystem>())
 		{
 			QuestWeb->OnQuestWebUpdated.RemoveAll(this);
@@ -199,12 +188,6 @@ void UCWCausalTelemetryController::HandleWorldEventEmitted(const FCWWorldEvent& 
 }
 
 void UCWCausalTelemetryController::HandleCognitiveTelemetryUpdated(const FCWCognitiveTelemetryRecord& LatestRecord)
-{
-	(void)LatestRecord;
-	Refresh();
-}
-
-void UCWCausalTelemetryController::HandleArbiterTelemetryUpdated(const FCWQuestArbiterTelemetryRecord& LatestRecord)
 {
 	(void)LatestRecord;
 	Refresh();
@@ -232,7 +215,6 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 	UWorld* World = BoundWorld;
 	const UCWWorldState* State = ResolveWorldState(World);
 	UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr;
-	UCWQuestArbiterService* Arbiter = World ? World->GetSubsystem<UCWQuestArbiterService>() : nullptr;
 	UCWWorldClockSubsystem* Clock = World ? World->GetSubsystem<UCWWorldClockSubsystem>() : nullptr;
 
 	const int64 SeqID = State ? State->GetCurrentSeqID() : 0;
@@ -248,13 +230,6 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 		: TEXT("Unknown");
 	const int32 Failures = StrategySvc ? StrategySvc->GetConsecutiveFailures() : 0;
 	const int32 CogCalls = StrategySvc ? StrategySvc->GetTotalLLMCallsThisSession() : 0;
-	const FString ArbBreakerStr = Arbiter
-		? CircuitStateToString(Arbiter->GetCircuitBreakerState())
-		: TEXT("Unknown");
-	const int32 ArbCalls = Arbiter ? Arbiter->GetTotalLLMCallsThisSession() : 0;
-	const int32 ArbInFlight = Arbiter ? Arbiter->GetInFlightRequestCount() : 0;
-	const int32 ArbFallback = Arbiter ? Arbiter->GetFallbackExecutionCount() : 0;
-	const int32 CombinedBudget = CogCalls + ArbCalls;
 	const int32 BudgetCap = UCWNPCStrategyService::GetSessionSoftBudgetCap(World);
 
 	FString CrisisStr = TEXT("Inactive");
@@ -273,9 +248,9 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 
 	TArray<FString> SyncLines;
 	SyncLines.Add(FString::Printf(
-		TEXT("WorldSeqID:%lld | Mode:%s | Budget:%d/%d (A:%d B:%d) | CogBrk:%s(F:%d) | ArbBrk:%s(InF:%d FB:%d) | Crisis:%s"),
-		SeqID, *ModeStr, CombinedBudget, BudgetCap, ArbCalls, CogCalls,
-		*CircuitStr, Failures, *ArbBreakerStr, ArbInFlight, ArbFallback, *CrisisStr));
+		TEXT("WorldSeqID:%lld | Mode:%s | Budget:%d/%d | CogBrk:%s(F:%d) | Crisis:%s"),
+		SeqID, *ModeStr, CogCalls, BudgetCap,
+		*CircuitStr, Failures, *CrisisStr));
 
 	TArray<FString> EpistemicLines;
 	if (State)
@@ -419,45 +394,12 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 			CachedLogEntries.Add(History[i]);
 		}
 	}
-	TArray<FCWQuestArbiterTelemetryRecord> CachedArbiterEntries;
-	if (Arbiter)
-	{
-		const TArray<FCWQuestArbiterTelemetryRecord>& ArbHistory = Arbiter->GetTelemetryHistory();
-		const int32 StartIdx = FMath::Max(0, ArbHistory.Num() - MaxVisibleLogRows);
-		for (int32 i = ArbHistory.Num() - 1; i >= StartIdx; --i)
-		{
-			CachedArbiterEntries.Add(ArbHistory[i]);
-		}
-	}
-	OutModel.CachedProposalCount = CachedLogEntries.Num() + CachedArbiterEntries.Num();
+	OutModel.CachedProposalCount = CachedLogEntries.Num();
 	OutModel.LogRows.SetNum(MaxVisibleLogRows);
 
-	int32 RowCursor = 0;
-	const int32 ArbRowsBudget = FMath::Min(
-		CachedArbiterEntries.Num(), MaxVisibleLogRows / 2);
-	for (int32 ai = 0; ai < ArbRowsBudget && RowCursor < OutModel.LogRows.Num(); ++ai, ++RowCursor)
+	for (int32 i = 0; i < OutModel.LogRows.Num(); ++i)
 	{
-		const FCWQuestArbiterTelemetryRecord& ARec = CachedArbiterEntries[ai];
-		const FString CodeStr = UCWNPCCognitiveComponent::RejectReasonToCode(ARec.VerdictCode);
-		FCWCausalTelemetryLogRowViewModel& Row = OutModel.LogRows[RowCursor];
-		Row.bVisible = true;
-		Row.Text = FText::FromString(FString::Printf(
-			TEXT("[PipelineA #%lld E%d %dms] %s Dyn:%d Hook:%d %s[%s] %s"),
-			ARec.SeqID,
-			ARec.QuestEpoch,
-			ARec.ElapsedMs,
-			*ARec.QuestID.ToString(),
-			ARec.DynamicObjectiveCount,
-			ARec.HookCount,
-			ARec.bUsedFallback ? TEXT("(Fallback) ") : TEXT(""),
-			*CodeStr,
-			*ARec.Summary.Left(64)));
-		Row.TextColor = GetVerdictColor(ARec.VerdictCode);
-	}
-
-	for (int32 i = 0; RowCursor < OutModel.LogRows.Num(); ++i, ++RowCursor)
-	{
-		FCWCausalTelemetryLogRowViewModel& Row = OutModel.LogRows[RowCursor];
+		FCWCausalTelemetryLogRowViewModel& Row = OutModel.LogRows[i];
 		if (CachedLogEntries.IsValidIndex(i))
 		{
 			const FCWCognitiveTelemetryRecord& Rec = CachedLogEntries[i];
@@ -465,7 +407,7 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 			const FString GoalStr = UCWNPCCognitiveComponent::GoalToString(Rec.Goal);
 			Row.bVisible = true;
 			Row.Text = FText::FromString(FString::Printf(
-				TEXT("[PipelineB #%lld E%d %dms] %s -> %s(%s) [%s] %s"),
+				TEXT("[v2 Cog #%lld E%d %dms] %s -> %s(%s) [%s] %s"),
 				Rec.SeqID,
 				Rec.Epoch,
 				Rec.ElapsedMs,
@@ -476,12 +418,10 @@ void UCWCausalTelemetryController::BuildViewModel(FCWCausalTelemetryViewModel& O
 				*Rec.Summary.Left(68)));
 			Row.TextColor = GetVerdictColor(Rec.VerdictCode);
 		}
-		else if (RowCursor == 0
-			&& CachedLogEntries.Num() == 0
-			&& CachedArbiterEntries.Num() == 0)
+		else if (i == 0 && CachedLogEntries.Num() == 0)
 		{
 			Row.bVisible = true;
-			Row.Text = FText::FromString(TEXT("  <no Pipeline A / B proposals recorded yet>"));
+			Row.Text = FText::FromString(TEXT("  <no v2 cognitive proposals recorded yet>"));
 			Row.TextColor = FLinearColor(0.55f, 0.60f, 0.68f, 1.0f);
 		}
 	}

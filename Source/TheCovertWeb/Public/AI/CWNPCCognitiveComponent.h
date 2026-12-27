@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "AI/CWCognitiveTypes.h"
+#include "Dialogue/CWDialogueMicroTreeTypes.h"
 #include "CWNPCCognitiveComponent.generated.h"
 
 /**
@@ -81,6 +82,22 @@ public:
 
 	/** @brief 读档时清空在途请求、显著性累积、缓存台词与挂起交易提案，并推进认知纪元阻断旧回调 */
 	void ResetRuntimeStateForLoad();
+
+	/** @brief [v2] 对话微树缓存持久化快照读写（与 Payload.DialogueMicroTrees 对接） */
+	const FString& GetSerializedMicroTreeJson() const { return SerializedDialogueMicroTreeJson; }
+	void SetSerializedMicroTreeJson(const FString& InJson);
+	void ClearSerializedMicroTreeJson();
+
+	/** @brief [v2] 双通道微树缓存读写、惰性标脏与节点访问状态维护 */
+	const FCWDialogueMicroTree& GetCachedMicroTree() const { return CachedMicroTree; }
+	FCWDialogueMicroTree& GetMutableCachedMicroTree() { return CachedMicroTree; }
+	bool HasValidMicroTree() const { return CachedMicroTree.HasValidOpening() || CachedMicroTree.HasNodes(); }
+	void SetCachedMicroTree(const FCWDialogueMicroTree& InTree);
+	void MarkDialogueDirty() { bDialogueDirty = true; }
+	void ClearDialogueDirty() { bDialogueDirty = false; }
+	bool IsDialogueDirty() const { return bDialogueDirty; }
+	void MarkMicroTreeNodeVisited(FName NodeID);
+	void MarkMicroTreeNodeConsumed(FName NodeID);
 
 	/** @brief 获取当前两拍演出阶段 */
 	UFUNCTION(BlueprintPure, Category = "CW|Cognitive")
@@ -190,6 +207,22 @@ public:
 	/** Phase 3 挂起的结构化动态交易提案（玩家确认后原子执行并清空） */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cognitive|Strategy")
 	FCWDealProposal ActiveDealProposal;
+
+	/** [v2] 持久化于 Payload.DialogueMicroTrees 的微树序列化快照（S/L 选项一致） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	FString SerializedDialogueMicroTreeJson;
+
+	/** [v2] 运行时已编译的双通道微树缓存（通道 1 开场白 + 通道 2 增量选项） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	FCWDialogueMicroTree CachedMicroTree;
+
+	/** [v2] 惰性标脏位：物品拿放或认知变化仅置脏，绝不立即触发 HTTP 请求风暴 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	bool bDialogueDirty = true;
+
+	/** [v2] 单 NPC 双通道微树刷新冷却时间戳（8s 冷静期） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Cognitive|Dialogue")
+	double LastMicroTreeRequestWorldTime = -100.0;
 
 	bool HasActiveDealProposal() const { return ActiveDealProposal.IsValidProposal(); }
 

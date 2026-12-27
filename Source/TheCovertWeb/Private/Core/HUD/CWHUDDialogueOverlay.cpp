@@ -76,9 +76,13 @@ namespace
 			// FNV 风格：银币不足或属性/技能门槛未达标时仍展示置灰选项与原因徽章；
 			// 仅过滤一次性已办结或缺少硬前置（信物/事实/真值/认知）的选项。
 			const bool bCanChoose = Session->CanChooseOption(C, UnusedReason);
+			const FString ChoiceStr = C.ChoiceID.ToString();
+			const bool bIsMicroPrechecked = ChoiceStr.StartsWith(TEXT("MicroCommit_")) || ChoiceStr.StartsWith(TEXT("MicroRec_"));
 			if (!bCanChoose)
 			{
-				const bool bIsSoftLockedGate = (C.RequiredMinCoins > 0) || (C.RequiredMinStatValue > 0 && !C.RequiredStatName.IsNone());
+				const bool bIsSoftLockedGate = (C.RequiredMinCoins > 0)
+					|| (C.RequiredMinStatValue > 0 && !C.RequiredStatName.IsNone())
+					|| bIsMicroPrechecked;
 				const bool bAlreadyConsumed = C.bOneShot && Session->ChoicesTaken.Contains(C.ChoiceID);
 				if (!bIsSoftLockedGate || bAlreadyConsumed)
 				{
@@ -90,11 +94,13 @@ namespace
 			Entry.SessionIndex = i;
 			Entry.Choice = C;
 
-			const FString ChoiceStr = C.ChoiceID.ToString();
 			const bool bIsExit = C.bIsExit;
-			const bool bVisited = Session->ChoicesTaken.Contains(C.ChoiceID);
+			const bool bVisited = C.bIsVisited || Session->ChoicesTaken.Contains(C.ChoiceID);
 			const bool bIsPriorityHook = ChoiceStr.StartsWith(TEXT("Hook_"))
 				|| ChoiceStr.StartsWith(TEXT("Anchor_"))
+				|| ChoiceStr.StartsWith(TEXT("MicroCommit_"))
+				|| ChoiceStr.StartsWith(TEXT("MicroRec_"))
+				|| (C.bIsSubmenuNavigation && ChoiceStr.StartsWith(TEXT("Topic_")))
 				|| !C.RequiredStatName.IsNone()
 				|| C.Channel == ECWInteractionChannel::Channel2_AttributeCheck
 				|| C.Channel == ECWInteractionChannel::Channel3_EvidenceLeverage;

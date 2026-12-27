@@ -146,32 +146,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CW|Strategy")
 	void ClearAllDialogueCaches();
 
-	/** @brief 记录最近触发任务钩子的当事 NPC 及实际结果摘要（供同帧单向因果扩散定位第一当事方与实际结局） */
+	/** @brief 记录最近触发任务钩子的当事 NPC 及实际结果摘要（供统一传播总线定位第一当事方与实际结局） */
 	void SetLastMilestoneActorNPC(FName NPCID, const FString& OutcomeSummary = FString())
 	{
 		LastMilestoneActorNPCID = NPCID;
 		LastMilestoneOutcomeSummary = OutcomeSummary;
 	}
-
-	/** @brief 检查指定里程碑事件是否已完成或入队单向因果扩散（供无头测试与防重入使用） */
-	bool HasProcessedCausalRipple(FName EventKey) const;
-
-	/** @brief 单向因果扩散主入口：一级里程碑事件 -> 1 次 AI 批量推理（或离线兜底）-> 写入 1~4 名关联角色的终端状态，绝不二次递归 */
-	bool ScheduleOrDispatchCausalRipple(
-		FName EventKey,
-		const FString& EventCategory,
-		const FString& EventSummary,
-		FName PrimaryNPCID,
-		const TArray<FName>& HintInvolvedNPCs,
-		FName RelatedQuestID = NAME_None,
-		bool bImmediateSync = false,
-		bool bAllowPositiveRewards = true,
-		const FString& ResolutionMethod = FString(),
-		const FString& CulpritVisibility = FString(),
-		bool bHasEventLocation = false,
-		const FVector& EventLocation = FVector::ZeroVector,
-		const TArray<FString>& OutcomeFacts = TArray<FString>(),
-		const FString& RelatedQuestTitle = FString());
 
 	/** @brief 场景装配/初始化播种期暂停事件驱动 LLM 预烘焙与策略重规划（引用计数，支持嵌套） */
 	void PushEventSuppression() { ++EventSuppressDepth; }
@@ -179,6 +159,12 @@ public:
 
 	/** @brief 由事件驱动在后台预烘焙 NPC 对话开场白与引导选项（不改写 LocalBeliefs、不抢占行动） */
 	void PrebakeDialogueForNPC(ACWNPCCharacter* NPC, FName VisibleItemID, const FString& TriggerReason);
+
+	/**
+	 * @brief [v2] 物理隔离双通道微树刷新入口（含 RelevantStateHash 防抖 + 8s 冷却 + 通道 1 复用）
+	 * @return 实际发起 HTTP 请求返回 true；若哈希未变/冷却中/离线降级返回 false（发出 0 次请求）
+	 */
+	bool RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* NPC, const FString& TriggerReason, int32 Priority = 10);
 
 	/** @brief 校验玩家动态选项文案是否安全（长度、无内部英文 ID、无 Markdown 符号） */
 	static bool IsSafeDynamicDialogueOption(const FString& InOption);
@@ -224,65 +210,15 @@ private:
 	/** 遥测流水记录（保留最近 64 条） */
 	TArray<FCWCognitiveTelemetryRecord> TelemetryHistory;
 
-	struct FPendingCausalRipple
-	{
-		FName EventKey = NAME_None;
-		FString EventCategory;
-		FString EventSummary;
-		FName PrimaryNPCID = NAME_None;
-		TArray<FName> HintInvolvedNPCs;
-		FName RelatedQuestID = NAME_None;
-		bool bAllowPositiveRewards = true;
-		FString ResolutionMethod;
-		FString CulpritVisibility;
-		bool bHasEventLocation = false;
-		FVector EventLocation = FVector::ZeroVector;
-		TArray<FString> OutcomeFacts;
-		FString RelatedQuestTitle;
-	};
-
-	struct FCWRippleTarget
-	{
-		FName NPCID = NAME_None;
-		bool bIsDirect = false;
-		FName HeardFromNPCID = NAME_None;
-		FString RelationNote;
-	};
-
 	/** 防止策略原子提交发射事件造成重入死循环 */
 	bool bSuppressEventReentrancy = false;
 
 	/** 场景初始化播种期事件抑制计数（防止 RelatedQuests 尚未装配时发出无效 LLM 预烘焙请求） */
 	int32 EventSuppressDepth = 0;
 
-	/** 最近一次在对话钩子中直接交互的 NPC 及实际结果摘要（用于精准定位因果涟漪当事方与实际结局） */
+	/** 最近一次在对话钩子中直接交互的 NPC 及实际结果摘要（供统一传播总线定位当事方与实际结局） */
 	FName LastMilestoneActorNPCID = NAME_None;
 	FString LastMilestoneOutcomeSummary;
-
-	/** 已处理/已入队的里程碑因果涟漪去重键（单向防重入） */
-	TSet<FName> ProcessedRippleKeys;
-
-	/** 待下一帧合并派发的一级因果涟漪队列（等待同帧 RemoveItem / Belief 写完后再拍快照） */
-	TArray<FPendingCausalRipple> PendingCausalRipples;
-	bool bCausalRippleFlushScheduled = false;
-
-	void FlushPendingCausalRipples();
-	void ExecuteCausalRippleNow(const FPendingCausalRipple& Ripple, bool bForceDeterministic);
-	void CollectRippleAudience(
-		const FPendingCausalRipple& Ripple,
-		const UCWWorldState* WS,
-		const UCWContentRegistrySubsystem* Reg,
-		TArray<FCWRippleTarget>& OutTargets) const;
-	bool ApplyCausalRippleJson(
-		const FPendingCausalRipple& Ripple,
-		const TArray<FCWRippleTarget>& Targets,
-		const TMap<FName, uint32>& CapturedEpochs,
-		const FString& RawContent,
-		int32 ElapsedMs);
-	void ApplyDeterministicCausalRipple(
-		const FPendingCausalRipple& Ripple,
-		const TArray<FCWRippleTarget>& Targets,
-		const FString& FallbackReason);
 
 	/** 异步发起管线 B 请求（含可选纠偏提示词） */
 	bool LaunchAsyncStrategyRequest(

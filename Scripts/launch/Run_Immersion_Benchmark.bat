@@ -6,10 +6,10 @@ echo ================================================================
 echo   TheCovertWeb 无头自动化回归测试 (7 场景: Step 1 + WP-05~WP-10)
 echo   当前主线为黑河商路；黑盐修道院(Step 2/Step 3)已归档，不再在此执行
 echo   1. Step 1 基线 14 套基准回归 (-aiwscenario=tes_features)
-echo   2. WP-05 管线A/四维门禁/值级锚定 (-aiwscenario=wp05_questweb)
+echo   2. WP-05 v2 任务收敛/通用不可达/值级锚定 (-aiwscenario=wp05_questweb)
 echo   3. WP-06 三层记忆/封闭谓词/存档往返 (-aiwscenario=wp06_memory)
 echo   4. WP-07 确定性 HTN/五维效用/计划栈 (-aiwscenario=wp07_htn)
-echo   5. WP-08 管线B 零泄露 + A/B 对照 (-aiwscenario=wp08_strategy_ab)
+echo   5. WP-08 v2 认知隔离/微树协议/启动前 Key 门禁 (-aiwscenario=wp08_strategy_ab)
 echo   6. WP-09 空间分区/距离降频/40-NPC 72h 压测 (-aiwscenario=wp09_stress)
 echo   7. WP-10 场景文案数据驱动/权威判定单入口 (-aiwscenario=wp10_i18n)
 echo ================================================================
@@ -30,7 +30,7 @@ echo [1/7] 正在执行 Step 1 (14 套回归)...
 set "STEP1_EXIT=%ERRORLEVEL%"
 
 echo.
-echo [2/7] 正在执行 WP-05 (Pipeline A / 4D Gate / 黑河商路极限破局回归)...
+echo [2/7] 正在执行 WP-05 (v2 任务收敛 / 通用不可达 / 锚点同步 / 值级门禁回归)...
 "%ENGINE_CMD%" "%PROJECT_PATH%" -game -nullrhi -unattended -nosplash -aiwbench -aiwscenario=wp05_questweb
 set "WP05_EXIT=%ERRORLEVEL%"
 
@@ -45,7 +45,7 @@ echo [4/7] 正在执行 WP-07 (48h 确定性 HTN / 五维效用 / GuardZone / �
 set "WP07_EXIT=%ERRORLEVEL%"
 
 echo.
-echo [5/7] 正在执行 WP-08 (Pipeline B 社交策略零泄露验证 + A/B 对照基准)...
+echo [5/7] 正在执行 WP-08 (v2 认知隔离 / 微树协议 / 启动前 LLM Key 门禁回归)...
 "%ENGINE_CMD%" "%PROJECT_PATH%" -game -nullrhi -unattended -nosplash -aiwbench -aiwscenario=wp08_strategy_ab
 set "WP08_EXIT=%ERRORLEVEL%"
 

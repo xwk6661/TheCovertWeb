@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GameplayTagContainer.h"
 #include "AI/CWCognitiveTypes.h"
@@ -75,6 +76,41 @@ public:
 	/** @brief 显式绑定到世界仿真器多播总线（幂等安全） */
 	UFUNCTION(BlueprintCallable, Category = "CW|Knowledge")
 	void BindToWorldSimulation(UCWWorldSimulation* Simulation);
+
+	/** @brief [v2] 统一传闻与流言策略分发入口（收口原散落的 DispatchRumorWithPolicy） */
+	UFUNCTION(BlueprintCallable, Category = "CW|Knowledge")
+	bool DispatchRumorWithPolicy(
+		FName SpeakerNPCID,
+		FName ListenerNPCID,
+		FName BeliefKey,
+		ECWRumorStrategy Policy,
+		const FString& DistortedClaimValue = TEXT(""));
+
+	/** @brief [v2] 主动推进时间差目击传播队列（由周期 Ticker 或测试触发） */
+	UFUNCTION(BlueprintCallable, Category = "CW|Knowledge")
+	int32 TickDelayedWitnessReports(double ExplicitWorldTime = -1.0, FName ExplicitPlayerZone = NAME_None);
+
+	/**
+	 * @brief [v2] 统一里程碑事件社交传播入口（收口已退役的 CWNPCStrategyServiceRipple）
+	 * @details 单向无重入地向当事方、同阵营近邻与非敌对 1 跳熟人写入局部认知，并按需置脏微树与配置正向主动赠礼。
+	 */
+	bool PropagateWorldMilestoneEvent(
+		FName EventKey,
+		const FString& EventCategory,
+		const FString& EventSummary,
+		FName PrimaryNPCID,
+		const TArray<FName>& HintInvolvedNPCs,
+		FName RelatedQuestID = NAME_None,
+		bool bAllowPositiveRewards = true,
+		bool bHasEventLocation = false,
+		const FVector& EventLocation = FVector::ZeroVector);
+
+	/** @brief 查询指定里程碑事件是否已由统一传播总线完成扩散 */
+	UFUNCTION(BlueprintPure, Category = "CW|Knowledge")
+	bool HasPropagatedMilestone(FName EventKey) const;
+
+	/** @brief 新开局/换场景时重置里程碑传播去重集 */
+	void ClearSessionMilestoneState();
 
 	/** @brief 手动或测试直接注入一条目击记忆并调度最近的线人向权威节点通报 */
 	UFUNCTION(BlueprintCallable, Category = "CW|Knowledge")
@@ -154,4 +190,10 @@ private:
 
 	/** @brief 同一发送者的社交转述冷却，避免短时间刷屏 */
 	TMap<FName, float> LastSocialPropagationTime;
+
+	/** @brief [v2] 延迟目击通报队列定时冲刷句柄（2.0s 周期，Deinitialize 时清理） */
+	FTSTicker::FDelegateHandle DelayedReportTickerHandle;
+
+	/** @brief [v2] 已由统一传播总线完成的里程碑事件去重键 */
+	TSet<FName> PropagatedMilestoneKeys;
 };

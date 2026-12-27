@@ -1001,8 +1001,8 @@ void UCWAICombatTactics::TickTwoBeatAction(ACWAIController* AI, float DeltaTime)
 			AI->TwoBeatTargetID = NAME_None;
 			AI->EmitBark(FText::FromString(
 				UCWContentRegistrySubsystem::ResolveMetadataString(
-					AI, FName(TEXT("Bark.TwoBeat.CellarLedgerDone")),
-					TEXT("(The cellar ledger is noted.)"))));
+					AI, FName(TEXT("Bark.TwoBeat.DispatchDone")),
+					TEXT("(The matter has been noted.)"))));
 			AI->EvaluateActivePackage();
 		}
 	}

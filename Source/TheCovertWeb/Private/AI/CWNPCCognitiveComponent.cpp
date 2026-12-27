@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "AI/CWNPCCognitiveComponent.h"
+#include "Dialogue/CWMicroTreeEngine.h"
 #include "Core/CWLog.h"
 
 UCWNPCCognitiveComponent::UCWNPCCognitiveComponent()
@@ -207,10 +208,66 @@ void UCWNPCCognitiveComponent::ResetRuntimeStateForLoad()
 
 	CachedBarkLine.Empty();
 	InvalidateCachedBrief();
+	ClearSerializedMicroTreeJson();
+	bDialogueDirty = false;
+	LastMicroTreeRequestWorldTime = -100.0;
 	ActiveRumorStrategy = ECWRumorStrategy::None;
 	ActiveDealTerms.Empty();
 	ActiveDealProposal = FCWDealProposal();
 	RecentPerceivedEvents.Reset();
+}
+
+void UCWNPCCognitiveComponent::SetSerializedMicroTreeJson(const FString& InJson)
+{
+	SerializedDialogueMicroTreeJson = InJson;
+	CachedMicroTree.Reset();
+	if (!InJson.IsEmpty())
+	{
+		FCWMicroTreeEngine::DeserializeMicroTreeFromJson(InJson, CachedMicroTree);
+		bDialogueDirty = false;
+	}
+}
+
+void UCWNPCCognitiveComponent::ClearSerializedMicroTreeJson()
+{
+	SerializedDialogueMicroTreeJson.Reset();
+	CachedMicroTree.Reset();
+}
+
+void UCWNPCCognitiveComponent::SetCachedMicroTree(const FCWDialogueMicroTree& InTree)
+{
+	CachedMicroTree = InTree;
+	bDialogueDirty = false;
+	SerializedDialogueMicroTreeJson = FCWMicroTreeEngine::SerializeMicroTreeToJson(CachedMicroTree);
+}
+
+void UCWNPCCognitiveComponent::MarkMicroTreeNodeVisited(FName NodeID)
+{
+	if (NodeID.IsNone()) { return; }
+	for (FCWMicroTreeNode& N : CachedMicroTree.Nodes)
+	{
+		if (N.NodeID == NodeID)
+		{
+			N.bVisited = true;
+			SerializedDialogueMicroTreeJson = FCWMicroTreeEngine::SerializeMicroTreeToJson(CachedMicroTree);
+			return;
+		}
+	}
+}
+
+void UCWNPCCognitiveComponent::MarkMicroTreeNodeConsumed(FName NodeID)
+{
+	if (NodeID.IsNone()) { return; }
+	for (FCWMicroTreeNode& N : CachedMicroTree.Nodes)
+	{
+		if (N.NodeID == NodeID)
+		{
+			N.bConsumed = true;
+			bDialogueDirty = true;
+			SerializedDialogueMicroTreeJson = FCWMicroTreeEngine::SerializeMicroTreeToJson(CachedMicroTree);
+			return;
+		}
+	}
 }
 
 int32 UCWNPCCognitiveComponent::GetGoalPriority(ECWCognitiveGoal Goal)

@@ -13,32 +13,6 @@ class UCWWorldSimulation;
 class UCWContentRegistrySubsystem;
 class UCWSpecialStatsComponent;
 
-/**
- * @struct FCWQuestArbiterEscalation
- * @brief 任务中枢检测到结构破损、跨任务共振或高显著越界事件时排队的仲裁请求
- * （WP-04 记录升级原因；WP-05 由 UCWQuestArbiterService 异步消费并经四维门禁回写）
- */
-USTRUCT(BlueprintType)
-struct THECOVERTWEB_API FCWQuestArbiterEscalation
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Escalation")
-	FName QuestID = NAME_None;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Escalation")
-	FName TriggerReason = NAME_None;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Escalation")
-	FCWWorldEvent TriggeringEvent;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Escalation")
-	int32 CascadeDepth = 0;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest|Escalation")
-	TArray<FName> ImpactedQuestIDs;
-};
-
 DECLARE_MULTICAST_DELEGATE(FOnCWQuestWebUpdatedSignature);
 
 /**
@@ -133,6 +107,25 @@ public:
 	FString GetQuestTitle(FName QuestID) const;
 	FString GetQuestSummary(FName QuestID) const;
 
+	/** @brief [v2] 获取任务栏稳定一句主目标（优先 MainObjectiveText，缺省回落 Summary） */
+	FString GetQuestMainObjectiveText(FName QuestID) const;
+
+	/**
+	 * @brief [v2] 引擎通用不可达公理与显式失败条件检查
+	 * @details 判定任务是否满足显式 FailConditionGroups、唯一受益人全灭、必需因果标签全图灭绝或全部收敛路死锁。
+	 */
+	bool IsQuestUniversallyUnreachable(
+		FName QuestID,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Registry,
+		FString& OutReason) const;
+
+	/** @brief [v2] 依据世界事件实时同步锚点化 PlayerKnowledge 状态（锚点死亡/被毁自动划叉，锚点物品入包自动打勾） */
+	void SyncAnchoredPlayerKnowledge(const FCWWorldEvent& EmittedEvent);
+
+	/** @brief [v2] 全量扫描对齐全部 Active 锚点线索（读档或批量求值后调用） */
+	void SyncAllAnchoredPlayerKnowledgeNow();
+
 	/** @brief 查询反向索引受影响的关联任务集合 */
 	TSet<FName> GetQuestsImpactedByEntity(FName EntityID) const;
 	const TMap<FName, TSet<FName>>& GetEntityToQuestIndex() const { return EntityToQuestIndex; }
@@ -140,11 +133,7 @@ public:
 	static ECWQuestLifecycle ParseLifecycle(FName LifecycleName);
 	static ECWJumpablePolicy ParseJumpablePolicy(FName PolicyName);
 
-	/** @brief 读取/消费待异步仲裁升级队列（供 WP-05 UCWQuestArbiterService 消费） */
-	const TArray<FCWQuestArbiterEscalation>& GetPendingEscalations() const { return PendingEscalations; }
-	TArray<FCWQuestArbiterEscalation> ConsumePendingEscalations();
-
-	/** @brief 任务图谱更新通知（供 CWHUDQuestLogOverlay 与遥测面板刷新） */
+	/** @brief 任务图谱更新通知（供任务栏与遥测面板刷新） */
 	FOnCWQuestWebUpdatedSignature OnQuestWebUpdated;
 
 private:
@@ -153,15 +142,12 @@ private:
 	/** 多对多反向索引：实体/派系/物品标签/区域/观察事实 -> QuestIDs */
 	TMap<FName, TSet<FName>> EntityToQuestIndex;
 
-	/** 当前内容包任务框架定义缓存（提供 Title / Summary / HardInvariants / ResolutionPredicateGroups） */
+	/** 当前内容包任务框架定义缓存（提供 Title / Summary / MainObjectiveText / ResolutionPredicateGroups / FailConditionGroups） */
 	TMap<FName, FCWContentQuestFrameSpec> QuestFramesByID;
 
 	/** 缓存最近绑定的单写者与只读世界状态 */
 	TWeakObjectPtr<UCWWorldSimulation> BoundSimulation;
 	TWeakObjectPtr<const UCWContentRegistrySubsystem> BoundRegistry;
-
-	/** 异常冲击与跨任务共振升级队列 */
-	TArray<FCWQuestArbiterEscalation> PendingEscalations;
 
 	bool bIsEvaluatingImpact = false;
 	bool bIsDrainingDeferredEvents = false;
@@ -172,6 +158,7 @@ private:
 	void IndexQuestFrame(const FCWContentQuestFrameSpec& Frame);
 	void IndexQuestRuntime(const FCWQuestRuntimeState& State);
 	void AddIndexEntry(FName Key, FName QuestID);
+	void CommitOnConvergeWorldFacts(const FCWContentQuestFrameSpec& Frame);
 	const UCWWorldState* ResolveWorldState(const UCWWorldState* ExplicitWS = nullptr) const;
 	const UCWContentRegistrySubsystem* ResolveRegistry(const UCWContentRegistrySubsystem* ExplicitReg = nullptr) const;
 	static bool IsHighSalienceBoundaryEvent(const FCWWorldEvent& Event);

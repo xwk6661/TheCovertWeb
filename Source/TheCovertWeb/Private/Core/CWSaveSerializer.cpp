@@ -19,7 +19,6 @@
 #include "AI/CWNPCMemoryComponent.h"
 #include "AI/CWNPCPlannerComponent.h"
 #include "AI/CWNPCStrategyService.h"
-#include "AI/CWQuestArbiterService.h"
 #include "Dialogue/CWSemanticProvider.h"
 #include "Interaction/CWInteractableActor.h"
 #include "Core/CWHUD.h"
@@ -274,6 +273,34 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	PayloadObj->SetArrayField(TEXT("WorldItems"), ItemArray);
 	PayloadObj->SetObjectField(TEXT("WorldProps"), WorldPropsObj);
 	PayloadObj->SetArrayField(TEXT("Interactables"), InteractableArray);
+
+	// 6b. [v2] 独立保存对话微树缓存段 Payload.DialogueMicroTrees（严禁放进 WorldDelta，避免双份平铺膨胀）
+	{
+		TSharedRef<FJsonObject> MicroTreesObj = MakeShared<FJsonObject>();
+		for (TActorIterator<ACWNPCCharacter> TreeIt(World); TreeIt; ++TreeIt)
+		{
+			ACWNPCCharacter* TreeNPC = *TreeIt;
+			if (!TreeNPC || TreeNPC->NPCID.IsNone()) { continue; }
+			if (const UCWNPCCognitiveComponent* CogComp = TreeNPC->GetCognitiveComponent())
+			{
+				const FString& MicroTreeJson = CogComp->GetSerializedMicroTreeJson();
+				if (!MicroTreeJson.IsEmpty())
+				{
+					TSharedPtr<FJsonObject> ParsedTree;
+					TSharedRef<TJsonReader<>> TreeReader = TJsonReaderFactory<>::Create(MicroTreeJson);
+					if (FJsonSerializer::Deserialize(TreeReader, ParsedTree) && ParsedTree.IsValid())
+					{
+						MicroTreesObj->SetObjectField(TreeNPC->NPCID.ToString(), ParsedTree);
+					}
+					else
+					{
+						MicroTreesObj->SetStringField(TreeNPC->NPCID.ToString(), MicroTreeJson);
+					}
+				}
+			}
+		}
+		PayloadObj->SetObjectField(TEXT("DialogueMicroTrees"), MicroTreesObj);
+	}
 	if (const UCWWorldClockSubsystem* Clock = World->GetSubsystem<UCWWorldClockSubsystem>())
 	{
 		PayloadObj->SetNumberField(TEXT("WorldClockHour"), Clock->GetCurrentHour());
@@ -607,10 +634,6 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 	{
 		StrategySvc->CancelAllInFlightForLoad();
 	}
-	if (UCWQuestArbiterService* ArbiterSvc = World->GetSubsystem<UCWQuestArbiterService>())
-	{
-		ArbiterSvc->CancelAllInFlightForLoad();
-	}
 	if (APlayerController* PrePC = World->GetFirstPlayerController())
 	{
 		if (ACWHUD* PreHUD = Cast<ACWHUD>(PrePC->GetHUD()); PreHUD && PreHUD->IsAnyModalOpen())
@@ -708,6 +731,40 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			if (UCWNPCPlannerComponent* PlannerComp = LoadedNPC->GetPlannerComponent())
 			{
 				PlannerComp->ResetPlannerState();
+			}
+		}
+	}
+
+	// 1b. [v2] 回灌 Payload.DialogueMicroTrees：严格排在 ResetRuntimeStateForLoad() 之后；旧档缺键时保持已 Reset 的空态
+	if (PayloadObj && PayloadObj->IsValid())
+	{
+		const TSharedPtr<FJsonObject>* MicroTreesObj = nullptr;
+		if ((*PayloadObj)->TryGetObjectField(TEXT("DialogueMicroTrees"), MicroTreesObj) && MicroTreesObj && (*MicroTreesObj).IsValid())
+		{
+			for (TActorIterator<ACWNPCCharacter> TreeIt(World); TreeIt; ++TreeIt)
+			{
+				ACWNPCCharacter* TreeNPC = *TreeIt;
+				if (!TreeNPC || TreeNPC->NPCID.IsNone()) { continue; }
+				UCWNPCCognitiveComponent* CogComp = TreeNPC->GetCognitiveComponent();
+				if (!CogComp) { continue; }
+
+				const FString KeyStr = TreeNPC->NPCID.ToString();
+				const TSharedPtr<FJsonObject>* TreeValObj = nullptr;
+				FString TreeValStr;
+				if ((*MicroTreesObj)->TryGetObjectField(KeyStr, TreeValObj) && TreeValObj && (*TreeValObj).IsValid())
+				{
+					FString SerializedTree;
+					TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> TreeWriter =
+						TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&SerializedTree);
+					if (FJsonSerializer::Serialize((*TreeValObj).ToSharedRef(), TreeWriter))
+					{
+						CogComp->SetSerializedMicroTreeJson(SerializedTree);
+					}
+				}
+				else if ((*MicroTreesObj)->TryGetStringField(KeyStr, TreeValStr) && !TreeValStr.IsEmpty())
+				{
+					CogComp->SetSerializedMicroTreeJson(TreeValStr);
+				}
 			}
 		}
 	}

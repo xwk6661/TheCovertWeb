@@ -226,6 +226,7 @@ namespace CWSceneDefJson
 		Spec.HTNMethodTableID = FName(*ReadString(Obj, TEXT("HTNMethodTableID")));
 		ReadIntMap(Obj, TEXT("InitialRelations"), Spec.InitialRelations);
 		ReadStringMap(Obj, TEXT("RelationNotes"), Spec.RelationNotes);
+		Spec.TimelessPersona = ReadString(Obj, TEXT("TimelessPersona"));
 		ReadIntMap(Obj, TEXT("SpecialStats"), Spec.SpecialStats);
 		Spec.bPreferDynamicDialogueContext = ReadBool(Obj, TEXT("bPreferDynamicDialogueContext"), false);
 		if (Obj->HasField(TEXT("AvatarColor")))
@@ -630,11 +631,17 @@ namespace CWSceneDefJson
 				Q.QuestID = FName(*ReadString(QObj, TEXT("QuestID")));
 				Q.Title = ReadString(QObj, TEXT("Title"));
 				Q.Summary = ReadString(QObj, TEXT("Summary"));
+				Q.MainObjectiveText = ReadString(QObj, TEXT("MainObjectiveText"));
 				Q.InitialLifecycle = FName(*ReadString(QObj, TEXT("InitialLifecycle"), TEXT("Active")));
 				Q.InvolvedNPCs = ReadNameArray(QObj, TEXT("InvolvedNPCs"));
+				if (Q.InvolvedNPCs.Num() == 0) { Q.InvolvedNPCs = ReadNameArray(QObj, TEXT("ScopeNPCs")); }
+				Q.RequiredBeneficiaryNPCs = ReadNameArray(QObj, TEXT("RequiredBeneficiaryNPCs"));
 				Q.InvolvedFactions = ReadNameArray(QObj, TEXT("InvolvedFactions"));
+				if (Q.InvolvedFactions.Num() == 0) { Q.InvolvedFactions = ReadNameArray(QObj, TEXT("ScopeFactions")); }
 				Q.KeyItemTags = ReadNameArray(QObj, TEXT("KeyItemTags"));
+				if (Q.KeyItemTags.Num() == 0) { Q.KeyItemTags = ReadNameArray(QObj, TEXT("ScopeItemTags")); }
 				Q.KeyZones = ReadNameArray(QObj, TEXT("KeyZones"));
+				if (Q.KeyZones.Num() == 0) { Q.KeyZones = ReadNameArray(QObj, TEXT("ScopeZones")); }
 				Q.WatchedFacts = ReadNameArray(QObj, TEXT("WatchedFacts"));
 				const TSharedPtr<FJsonObject>* HintsObj = nullptr;
 				if (QObj->TryGetObjectField(TEXT("NPCStakeHints"), HintsObj) && HintsObj && (*HintsObj).IsValid())
@@ -677,6 +684,35 @@ namespace CWSceneDefJson
 				}
 				Q.HardInvariants = ReadStringArray(QObj, TEXT("HardInvariants"));
 				Q.ResolutionPredicateGroups = ReadPredicateGroups(QObj, TEXT("ResolutionPredicateGroups"));
+				if (Q.ResolutionPredicateGroups.Num() == 0)
+				{
+					Q.ResolutionPredicateGroups = ReadPredicateGroups(QObj, TEXT("ResolveConditionGroups"));
+				}
+				Q.FailConditionGroups = ReadPredicateGroups(QObj, TEXT("FailConditionGroups"));
+				const TArray<TSharedPtr<FJsonValue>>* ConvFactsArr = nullptr;
+				if (QObj->TryGetArrayField(TEXT("OnConvergeWorldFacts"), ConvFactsArr) && ConvFactsArr)
+				{
+					for (const TSharedPtr<FJsonValue>& FV : *ConvFactsArr)
+					{
+						if (!FV.IsValid()) { continue; }
+						FCWSemanticEntry Fact;
+						Fact.PayloadType = ECWPayloadType::WorldFact;
+						if (FV->Type == EJson::String)
+						{
+							Fact.EntryID = FName(*FV->AsString());
+						}
+						else if (const TSharedPtr<FJsonObject> FObj = FV->AsObject(); FObj.IsValid())
+						{
+							Fact.EntryID = FName(*ReadString(FObj, TEXT("EntryID")));
+							const FString Disp = ReadString(FObj, TEXT("DisplayName"));
+							if (!Disp.IsEmpty()) { Fact.DisplayName = FText::FromString(Disp); }
+						}
+						if (!Fact.EntryID.IsNone())
+						{
+							Q.OnConvergeWorldFacts.Add(MoveTemp(Fact));
+						}
+					}
+				}
 				const TArray<TSharedPtr<FJsonValue>>* OArr = nullptr;
 				if (QObj->TryGetArrayField(TEXT("Objectives"), OArr) && OArr)
 				{

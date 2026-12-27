@@ -278,6 +278,15 @@ bool UCWContentRegistrySubsystem::ItemHasCausalTag(FName ItemID, const FString& 
 				return true;
 			}
 		}
+		for (const FString& CustomTag : Spec->CausalTags)
+		{
+			FString CleanCustom = CustomTag;
+			CleanCustom.RemoveFromStart(TEXT("Prop."));
+			if (CleanCustom.Equals(TagName, ESearchCase::IgnoreCase) || CustomTag.Equals(TagName, ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
 	}
 	ECWCausalProperty Parsed;
 	if (ParseCausalPropertyName(FName(*TagName), Parsed))

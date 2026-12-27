@@ -22,10 +22,27 @@ void UCWKnowledgePropagationSubsystem::Initialize(FSubsystemCollectionBase& Coll
 {
 	Super::Initialize(Collection);
 	WitnessMemories.Reset();
+	TWeakObjectPtr<UCWKnowledgePropagationSubsystem> WeakThis(this);
+	DelayedReportTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([WeakThis](float /*DeltaTime*/) -> bool
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			WeakThis->TickDelayedWitnessReports();
+			return true;
+		}),
+		2.0f);
 }
 
 void UCWKnowledgePropagationSubsystem::Deinitialize()
 {
+	if (DelayedReportTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(DelayedReportTickerHandle);
+		DelayedReportTickerHandle.Reset();
+	}
 	if (BoundSimulation.IsValid())
 	{
 		BoundSimulation->OnWorldEventEmitted.RemoveDynamic(this, &UCWKnowledgePropagationSubsystem::HandleWorldEventEmitted);
@@ -304,7 +321,7 @@ void UCWKnowledgePropagationSubsystem::TrySocialPropagation(
 		{
 			continue;
 		}
-		if (StrategySvc->DispatchRumorWithPolicy(Witness->NPCID, Listener->NPCID, BeliefKey, Policy))
+		if (DispatchRumorWithPolicy(Witness->NPCID, Listener->NPCID, BeliefKey, Policy))
 		{
 			++PropagatedCount;
 		}
@@ -321,6 +338,119 @@ void UCWKnowledgePropagationSubsystem::TrySocialPropagation(
 			PropagatedCount,
 			*BeliefKey.ToString());
 	}
+}
+
+bool UCWKnowledgePropagationSubsystem::DispatchRumorWithPolicy(
+	FName SpeakerNPCID,
+	FName ListenerNPCID,
+	FName BeliefKey,
+	ECWRumorStrategy Policy,
+	const FString& DistortedClaimValue)
+{
+	UWorld* World = GetWorld();
+	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+	if (!GM || !GM->WorldSimulation || !GM->WorldState || SpeakerNPCID.IsNone() || ListenerNPCID.IsNone() || BeliefKey.IsNone())
+	{
+		return false;
+	}
+	if (SpeakerNPCID == ListenerNPCID || GM->WorldState->IsEntityDead(SpeakerNPCID) || GM->WorldState->IsEntityDead(ListenerNPCID))
+	{
+		return false;
+	}
+	const FCWBeliefSlice* SpeakerSlice = GM->WorldState->FindNPCBeliefSlice(SpeakerNPCID);
+	const FCWBeliefEntry* SourceBelief = SpeakerSlice ? SpeakerSlice->Entries.Find(BeliefKey) : nullptr;
+	if (!SourceBelief)
+	{
+		return false;
+	}
+
+	if (Policy == ECWRumorStrategy::Withhold || Policy == ECWRumorStrategy::None)
+	{
+		if (ACWNPCCharacter* Speaker = FindNPCByID(SpeakerNPCID))
+		{
+			if (UCWNPCMemoryComponent* SpeakerMem = Speaker->GetMemoryComponent())
+			{
+				FCWNPCMemoryRecord ConcealRec;
+				ConcealRec.MemoryID = FName(*FString::Printf(TEXT("Mem_Withheld_%s_%s"), *ListenerNPCID.ToString(), *BeliefKey.ToString()));
+				ConcealRec.Tier = ECWNPCMemoryTier::Episodic;
+				ConcealRec.Predicate.Op = ECWPredicateOp::NPCBeliefMatches;
+				ConcealRec.Predicate.SubjectID = SpeakerNPCID;
+				ConcealRec.Predicate.TagOrKey = BeliefKey;
+				ConcealRec.Predicate.ExpectedValue = TEXT("Withheld");
+				ConcealRec.Summary = FString::Printf(TEXT("Withheld %s from %s"), *BeliefKey.ToString(), *ListenerNPCID.ToString());
+				ConcealRec.InitialSalience = 0.65f;
+				ConcealRec.Severity = 40;
+				ConcealRec.Source = ECWBeliefSource::DirectWitness;
+				ConcealRec.SourceActorID = SpeakerNPCID;
+				ConcealRec.ContextTags.AddUnique(ListenerNPCID);
+				SpeakerMem->RecordEpisodicMemory(ConcealRec, GM->WorldSimulation);
+			}
+		}
+		return true;
+	}
+
+	const FString PropagatedValue = (Policy == ECWRumorStrategy::Distort && !DistortedClaimValue.IsEmpty())
+		? DistortedClaimValue
+		: (Policy == ECWRumorStrategy::Distort ? FString::Printf(TEXT("Distorted_%s"), *SourceBelief->Value) : SourceBelief->Value);
+	const float PropagatedConf = (Policy == ECWRumorStrategy::Distort)
+		? FMath::Max(0.25f, SourceBelief->Confidence * 0.65f)
+		: FMath::Max(0.45f, SourceBelief->Confidence * 0.85f);
+
+	GM->WorldSimulation->SetIsolatedNPCBelief(
+		ListenerNPCID, BeliefKey, PropagatedValue, PropagatedConf, ECWBeliefSource::HeardFromNPC, SpeakerNPCID);
+
+	if (ACWNPCCharacter* Listener = FindNPCByID(ListenerNPCID))
+	{
+		if (UCWNPCMemoryComponent* ListenerMem = Listener->GetMemoryComponent())
+		{
+			FCWNPCMemoryRecord RumorRec;
+			RumorRec.MemoryID = FName(*FString::Printf(TEXT("Mem_Rumor_%s_%s"), *SpeakerNPCID.ToString(), *BeliefKey.ToString()));
+			RumorRec.Tier = ECWNPCMemoryTier::Episodic;
+			RumorRec.Predicate.Op = ECWPredicateOp::NPCBeliefMatches;
+			RumorRec.Predicate.SubjectID = ListenerNPCID;
+			RumorRec.Predicate.TagOrKey = BeliefKey;
+			RumorRec.Predicate.ExpectedValue = PropagatedValue;
+			RumorRec.Summary = PropagatedValue;
+			RumorRec.InitialSalience = 0.72f;
+			RumorRec.Severity = 55;
+			RumorRec.Confidence = PropagatedConf;
+			RumorRec.Source = ECWBeliefSource::HeardFromNPC;
+			RumorRec.SourceActorID = SpeakerNPCID;
+			RumorRec.ContextTags.AddUnique(SpeakerNPCID);
+			ListenerMem->RecordEpisodicMemory(RumorRec, GM->WorldSimulation);
+		}
+	}
+	return true;
+}
+
+int32 UCWKnowledgePropagationSubsystem::TickDelayedWitnessReports(double ExplicitWorldTime, FName ExplicitPlayerZone)
+{
+	if (!BoundSimulation.IsValid())
+	{
+		return 0;
+	}
+	UWorld* World = GetWorld();
+	const double NowTime = (ExplicitWorldTime >= 0.0) ? ExplicitWorldTime : (World ? World->GetTimeSeconds() : 0.0);
+	FName PlayerZone = ExplicitPlayerZone;
+	if (PlayerZone.IsNone() && World)
+	{
+		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+		{
+			if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World))
+			{
+				const FVector Loc = PlayerPawn->GetActorLocation();
+				for (const FCWContentZoneSpec& Z : Reg->GetAllZones())
+				{
+					if (FMath::Abs(Loc.X - Z.Center.X) <= Z.Extent.X && FMath::Abs(Loc.Y - Z.Center.Y) <= Z.Extent.Y)
+					{
+						PlayerZone = Z.ZoneID;
+						break;
+					}
+				}
+			}
+		}
+	}
+	return BoundSimulation->FlushDueWitnessReports(NowTime, PlayerZone, true);
 }
 
 void UCWKnowledgePropagationSubsystem::HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent)
@@ -534,37 +664,51 @@ bool UCWKnowledgePropagationSubsystem::RecordWitnessedStimulus(
 
 	if (RumorPolicy == ECWRumorStrategy::Distort)
 	{
-		if (UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>())
+		if (DispatchRumorWithPolicy(WitnessNPCID, Authority->NPCID, BeliefKey, ECWRumorStrategy::Distort))
 		{
-			if (StrategySvc->DispatchRumorWithPolicy(
-				WitnessNPCID,
-				Authority->NPCID,
-				BeliefKey,
-				ECWRumorStrategy::Distort))
+			++DistortedRumorCount;
+			Mem.bDispatchedReport = true;
+			if (UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>())
 			{
-				++DistortedRumorCount;
-				Mem.bDispatchedReport = true;
 				StrategySvc->RequestReplanForNPC(
 					Authority,
 					0.75f,
 					FString::Printf(TEXT("HeardDistortedRumor:%s"), *WitnessNPCID.ToString()),
 					false);
-				if (ACWAIController* AuthAI = Authority->GetCWAIController())
-				{
-					if (AuthAI->GetAlertLevel() == ECWAlertLevel::Normal)
-					{
-						AuthAI->TriggerSuspiciousInvestigation(EventLocation);
-					}
-				}
-				UE_LOG(LogCW, Display,
-					TEXT("[KnowledgeBus] %s 以 Distort 口径向 %s 通报 %s（置信度低于直击）"),
-					*WitnessNPCID.ToString(),
-					*Authority->NPCID.ToString(),
-					*BeliefKey.ToString());
 			}
+			if (ACWAIController* AuthAI = Authority->GetCWAIController())
+			{
+				if (AuthAI->GetAlertLevel() == ECWAlertLevel::Normal)
+				{
+					AuthAI->TriggerSuspiciousInvestigation(EventLocation);
+				}
+			}
+			UE_LOG(LogCW, Display,
+				TEXT("[KnowledgeBus] %s 以 Distort 口径向 %s 通报 %s（置信度低于直击）"),
+				*WitnessNPCID.ToString(),
+				*Authority->NPCID.ToString(),
+				*BeliefKey.ToString());
 		}
 		TrySocialPropagation(Witness, BeliefKey, ECWRumorStrategy::Distort);
 		return true;
+	}
+
+	// [v2] 统一向时间差目击传播队列登记延迟通报（35s 或玩家离区加速结算；到期前灭口可截断）
+	if (BoundSimulation.IsValid())
+	{
+		FCWPendingWitnessReport DelayedRep;
+		DelayedRep.WitnessNPCID = WitnessNPCID;
+		DelayedRep.TargetNPCIDs.Add(Authority->NPCID);
+		if (Authority->SpecialStats && Authority->SpecialStats->FactionTag.IsValid())
+		{
+			DelayedRep.TargetFactionID = Authority->SpecialStats->FactionTag.GetTagName();
+		}
+		DelayedRep.EventTag = EventTag;
+		DelayedRep.InstigatorID = InstigatorID;
+		DelayedRep.BeliefKey = BeliefKey;
+		DelayedRep.BeliefValue = BeliefValue;
+		DelayedRep.ReadyWorldTime = NowTime + 35.0;
+		BoundSimulation->EnqueuePendingWitnessReport(DelayedRep);
 	}
 
 	if (ACWAIController* WitnessAI = Witness->GetCWAIController())

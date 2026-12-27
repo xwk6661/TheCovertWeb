@@ -111,6 +111,14 @@ struct THECOVERTWEB_API FCWDialogueChoice
 	/** @brief 是否为菜单层级导航项（进入二级菜单或返回一级菜单，不触发 NPC 回复与打字机重置） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
 	bool bIsSubmenuNavigation = false;
+
+	/** @brief [v2] 客户端 0ms 本地重验：要求指定实体仍存活 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	FName RequiredAliveEntityID = NAME_None;
+
+	/** @brief [v2] 抽屉 3（ask）是否已被玩家问过（置灰标 [已问]，不销毁当前微树） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	bool bIsVisited = false;
 };
 
 namespace CWDialogueLocalization

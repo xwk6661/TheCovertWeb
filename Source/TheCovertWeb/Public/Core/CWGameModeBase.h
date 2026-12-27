@@ -122,4 +122,11 @@ public:
 
 	/** @brief 最小接入示例三机位视觉探针 (-cwminimalprobe) */
 	void RunMinimalVisualProbe();
+
+	/**
+	 * @brief [v2] 游戏启动前 LLM API Key 强门禁判定
+	 * @details 本作强依赖大模型结合，未配置有效 Key 时禁止进入正常游玩并在启动前向玩家说明配置方式；
+	 *          仅自动化无头测试与视觉探针豁免。
+	 */
+	static bool EvaluatePreGameLLMKeyGate(bool bHasConfiguredKey, bool bIsAutomatedSession, FString& OutBlockNotice);
 };

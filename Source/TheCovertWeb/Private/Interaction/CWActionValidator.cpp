@@ -7,7 +7,7 @@
  * 职责边界：
  * - ValidateMoveItem：校验容器转移前置条件（世界状态有效、数量为正、非自转移、源容器余量充足）；
  * - CheckTheft：校验所有权归属与现场目击条件，产出盗窃犯罪通报；
- * - 管线 B 认知门禁与管线 A 四维任务门禁分别独立位于 CWActionValidatorCognitive.cpp 与 CWActionValidatorQuest.cpp。
+ * - 管线 B 认知门禁独立位于 CWActionValidatorCognitive.cpp，v2 对话微树安检门位于 CWMicroTreeEngine.cpp。
  */
 
 #include "Interaction/CWActionValidator.h"

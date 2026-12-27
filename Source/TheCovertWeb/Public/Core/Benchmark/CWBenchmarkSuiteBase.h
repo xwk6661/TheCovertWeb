@@ -203,6 +203,7 @@ struct FCWContentPackTestHarness
 		Target->DialogueSession->StartSession(Target, PlayerChar);
 		const TArray<FCWDialogueChoice> RootChoices = Target->DialogueSession->GetAvailableChoices();
 		int32 SubmenuIdx = INDEX_NONE;
+		TArray<int32> TopicIndices;
 		for (int32 i = 0; i < RootChoices.Num(); ++i)
 		{
 			if (RootChoices[i].ChoiceID == ChoiceID)
@@ -215,7 +216,30 @@ struct FCWContentPackTestHarness
 			{
 				SubmenuIdx = i;
 			}
+			else if (RootChoices[i].bIsSubmenuNavigation && RootChoices[i].ChoiceID.ToString().StartsWith(TEXT("Topic_")))
+			{
+				TopicIndices.Add(i);
+			}
 		}
+		// 抽屉 2 话题目录展开查找
+		for (int32 TopicIdx : TopicIndices)
+		{
+			Target->DialogueSession->ReturnToRootMenu();
+			if (Target->DialogueSession->ChooseOption(TopicIdx))
+			{
+				const TArray<FCWDialogueChoice> TopicChoices = Target->DialogueSession->GetAvailableChoices();
+				for (int32 k = 0; k < TopicChoices.Num(); ++k)
+				{
+					if (TopicChoices[k].ChoiceID == ChoiceID)
+					{
+						const bool bOk = Target->DialogueSession->ChooseOption(k);
+						OutLine = Target->DialogueSession->GetCurrentDialogueFullText();
+						return bOk;
+					}
+				}
+			}
+		}
+		Target->DialogueSession->ReturnToRootMenu();
 		if (SubmenuIdx != INDEX_NONE && Target->DialogueSession->ChooseOption(SubmenuIdx))
 		{
 			const TArray<FCWDialogueChoice> SubChoices = Target->DialogueSession->GetAvailableChoices();

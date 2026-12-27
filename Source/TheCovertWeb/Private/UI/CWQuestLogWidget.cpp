@@ -77,11 +77,21 @@ void UCWQuestLogWidget::CollectCardWidgets()
 		QuestCardWidgets.Add(Card);
 		QuestCardTitles.Add(Cast<UTextBlock>(FindWidget(FString::Printf(TEXT("QuestCard%dTitle"), CardIdx))));
 		QuestCardLifecycles.Add(Cast<UTextBlock>(FindWidget(FString::Printf(TEXT("QuestCard%dLifecycle"), CardIdx))));
-		QuestCardEpochs.Add(Cast<UTextBlock>(FindWidget(FString::Printf(TEXT("QuestCard%dEpoch"), CardIdx))));
+		UTextBlock* EpochBlock = Cast<UTextBlock>(FindWidget(FString::Printf(TEXT("QuestCard%dEpoch"), CardIdx)));
+		if (EpochBlock)
+		{
+			EpochBlock->SetAutoWrapText(true);
+		}
+		QuestCardEpochs.Add(EpochBlock);
 		for (int32 ObjIdx = 0; ObjIdx < MaxObjectivesPerCard; ++ObjIdx)
 		{
-			QuestCardObjectives.Add(Cast<UTextBlock>(FindWidget(
-				FString::Printf(TEXT("QuestCard%dObj%d"), CardIdx, ObjIdx))));
+			UTextBlock* ObjBlock = Cast<UTextBlock>(FindWidget(
+				FString::Printf(TEXT("QuestCard%dObj%d"), CardIdx, ObjIdx)));
+			if (ObjBlock)
+			{
+				ObjBlock->SetAutoWrapText(true);
+			}
+			QuestCardObjectives.Add(ObjBlock);
 		}
 	}
 

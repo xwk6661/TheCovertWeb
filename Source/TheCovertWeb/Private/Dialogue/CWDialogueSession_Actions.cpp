@@ -454,52 +454,6 @@ bool UCWDialogueSession::ExecutePresentItem(
 	return true;
 }
 
-bool UCWDialogueSession::ExecuteClaim(
-	const FCWDialogueChoice& Choice,
-	const FString& ChoiceIDStr,
-	ACWNPCCharacter* NPC,
-	UWorld* World,
-	ACWGameModeBase* GM,
-	const UCWContentRegistrySubsystem* Reg,
-	int32 RelScore,
-	FString& OutLine,
-	ECWEmotion& OutMood)
-{
-	if (!NPC) { return false; }
-	ChoicesTaken.Add(Choice.ChoiceID);
-	const FString Prefix = FString::Printf(TEXT("Dyn_Claim_%s_"), *NPC->NPCID.ToString());
-	const FName ClaimKey(*ChoiceIDStr.RightChop(Prefix.Len()));
-
-	FString RuleTag = TEXT("Action_ClaimReceived");
-	if (ClaimKey.ToString().EndsWith(TEXT("_CarriesContraband")))
-	{
-		RuleTag = Reg ? Reg->GetMetadataString(TEXT("SuspectContrabandRuleKey"), TEXT("Action_ClaimReceived")) : TEXT("Action_ClaimReceived");
-	}
-	else if (Reg)
-	{
-		for (const FCWContentInteractionRule& IR : Reg->GetAllInteractionRules())
-		{
-			if (IR.TriggerAction == FName(TEXT("Dyn_ClaimCandidate")) && IR.TargetID == ClaimKey && !IR.FeedbackRuleKey.IsNone())
-			{
-				RuleTag = IR.FeedbackRuleKey.ToString();
-				break;
-			}
-		}
-	}
-
-	OutLine = CWDialogueHelper::QueryRuleLineSafe(
-		GM, NPC->NPCID, RuleTag, RelScore, NPC->DialogueState,
-		TEXT("这说法倒有几分蹊跷，我亲自去核查！"));
-	OutMood = ECWEmotion::Suspicious;
-
-	if (UCWNPCStrategyService* StrategySvc = World ? World->GetSubsystem<UCWNPCStrategyService>() : nullptr)
-	{
-		StrategySvc->NotifyPlayerClaimOrEvidence(NPC->NPCID, ClaimKey, TEXT("true"), 0.75f, NAME_None,
-			FString::Printf(TEXT("Player claimed %s to %s"), *ClaimKey.ToString(), *NPC->NPCID.ToString()));
-	}
-	return true;
-}
-
 bool UCWDialogueSession::TryDeliverProactiveGiftOnOpen(
 	ACWNPCCharacter* NPC,
 	UWorld* World,

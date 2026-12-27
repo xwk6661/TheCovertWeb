@@ -23,7 +23,6 @@
 #include "Character/CWCharacter.h"
 #include "AI/CWAIController.h"
 #include "AI/CWNPCStrategyService.h"
-#include "AI/CWQuestArbiterService.h"
 #include "AI/CWTerritoryEscalationComponent.h"
 #include "AI/CWNPCPlannerComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -255,10 +254,6 @@ bool UCWSceneSetupSubsystem::SetupFromDefinition(ACWGameModeBase* GM, const UCWS
 			{
 				Service->PushEventSuppression();
 				Service->ClearAllDialogueCaches();
-			}
-			if (UCWQuestArbiterService* Arbiter = InWorld ? InWorld->GetSubsystem<UCWQuestArbiterService>() : nullptr)
-			{
-				Arbiter->ClearReplayCacheForNewSession();
 			}
 		}
 		~FScopedStrategySuppress()

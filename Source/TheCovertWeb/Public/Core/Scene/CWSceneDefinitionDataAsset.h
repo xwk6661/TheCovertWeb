@@ -126,6 +126,10 @@ struct THECOVERTWEB_API FCWSceneNPCSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v2")
 	TMap<FName, FString> RelationNotes;
 
+	/** [v2 Schema v3] 角色永恒人设/价值观/底线短文案（严禁写入易过时的动态局势描述） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v3")
+	FString TimelessPersona;
+
 	/** 7 维 SPECIAL 属性覆盖 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene|NPC|v2")
 	TMap<FName, int32> SpecialStats;

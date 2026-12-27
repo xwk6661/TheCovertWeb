@@ -10,7 +10,7 @@ class UCWBenchmarkRunner;
 
 /**
  * @class UCWBenchmarkQuestWebSuite
- * @brief WP-05 Pipeline A (UCWQuestArbiterService)、4D Gate、值级认知锚定与黑河商路极限破局测试套件
+ * @brief WP-05 v2 任务收敛、通用不可达公理、锚点线索同步、值级认知门禁与 F8 遥测测试套件
  */
 UCLASS()
 class THECOVERTWEB_API UCWBenchmarkQuestWebSuite : public UObject

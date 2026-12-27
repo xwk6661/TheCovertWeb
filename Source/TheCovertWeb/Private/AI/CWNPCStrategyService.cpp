@@ -11,7 +11,8 @@
  */
 
 #include "AI/CWNPCStrategyService.h"
-#include "AI/CWQuestArbiterService.h"
+#include "AI/CWKnowledgePropagationSubsystem.h"
+#include "Dialogue/CWMicroTreeEngine.h"
 #include "AI/CWNPCPlannerComponent.h"
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCMemoryComponent.h"
@@ -61,9 +62,6 @@ void UCWNPCStrategyService::Initialize(FSubsystemCollectionBase& Collection)
 	RecordedReplayOrder.Reset();
 	PerNPCCorrectionRejects.Reset();
 	InFlightDialoguePrebakes.Reset();
-	ProcessedRippleKeys.Reset();
-	PendingCausalRipples.Reset();
-	bCausalRippleFlushScheduled = false;
 	LastMilestoneActorNPCID = NAME_None;
 	bSuppressEventReentrancy = false;
 	EventSuppressDepth = 0;
@@ -121,15 +119,43 @@ ECWCircuitBreakerState UCWNPCStrategyService::GetCircuitBreakerState() const
 }
 int32 UCWNPCStrategyService::GetCombinedSessionLLMCalls() const
 {
-	int32 Combined = TotalLLMCallsThisSession;
-	if (const UWorld* World = GetWorld())
+	return TotalLLMCallsThisSession;
+}
+
+void UCWNPCStrategyService::ClearAllDialogueCaches()
+{
+	InFlightDialoguePrebakes.Reset();
+	RecordedReplayCache.Reset();
+	RecordedReplayOrder.Reset();
+	LastMilestoneActorNPCID = NAME_None;
+	LastMilestoneOutcomeSummary.Empty();
+
+	if (UWorld* World = GetWorld())
 	{
-		if (const UCWQuestArbiterService* Arbiter = World->GetSubsystem<UCWQuestArbiterService>())
+		if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 		{
-			Combined += Arbiter->GetTotalLLMCallsThisSession();
+			KnowledgeBus->ClearSessionMilestoneState();
 		}
 	}
-	return Combined;
+
+	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		TArray<ACWNPCCharacter*> AllNPCs;
+		Spatial->GetAllRegisteredNPCs(AllNPCs, false);
+		for (ACWNPCCharacter* NPC : AllNPCs)
+		{
+			if (!NPC) { continue; }
+			if (UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent())
+			{
+				Cog->InvalidateCachedBrief();
+				Cog->ClearSerializedMicroTreeJson();
+				Cog->CachedBarkLine.Empty();
+				Cog->ActiveDealTerms.Empty();
+				Cog->ActiveDealProposal = FCWDealProposal();
+			}
+		}
+	}
+	UE_LOG(LogCW, Log, TEXT("[NPCStrategy] 已清空本局全部 AI 台词、微树缓存、回放与挂起条款。"));
 }
 int32 UCWNPCStrategyService::GetSessionSoftBudgetCap(const UWorld* World)
 {
@@ -160,9 +186,6 @@ void UCWNPCStrategyService::ResetSessionCountersForTest()
 	InFlightRequestMeta.Reset();
 	TelemetryHistory.Reset();
 	PerNPCCorrectionRejects.Reset();
-	ProcessedRippleKeys.Reset();
-	PendingCausalRipples.Reset();
-	bCausalRippleFlushScheduled = false;
 	LastMilestoneActorNPCID = NAME_None;
 	CircuitState = ECWCircuitBreakerState::Closed;
 	ConsecutiveFailures = 0;
@@ -260,219 +283,224 @@ bool UCWNPCStrategyService::IsSafeDynamicDialogueOption(const FString& InOption)
 
 void UCWNPCStrategyService::PrebakeDialogueForNPC(ACWNPCCharacter* NPC, FName VisibleItemID, const FString& TriggerReason)
 {
-	if (!NPC || NPC->IsDead() || GetCognitiveMode() != ECWCognitiveMode::LiveLLM)
+	(void)VisibleItemID;
+	RequestDualChannelMicroTreeForNPC(NPC, TriggerReason, 10);
+}
+
+bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* NPC, const FString& TriggerReason, int32 Priority)
+{
+	if (!NPC || NPC->IsDead())
 	{
-		return;
+		return false;
 	}
 	UWorld* World = GetWorld();
 	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
-	UCWLLMTransportClient* Transport = (GM && GM->SemanticProvider) ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
 	const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	UCWNPCCognitiveComponent* Cog = NPC->GetCognitiveComponent();
-	if (!Transport || !Transport->HasConfiguredApiKey() || !WS || !Reg || !Cog)
+	if (!World || !GM || !WS || !Reg || !Cog)
 	{
-		return;
+		return false;
 	}
-	if (IsCircuitOpenForNewRequests(World->GetTimeSeconds()))
+
+	// 第 1 道防抖：实时计算双通道指纹；若与已缓存微树完全一致（如原地反复拿放道具 100 次），直接清脏并 0 请求返回
+	const uint32 CurrentOpeningHash = FCWMicroTreeEngine::ComputeChannel1OpeningHash(NPC, WS, Reg);
+	const uint32 CurrentStateHash = FCWMicroTreeEngine::ComputeChannel2RelevantStateHash(CurrentOpeningHash, NPC, WS, Reg);
+	const uint32 CapturedEpoch = Cog->GetCognitiveEpochUnsigned();
+	if (Cog->HasValidMicroTree() &&
+		Cog->GetCachedMicroTree().SnapshotEpoch == CapturedEpoch &&
+		Cog->GetCachedMicroTree().SourceStateHash == CurrentStateHash)
 	{
-		return;
+		Cog->ClearDialogueDirty();
+		return false;
 	}
-	// 统一并入会话预算与并发上限，防止预烘焙绕开预算引发 429 限流风暴
+
+	if (GetCognitiveMode() != ECWCognitiveMode::LiveLLM)
+	{
+		return false;
+	}
+	UCWLLMTransportClient* Transport = GM->SemanticProvider ? GM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
+	if (!Transport || !Transport->HasConfiguredApiKey())
+	{
+		return false;
+	}
+	const double NowTime = World->GetTimeSeconds();
+	if (IsCircuitOpenForNewRequests(NowTime))
+	{
+		return false;
+	}
+	// 第 2 道防抖：单 NPC 8 秒冷却锁
+	constexpr double PerNPCMicroTreeCooldownSec = 8.0;
+	if ((NowTime - Cog->LastMicroTreeRequestWorldTime) < PerNPCMicroTreeCooldownSec)
+	{
+		return false;
+	}
 	const int32 BudgetCap = GetSessionSoftBudgetCap(World);
 	if (GetCombinedSessionLLMCalls() >= (BudgetCap * 2) || InFlightDialoguePrebakes.Num() >= 4)
 	{
-		return;
+		return false;
 	}
 
-	const uint32 CapturedEpoch = Cog->GetCognitiveEpochUnsigned();
-	const FString DedupKey = FString::Printf(TEXT("%s:%s:%u"), *NPC->NPCID.ToString(), *VisibleItemID.ToString(), CapturedEpoch);
+	const FString DedupKey = FString::Printf(TEXT("%s:%u:%u"), *NPC->NPCID.ToString(), CurrentStateHash, CapturedEpoch);
 	if (InFlightDialoguePrebakes.Contains(DedupKey))
 	{
-		return;
+		return false;
 	}
-	++TotalLLMCallsThisSession;
-
-	const FCWSceneNPCSpec* NSpec = Reg->FindNPCSpec(NPC->NPCID);
-	const FName MyFaction = NSpec ? NSpec->FactionTag : FName();
-	const uint32 QuestSig = CWDialogueHelper::BuildQuestStateSignature(WS, Reg, NPC->NPCID, MyFaction);
-	const CWDialogueHelper::FCWItemHandoffInfo Handoff = !VisibleItemID.IsNone()
-		? CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPC->NPCID, MyFaction, VisibleItemID)
-		: CWDialogueHelper::FCWItemHandoffInfo();
-
-	TSharedRef<FJsonObject> Ctx = MakeShared<FJsonObject>();
-	const FString SpeakerDisplay = NPC->DisplayName.IsEmpty() ? NPC->NPCID.ToString() : NPC->DisplayName.ToString();
-	Ctx->SetStringField(TEXT("SpeakerID"), NPC->NPCID.ToString());
-	Ctx->SetStringField(TEXT("NPCName"), SpeakerDisplay);
-	TSharedRef<FJsonObject> NamesObj = MakeShared<FJsonObject>();
-	NamesObj->SetStringField(NPC->NPCID.ToString(), SpeakerDisplay);
-	if (NSpec)
-	{
-		Ctx->SetStringField(TEXT("Faction"), NSpec->FactionTag.ToString());
-		TArray<TSharedPtr<FJsonValue>> Roles;
-		for (const FName& R : NSpec->RoleTags) { Roles.Add(MakeShared<FJsonValueString>(R.ToString())); }
-		Ctx->SetArrayField(TEXT("RoleTags"), Roles);
-		if (NSpec->RelationNotes.Num() > 0)
-		{
-			TSharedRef<FJsonObject> NotesObj = MakeShared<FJsonObject>();
-			for (const TPair<FName, FString>& NP : NSpec->RelationNotes)
-			{
-				const FString PeerName = Reg->ResolveEntityDisplayName(NP.Key);
-				NotesObj->SetStringField(PeerName, NP.Value);
-				NamesObj->SetStringField(NP.Key.ToString(), PeerName);
-			}
-			Ctx->SetObjectField(TEXT("RelationNotes"), NotesObj);
-		}
-	}
-	Ctx->SetNumberField(TEXT("RelationToPlayer"), WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0));
-
-	TArray<TSharedPtr<FJsonValue>> BeliefsArr;
-	if (const FCWBeliefSlice* Slice = WS->FindNPCBeliefSlice(NPC->NPCID))
-	{
-		for (const TPair<FName, FCWBeliefEntry>& BP : Slice->Entries)
-		{
-			if (BeliefsArr.Num() >= 8) { break; }
-			BeliefsArr.Add(MakeShared<FJsonValueString>(FString::Printf(TEXT("%s=%s"), *BP.Key.ToString(), *BP.Value.Value)));
-		}
-	}
-	Ctx->SetArrayField(TEXT("LocalBeliefs"), BeliefsArr);
-
-	TArray<TSharedPtr<FJsonValue>> QuestArr;
-	for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
-	{
-		if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
-		const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
-		if (!QState) { continue; }
-		const FString LifeStr = (QState->Lifecycle == ECWQuestLifecycle::Resolved) ? TEXT("Resolved")
-			: ((QState->Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("Failed")
-			: ((QState->Lifecycle == ECWQuestLifecycle::Active) ? TEXT("Active") : TEXT("Latent")));
-		TSharedRef<FJsonObject> QObj = MakeShared<FJsonObject>();
-		QObj->SetStringField(TEXT("Title"), QSpec.Title);
-		QObj->SetStringField(TEXT("Lifecycle"), LifeStr);
-		const FString StakeHint = CWDialogueHelper::ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
-		if (!StakeHint.IsEmpty())
-		{
-			QObj->SetStringField(TEXT("StakeHint"), StakeHint);
-		}
-		QuestArr.Add(MakeShared<FJsonValueObject>(QObj));
-	}
-	Ctx->SetArrayField(TEXT("RelatedQuests"), QuestArr);
-
-	TArray<TSharedPtr<FJsonValue>> VisibleItemsArr;
-	if (!VisibleItemID.IsNone())
-	{
-		VisibleItemsArr.Add(MakeShared<FJsonValueString>(Reg->ResolveEntityDisplayName(VisibleItemID)));
-		Ctx->SetStringField(TEXT("Mode"), TEXT("PrebakeIfPlayerCarriesItem"));
-		if (Handoff.Role != CWDialogueHelper::ECWItemHandoffRole::None)
-		{
-			TSharedRef<FJsonObject> HObj = MakeShared<FJsonObject>();
-			HObj->SetStringField(TEXT("item_name"), Handoff.ItemDisplayName);
-			HObj->SetStringField(TEXT("role"), CWDialogueHelper::FormatItemHandoffRoleCode(Handoff.Role));
-			HObj->SetStringField(TEXT("delivery_target_id"), Handoff.RecipientNPCID.IsNone() ? TEXT("") : Handoff.RecipientNPCID.ToString());
-			HObj->SetStringField(TEXT("delivery_target_name"), Handoff.RecipientDisplayName);
-			HObj->SetStringField(TEXT("hook_label"), Handoff.HookLabel);
-			Ctx->SetObjectField(TEXT("ItemHandoff"), HObj);
-			if (!Handoff.RecipientNPCID.IsNone())
-			{
-				NamesObj->SetStringField(Handoff.RecipientNPCID.ToString(), Handoff.RecipientDisplayName);
-			}
-		}
-	}
-	else
-	{
-		Ctx->SetStringField(TEXT("Mode"), TEXT("PrebakeNextGreeting"));
-	}
-	Ctx->SetObjectField(TEXT("NPCDisplayNames"), NamesObj);
-	Ctx->SetArrayField(TEXT("PlayerVisibleCarriedItems"), VisibleItemsArr);
-	Ctx->SetStringField(TEXT("TriggerReason"), TriggerReason);
-
-	FString UserPrompt;
-	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&UserPrompt);
-	FJsonSerializer::Serialize(Ctx, Writer);
-
-	FString RoleBrief = TEXT("You are an in-world RPG NPC speaking directly to the player in natural first-person Simplified Chinese.");
-	RoleBrief = Reg->GetLLMPrompt(TEXT("NPCDialogueRoleBrief"), RoleBrief);
-	const FString SysPrompt = FString::Printf(TEXT(
-		"%s\n"
-		"Output ONLY valid JSON: {\"line\":\"<简体中文开场白，1-2句>\",\"situation_comment\":\"<简体中文近况局势一句话，<=60字，可为空>\",\"options\":[\"<玩家可选说的话，<=18字>\"]}\n"
-		"Strict Rules:\n"
-		"1. Knowledge Isolation: You ONLY know LocalBeliefs, RelationNotes, RelatedQuests (Lifecycle + StakeHint), PlayerVisibleCarriedItems, and ItemHandoff. Do NOT invent weather/seasons (e.g., snowstorms) or unlisted NPC names.\n"
-		"2. State Consistency & Grounding: If a related quest's Lifecycle is \"Resolved\", NEVER say its shortage/crisis is unsolved; acknowledge it is handled in both line and situation_comment. Conversely, NEVER claim any shortage, illness, blockade, or problem is solved/restored/supplied unless a RelatedQuests entry explicitly has Lifecycle==\"Resolved\"—when RelatedQuests is Active or empty, treat ongoing issues in LocalBeliefs/RelationNotes as UNRESOLVED.\n"
-		"3. ItemHandoff: If role==\"self_recipient\", YOU (SpeakerID) are the intended recipient—welcome the item and ask the player to hand it to YOU directly right now; do NOT direct them elsewhere! If role==\"other_recipient\", you are NOT the recipient—do NOT offer to buy/take it yourself, guide the player to hand it to delivery_target_name, and include a natural player option mentioning you have the item. If role==\"related_only\", acknowledge it cautiously without inventing a recipient.\n"
-		"4. Options: Provide 1-2 short natural Simplified Chinese player options. Never invent trades, rewards, or claim quests are resolved if they are not. Never output English IDs or markdown."), *RoleBrief);
 
 	InFlightDialoguePrebakes.Add(DedupKey);
+	Cog->LastMicroTreeRequestWorldTime = NowTime;
+
 	TWeakObjectPtr<UCWNPCStrategyService> WeakSvc(this);
+	TWeakObjectPtr<ACWNPCCharacter> WeakNPC(NPC);
 	TWeakObjectPtr<UCWNPCCognitiveComponent> WeakCog(Cog);
-	Transport->SendChatCompletionAsync(
-		SysPrompt,
-		UserPrompt,
-		8.0f,
-		280,
-		0.35f,
-		FString::Printf(TEXT("DLG-PREBAKE-%s"), *NPC->NPCID.ToString()),
-		[WeakSvc, WeakCog, DedupKey, CapturedEpoch, VisibleItemID, QuestSig](const FGuid&, bool bHttpOk, int32, int32, const FString& Content)
+	const FName CapturedNPCID = NPC->NPCID;
+
+	auto LaunchChannel2 = [WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, CurrentOpeningHash, CurrentStateHash, CapturedEpoch, Priority, TriggerReason](
+		const FString& FrozenOpening, ECWEmotion FrozenMood)
+	{
+		if (!WeakSvc.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid())
 		{
-			if (WeakSvc.IsValid())
+			if (WeakSvc.IsValid()) { WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey); }
+			return;
+		}
+		UWorld* W = WeakSvc->GetWorld();
+		ACWGameModeBase* InnerGM = W ? W->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+		const UCWWorldState* InnerWS = InnerGM ? InnerGM->WorldState : nullptr;
+		const UCWContentRegistrySubsystem* InnerReg = UCWContentRegistrySubsystem::Get(W);
+		UCWLLMTransportClient* InnerTransport = (InnerGM && InnerGM->SemanticProvider) ? InnerGM->SemanticProvider->GetOrCreateTransportClient() : nullptr;
+		if (!InnerWS || !InnerReg || !InnerTransport || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+		{
+			WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
+			return;
+		}
+
+		FCWMicroTreeDynamicAllowlist Allowlist;
+		FString SysPrompt2, UserPrompt2;
+		TSharedPtr<FJsonObject> Schema2;
+		if (!FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(WeakNPC.Get(), FrozenOpening, InnerWS, InnerReg, Allowlist, SysPrompt2, UserPrompt2, Schema2))
+		{
+			WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
+			return;
+		}
+
+		++WeakSvc->TotalLLMCallsThisSession;
+		FCWLLMCompletionOptions Opts2;
+		Opts2.TimeoutSecOverride = 10.0f;
+		Opts2.MaxTokensOverride = 768;
+		Opts2.TemperatureOverride = 0.25f;
+		Opts2.TraceTag = FString::Printf(TEXT("MT-CH2-%s"), *CapturedNPCID.ToString());
+		Opts2.ResponseSchemaName = TEXT("cw_micro_tree_v2");
+		Opts2.ResponseJsonSchema = Schema2;
+		Opts2.bStrictSchema = true;
+		Opts2.Priority = Priority;
+		Opts2.MaxRetries = 2;
+
+		InnerTransport->SendChatCompletionWithOptionsAsync(
+			SysPrompt2,
+			UserPrompt2,
+			Opts2,
+			[WeakSvc, WeakNPC, WeakCog, DedupKey, Allowlist, FrozenOpening, FrozenMood, CurrentOpeningHash, CurrentStateHash, CapturedEpoch](
+				const FGuid&, bool bHttpOk, int32, int32, const FString& RawContent)
 			{
+				if (WeakSvc.IsValid())
+				{
+					WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
+				}
+				if (!bHttpOk || !WeakSvc.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid())
+				{
+					return;
+				}
+				UWorld* W2 = WeakSvc->GetWorld();
+				ACWGameModeBase* GM2 = W2 ? W2->GetAuthGameMode<ACWGameModeBase>() : nullptr;
+				const UCWWorldState* WS2 = GM2 ? GM2->WorldState : nullptr;
+				const UCWContentRegistrySubsystem* Reg2 = UCWContentRegistrySubsystem::Get(W2);
+				if (!WS2 || !Reg2)
+				{
+					return;
+				}
+				const uint32 LiveOpeningHash = FCWMicroTreeEngine::ComputeChannel1OpeningHash(WeakNPC.Get(), WS2, Reg2);
+				const uint32 LiveStateHash = FCWMicroTreeEngine::ComputeChannel2RelevantStateHash(LiveOpeningHash, WeakNPC.Get(), WS2, Reg2);
+				const FCWMicroTreeVerifyResult Verdict = FCWMicroTreeEngine::VerifyAndCompileMicroTree(
+					RawContent,
+					FrozenOpening,
+					FrozenMood,
+					CurrentOpeningHash,
+					CurrentStateHash,
+					LiveStateHash,
+					CapturedEpoch,
+					WeakCog->GetCognitiveEpochUnsigned(),
+					W2->GetTimeSeconds(),
+					Allowlist,
+					WS2,
+					Reg2);
+				if (Verdict.bAccepted)
+				{
+					WeakCog->SetCachedMicroTree(Verdict.CompiledTree);
+					WeakSvc->RecordLLMSuccess();
+				}
+				else
+				{
+					UE_LOG(LogCW, Warning, TEXT("[MicroTree] 通道 2 安检门拦截 NPC=%s (%s)"),
+						*Allowlist.NPCID.ToString(), *FString::Join(Verdict.RejectReasons, TEXT(", ")));
+				}
+			});
+	};
+
+	// 若通道 1 NPC 自身视角未变，直接复用已固化的干净开场白，跳过通道 1，仅发通道 2 增量微树请求！
+	if (Cog->GetCachedMicroTree().HasValidOpening() &&
+		Cog->GetCachedMicroTree().OpeningBeliefHash == CurrentOpeningHash)
+	{
+		LaunchChannel2(Cog->GetCachedMicroTree().OpeningLine, Cog->GetCachedMicroTree().OpeningMood);
+		return true;
+	}
+
+	// 通道 1：物理隔离纯 NPC 视角开场白（不含任何玩家隐蔽物与未公开 PlayerKnowledge）
+	FString SysPrompt1, UserPrompt1;
+	TSharedPtr<FJsonObject> Schema1;
+	if (!FCWMicroTreeEngine::BuildChannel1OpeningRequest(NPC, WS, Reg, SysPrompt1, UserPrompt1, Schema1))
+	{
+		InFlightDialoguePrebakes.Remove(DedupKey);
+		return false;
+	}
+	const FCWMicroTreeDynamicAllowlist PreAllowlist = FCWMicroTreeEngine::BuildDynamicAllowlist(NPC, WS, Reg);
+	const TArray<FString> ConcealedNames = PreAllowlist.ConcealedSecretNames;
+
+	++TotalLLMCallsThisSession;
+	FCWLLMCompletionOptions Opts1;
+	Opts1.TimeoutSecOverride = 8.0f;
+	Opts1.MaxTokensOverride = 180;
+	Opts1.TemperatureOverride = 0.3f;
+	Opts1.TraceTag = FString::Printf(TEXT("MT-CH1-%s"), *CapturedNPCID.ToString());
+	Opts1.ResponseSchemaName = TEXT("cw_npc_opening_v2");
+	Opts1.ResponseJsonSchema = Schema1;
+	Opts1.bStrictSchema = true;
+	Opts1.Priority = Priority + 1;
+	Opts1.MaxRetries = 2;
+
+	Transport->SendChatCompletionWithOptionsAsync(
+		SysPrompt1,
+		UserPrompt1,
+		Opts1,
+		[WeakSvc, WeakCog, DedupKey, CapturedEpoch, ConcealedNames, LaunchChannel2](
+			const FGuid&, bool bHttpOk, int32, int32, const FString& RawContent)
+		{
+			if (!bHttpOk || !WeakSvc.IsValid() || !WeakCog.IsValid() || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
+			{
+				if (WeakSvc.IsValid()) { WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey); }
+				return;
+			}
+			FString CleanOpening;
+			ECWEmotion CleanMood = ECWEmotion::Calm;
+			FString RejectReason;
+			if (!FCWMicroTreeEngine::VerifyChannel1OpeningResponse(RawContent, ConcealedNames, CleanOpening, CleanMood, RejectReason))
+			{
+				UE_LOG(LogCW, Warning, TEXT("[MicroTree] 通道 1 防读心安检拦截: %s"), *RejectReason);
 				WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);
-			}
-			if (!bHttpOk || !WeakCog.IsValid() || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
-			{
 				return;
 			}
-			FString CleanJson = Content.TrimStartAndEnd();
-			const int32 BraceStart = CleanJson.Find(TEXT("{"));
-			const int32 BraceEnd = CleanJson.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-			if (BraceStart == INDEX_NONE || BraceEnd <= BraceStart)
-			{
-				return;
-			}
-			CleanJson = CleanJson.Mid(BraceStart, BraceEnd - BraceStart + 1);
-			TSharedPtr<FJsonObject> Obj;
-			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(CleanJson);
-			if (!FJsonSerializer::Deserialize(Reader, Obj) || !Obj.IsValid())
-			{
-				return;
-			}
-			FString NewLine;
-			Obj->TryGetStringField(TEXT("line"), NewLine);
-			NewLine = NewLine.TrimStartAndEnd();
-			FString SafeSituation;
-			FString RawSituation;
-			if (Obj->TryGetStringField(TEXT("situation_comment"), RawSituation))
-			{
-				RawSituation = RawSituation.TrimStartAndEnd();
-				if (RawSituation.Len() > 100)
-				{
-					RawSituation = RawSituation.Left(100).TrimEnd();
-				}
-				const bool bHasRawId = CWDialogueHelper::ContainsInternalIdentifierToken(RawSituation);
-				if (!RawSituation.IsEmpty() && !bHasRawId)
-				{
-					SafeSituation = RawSituation;
-				}
-			}
-			TArray<FString> SafeOpts;
-			const TArray<TSharedPtr<FJsonValue>>* OptArr = nullptr;
-			if (Obj->TryGetArrayField(TEXT("options"), OptArr) && OptArr)
-			{
-				for (const TSharedPtr<FJsonValue>& Val : *OptArr)
-				{
-					if (SafeOpts.Num() >= 2) { break; }
-					const FString Candidate = Val.IsValid() ? Val->AsString().TrimStartAndEnd() : FString();
-					if (UCWNPCStrategyService::IsSafeDynamicDialogueOption(Candidate))
-					{
-						SafeOpts.Add(Candidate);
-					}
-				}
-			}
-			if (!NewLine.IsEmpty() || SafeOpts.Num() > 0 || !SafeSituation.IsEmpty())
-			{
-				WeakCog->CacheDynamicDialogue(NewLine, SafeOpts, CapturedEpoch, VisibleItemID, SafeSituation, QuestSig);
-			}
+			LaunchChannel2(CleanOpening, CleanMood);
 		});
+	return true;
 }
 void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent)
 {
@@ -487,53 +515,22 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 		return;
 	}
 
-	// 事件驱动预烘焙：玩家拿到进行中任务的关键物品时，不写入 NPC 局部认知（防止隔空全知），
-	// 仅在后台为相关 NPC 备好“下次见面若看到此物”时的开场白与引导选项，确保打开对话 0ms 零跳变。
+	// [v2] 惰性标脏防刷屏：物品流转或玩家认知变更瞬间仅对关联 NPC 置 bDialogueDirty=true，
+	// 绝不立即发起 HTTP 请求；待玩家走近或开启预热时再按 RelevantStateHash 比对决定是否请求。
 	const FString PreTagStr = EmittedEvent.EventTag.ToString();
-	if (PreTagStr.StartsWith(TEXT("Act.Item.Transferred")))
+	if (PreTagStr.StartsWith(TEXT("Act.Item.Transferred")) || PreTagStr.StartsWith(TEXT("Act.PlayerKnowledge.Updated")))
 	{
-		TSharedPtr<FJsonObject> ItemObj;
-		TSharedRef<TJsonReader<>> ItemReader = TJsonReaderFactory<>::Create(EmittedEvent.PayloadJSON);
-		if (FJsonSerializer::Deserialize(ItemReader, ItemObj) && ItemObj.IsValid())
+		if (const UCWSpatialRegistrySubsystem* ItemSpatial = UCWSpatialRegistrySubsystem::Get(this))
 		{
-			FString ToContainer;
-			FString ItemIDStr;
-			ItemObj->TryGetStringField(TEXT("To"), ToContainer);
-			ItemObj->TryGetStringField(TEXT("Item"), ItemIDStr);
-			if (ToContainer.Equals(TEXT("Player_Inventory"), ESearchCase::IgnoreCase) && !ItemIDStr.IsEmpty())
+			TArray<ACWNPCCharacter*> AllAlive;
+			ItemSpatial->GetAllRegisteredNPCs(AllAlive, true);
+			for (ACWNPCCharacter* AliveNPC : AllAlive)
 			{
-				const FName HeldItemID(*ItemIDStr);
-				const UCWQuestWebSubsystem* QW = UCWQuestWebSubsystem::Get(World);
-				const ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>();
-				const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
-				const UCWSpatialRegistrySubsystem* ItemSpatial = UCWSpatialRegistrySubsystem::Get(this);
-				if (QW && WS && ItemSpatial)
+				if (AliveNPC && !AliveNPC->IsDead())
 				{
-					TArray<ACWNPCCharacter*> AllAlive;
-					ItemSpatial->GetAllRegisteredNPCs(AllAlive, true);
-					for (const TPair<FName, FCWQuestRuntimeState>& QPair : WS->GetQuestWebLedger())
+					if (UCWNPCCognitiveComponent* TargetCog = AliveNPC->GetCognitiveComponent())
 					{
-						if (QPair.Value.Lifecycle != ECWQuestLifecycle::Active) { continue; }
-						const FCWContentQuestFrameSpec* QSpec = QW->FindQuestFrameSpec(QPair.Key);
-						if (!QSpec || !QSpec->KeyItemTags.Contains(HeldItemID)) { continue; }
-						for (ACWNPCCharacter* AliveNPC : AllAlive)
-						{
-							if (!AliveNPC || AliveNPC->IsDead()) { continue; }
-							FName NPCFaction = NAME_None;
-							if (AliveNPC->SpecialStats && AliveNPC->SpecialStats->FactionTag.IsValid())
-							{
-								NPCFaction = AliveNPC->SpecialStats->FactionTag.GetTagName();
-							}
-							else if (const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World))
-							{
-								if (const FCWSceneNPCSpec* NSpec = CReg->FindNPCSpec(AliveNPC->NPCID)) { NPCFaction = NSpec->FactionTag; }
-							}
-							const bool bDirectInvolved = QSpec->InvolvedNPCs.Contains(AliveNPC->NPCID);
-							if (bDirectInvolved)
-							{
-								PrebakeDialogueForNPC(AliveNPC, HeldItemID, TEXT("PlayerAcquiredQuestKeyItem"));
-							}
-						}
+						TargetCog->MarkDialogueDirty();
 					}
 				}
 			}
@@ -665,21 +662,19 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 								: FString::Printf(TEXT("「%s」已达成解决条件"), *QSpec->Title))
 							: FString::Printf(TEXT("「%s」彻底告吹或受挫，原有途径已全部失效"), *QSpec->Title);
 						const APawn* FailPawn = (!bResolved) ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
-						ScheduleOrDispatchCausalRipple(
-							QSpec->QuestID,
-							EventCat,
-							EventSummary,
-							PrimaryNPC,
-							QSpec->InvolvedNPCs,
-							QSpec->QuestID,
-							false,
-							bResolved && !bCovertDeal,
-							bResolved ? (bCovertDeal ? TEXT("covert_deal") : TEXT("public_resolved")) : FString(),
-							FString(),
-							FailPawn != nullptr,
-							FailPawn ? FailPawn->GetActorLocation() : FVector::ZeroVector,
-							OutcomeFacts,
-							QSpec->Title);
+						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+						{
+							KnowledgeBus->PropagateWorldMilestoneEvent(
+								QSpec->QuestID,
+								EventCat,
+								EventSummary,
+								PrimaryNPC,
+								QSpec->InvolvedNPCs,
+								QSpec->QuestID,
+								bResolved && !bCovertDeal,
+								FailPawn != nullptr,
+								FailPawn ? FailPawn->GetActorLocation() : FVector::ZeroVector);
+						}
 					}
 					return;
 				}
@@ -766,23 +761,19 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 					const FString Summary = FString::Printf(
 						TEXT("「%s」已被烧毁，原途径已断，但相关事宜仍有其他替代门路"),
 						*ItemDisplay);
-					const FString CulpritVis = (!RefLoc.IsNearlyZero() && BestDistSq < FMath::Square(1800.0f))
-						? TEXT("witnessed_player") : TEXT("unknown");
-					ScheduleOrDispatchCausalRipple(
-						RippleEventKey,
-						TEXT("KeyItemDestroyed"),
-						Summary,
-						WitnessPrimary,
-						QSpec.InvolvedNPCs,
-						QSpec.QuestID,
-						false,
-						false,
-						FString(),
-						CulpritVis,
-						!RefLoc.IsNearlyZero(),
-						RefLoc,
-						TArray<FString>(),
-						QSpec.Title);
+					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+					{
+						KnowledgeBus->PropagateWorldMilestoneEvent(
+							RippleEventKey,
+							TEXT("KeyItemDestroyed"),
+							Summary,
+							WitnessPrimary,
+							QSpec.InvolvedNPCs,
+							QSpec.QuestID,
+							false,
+							!RefLoc.IsNearlyZero(),
+							RefLoc);
+					}
 					return;
 				}
 			}
@@ -909,19 +900,19 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 							: (bPlayerWitnessedMurder
 								? FString::Printf(TEXT("「%s」已当场遇害身亡，在场目击者认出凶手正是玩家（未惊动官方通缉）"), *VictimName)
 								: FString::Printf(TEXT("「%s」已遇害身亡，当地局势骤然紧张"), *VictimName));
-						ScheduleOrDispatchCausalRipple(
-							FName(*FString::Printf(TEXT("Killed_%s"), *VictimID.ToString())),
-							TEXT("NPCKilled"),
-							DeathSummary,
-							PrimaryPeer,
-							Hints,
-							NAME_None,
-							false,
-							false,
-							FString(),
-							bPlayerWitnessedMurder ? TEXT("witnessed_player") : TEXT("unknown"),
-							true,
-							CrimeLoc);
+						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+						{
+							KnowledgeBus->PropagateWorldMilestoneEvent(
+								FName(*FString::Printf(TEXT("Killed_%s"), *VictimID.ToString())),
+								TEXT("NPCKilled"),
+								DeathSummary,
+								PrimaryPeer,
+								Hints,
+								NAME_None,
+								false,
+								true,
+								CrimeLoc);
+						}
 					}
 				}
 			}
@@ -948,13 +939,16 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 				if (!PrimaryGuard.IsNone())
 				{
 					const FString GateName = CReg->ResolveEntityDisplayName(GateID);
-					ScheduleOrDispatchCausalRipple(
-						FName(*FString::Printf(TEXT("GateOpened_%s"), *GateID.ToString())),
-						TEXT("GateOpened"),
-						FString::Printf(TEXT("封锁关口「%s」已被打开，各方通行格局生变"), *GateName),
-						PrimaryGuard,
-						Hints,
-						NAME_None);
+					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+					{
+						KnowledgeBus->PropagateWorldMilestoneEvent(
+							FName(*FString::Printf(TEXT("GateOpened_%s"), *GateID.ToString())),
+							TEXT("GateOpened"),
+							FString::Printf(TEXT("封锁关口「%s」已被打开，各方通行格局生变"), *GateName),
+							PrimaryGuard,
+							Hints,
+							NAME_None);
+					}
 				}
 			}
 		}
@@ -982,13 +976,16 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 				{
 					const FString ZoneName = CReg->ResolveEntityDisplayName(ZoneID);
 					const FString FactionName = CReg->ResolveEntityDisplayName(NewFaction);
-					ScheduleOrDispatchCausalRipple(
-						FName(*FString::Printf(TEXT("ZoneControl_%s_%s"), *ZoneID.ToString(), *NewFaction.ToString())),
-						TEXT("ZoneControlChanged"),
-						FString::Printf(TEXT("「%s」现已由%s接管控制"), *ZoneName, *FactionName),
-						PrimaryNPC,
-						Hints,
-						NAME_None);
+					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+					{
+						KnowledgeBus->PropagateWorldMilestoneEvent(
+							FName(*FString::Printf(TEXT("ZoneControl_%s_%s"), *ZoneID.ToString(), *NewFaction.ToString())),
+							TEXT("ZoneControlChanged"),
+							FString::Printf(TEXT("「%s」现已由%s接管控制"), *ZoneName, *FactionName),
+							PrimaryNPC,
+							Hints,
+							NAME_None);
+					}
 				}
 			}
 			return;
@@ -1126,86 +1123,16 @@ bool UCWNPCStrategyService::DispatchRumorWithPolicy(
 	ECWRumorStrategy Policy,
 	const FString& DistortedClaimValue)
 {
+	// [v2] 统一收口至唯一权威传播总线 UCWKnowledgePropagationSubsystem
 	UWorld* World = GetWorld();
-	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
-	if (!GM || !GM->WorldSimulation || !GM->WorldState || SpeakerNPCID.IsNone() || ListenerNPCID.IsNone() || BeliefKey.IsNone())
+	if (UCWKnowledgePropagationSubsystem* PropBus = World ? World->GetSubsystem<UCWKnowledgePropagationSubsystem>() : nullptr)
 	{
-		return false;
+		bSuppressEventReentrancy = true;
+		const bool bOk = PropBus->DispatchRumorWithPolicy(SpeakerNPCID, ListenerNPCID, BeliefKey, Policy, DistortedClaimValue);
+		bSuppressEventReentrancy = false;
+		return bOk;
 	}
-	if (SpeakerNPCID == ListenerNPCID || GM->WorldState->IsEntityDead(SpeakerNPCID) || GM->WorldState->IsEntityDead(ListenerNPCID))
-	{
-		return false;
-	}
-
-	const FCWBeliefSlice* SpeakerSlice = GM->WorldState->FindNPCBeliefSlice(SpeakerNPCID);
-	const FCWBeliefEntry* SourceBelief = SpeakerSlice ? SpeakerSlice->Entries.Find(BeliefKey) : nullptr;
-	if (!SourceBelief)
-	{
-		return false;
-	}
-
-	if (Policy == ECWRumorStrategy::Withhold || Policy == ECWRumorStrategy::None)
-	{
-		// 主动隐瞒：绝不向听者写入该信念，仅在说话者记忆写入“已隐瞒”痕迹
-		if (ACWNPCCharacter* Speaker = FindNPCByID(SpeakerNPCID))
-		{
-			if (UCWNPCMemoryComponent* SpeakerMem = Speaker->GetMemoryComponent())
-			{
-				FCWNPCMemoryRecord ConcealRec;
-				ConcealRec.MemoryID = FName(*FString::Printf(TEXT("Mem_Withheld_%s_%s"),
-					*ListenerNPCID.ToString(), *BeliefKey.ToString()));
-				ConcealRec.Tier = ECWNPCMemoryTier::Episodic;
-				ConcealRec.Predicate.Op = ECWPredicateOp::NPCBeliefMatches;
-				ConcealRec.Predicate.SubjectID = SpeakerNPCID;
-				ConcealRec.Predicate.TagOrKey = BeliefKey;
-				ConcealRec.Predicate.ExpectedValue = TEXT("Withheld");
-				ConcealRec.Summary = FString::Printf(TEXT("Withheld %s from %s"), *BeliefKey.ToString(), *ListenerNPCID.ToString());
-				ConcealRec.InitialSalience = 0.65f;
-				ConcealRec.Severity = 40;
-				ConcealRec.Source = ECWBeliefSource::DirectWitness;
-				ConcealRec.SourceActorID = SpeakerNPCID;
-				ConcealRec.ContextTags.AddUnique(ListenerNPCID);
-				SpeakerMem->RecordEpisodicMemory(ConcealRec, GM->WorldSimulation);
-			}
-		}
-		return true;
-	}
-
-	const FString PropagatedValue = (Policy == ECWRumorStrategy::Distort && !DistortedClaimValue.IsEmpty())
-		? DistortedClaimValue
-		: (Policy == ECWRumorStrategy::Distort ? FString::Printf(TEXT("Distorted_%s"), *SourceBelief->Value) : SourceBelief->Value);
-	const float PropagatedConf = (Policy == ECWRumorStrategy::Distort)
-		? FMath::Max(0.25f, SourceBelief->Confidence * 0.65f)
-		: FMath::Max(0.45f, SourceBelief->Confidence * 0.85f);
-
-	bSuppressEventReentrancy = true;
-	GM->WorldSimulation->SetIsolatedNPCBelief(
-		ListenerNPCID, BeliefKey, PropagatedValue, PropagatedConf, ECWBeliefSource::HeardFromNPC, SpeakerNPCID);
-	bSuppressEventReentrancy = false;
-
-	if (ACWNPCCharacter* Listener = FindNPCByID(ListenerNPCID))
-	{
-		if (UCWNPCMemoryComponent* ListenerMem = Listener->GetMemoryComponent())
-		{
-			FCWNPCMemoryRecord RumorRec;
-			RumorRec.MemoryID = FName(*FString::Printf(TEXT("Mem_Rumor_%s_%s"),
-				*SpeakerNPCID.ToString(), *BeliefKey.ToString()));
-			RumorRec.Tier = ECWNPCMemoryTier::Episodic;
-			RumorRec.Predicate.Op = ECWPredicateOp::NPCBeliefMatches;
-			RumorRec.Predicate.SubjectID = ListenerNPCID;
-			RumorRec.Predicate.TagOrKey = BeliefKey;
-			RumorRec.Predicate.ExpectedValue = PropagatedValue;
-			RumorRec.Summary = PropagatedValue;
-			RumorRec.InitialSalience = 0.72f;
-			RumorRec.Severity = 55;
-			RumorRec.Confidence = PropagatedConf;
-			RumorRec.Source = ECWBeliefSource::HeardFromNPC;
-			RumorRec.SourceActorID = SpeakerNPCID;
-			RumorRec.ContextTags.AddUnique(SpeakerNPCID);
-			ListenerMem->RecordEpisodicMemory(RumorRec, GM->WorldSimulation);
-		}
-	}
-	return true;
+	return false;
 }
 void UCWNPCStrategyService::RecordLLMSuccess()
 {
@@ -1304,9 +1231,6 @@ void UCWNPCStrategyService::CancelAllInFlightForLoad()
 	}
 	InFlightRequestMeta.Empty();
 	InFlightDialoguePrebakes.Empty();
-	PendingCausalRipples.Empty();
-	ProcessedRippleKeys.Empty();
-	bCausalRippleFlushScheduled = false;
 	LastMilestoneActorNPCID = NAME_None;
 	bSuppressEventReentrancy = false;
 }

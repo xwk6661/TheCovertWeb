@@ -26,7 +26,7 @@ namespace CWBenchmarkI18nDetail
 		TEXT("Interact.Fireplace.Empty"),
 		TEXT("Interact.CurfewNotice.Document"),
 		TEXT("Notify.GateReleased"),
-		TEXT("Bark.TwoBeat.CellarLedgerDone"),
+		TEXT("Bark.TwoBeat.DispatchDone"),
 		TEXT("HUD.Dialogue.FireplaceSubtitle"),
 		// [R4] 同族文案收尾后的新增键（方位词 / 对话动作族 / 存档角色名）
 		TEXT("HUD.Compass.Dir.N"),

@@ -422,12 +422,12 @@ namespace CWDialogueHelper
 			const FString IDStr = C.ChoiceID.ToString();
 			return IDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) || IDStr == TEXT("Dyn_Action_PayBounty");
 		});
-		const bool bHasEvidenceOrClaim = SecondaryActions.ContainsByPredicate([](const FCWDialogueChoice& C)
+		const bool bHasEvidenceOrInspect = SecondaryActions.ContainsByPredicate([](const FCWDialogueChoice& C)
 		{
 			const FString IDStr = C.ChoiceID.ToString();
-			return IDStr.StartsWith(TEXT("Dyn_Present_")) || IDStr.StartsWith(TEXT("Dyn_Claim_")) || IDStr.StartsWith(TEXT("Dyn_Action_InspectTarget_"));
+			return IDStr.StartsWith(TEXT("Dyn_Present_")) || IDStr.StartsWith(TEXT("Dyn_Action_InspectTarget_"));
 		});
-		if (bHasTradeOrBounty && !bHasEvidenceOrClaim)
+		if (bHasTradeOrBounty && !bHasEvidenceOrInspect)
 		{
 			return FString::Printf(TEXT("交易与事务办理… (%d)"), SecondaryActions.Num());
 		}

@@ -32,7 +32,7 @@ public:
 	virtual void CancelAllRequests() = 0;
 
 	// [P1-4] 从 UCWHttpSemanticProvider 提升为接口方法：
-	// 消费方（QuestArbiter / NPCStrategy / Benchmark）仅依赖接口，GameMode 不再编译耦合 HTTP 实现。
+	// 消费方（NPCStrategy / MicroTreeEngine / Benchmark）仅依赖接口，GameMode 不再编译耦合 HTTP 实现。
 	// 传输客户端本身是稳定的底层设施，故仍以具体类型返回，不再多抽一层。
 	virtual UCWLLMTransportClient* GetOrCreateTransportClient() = 0;
 	virtual bool HasConfiguredApiKey() const = 0;

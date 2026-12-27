@@ -241,20 +241,44 @@ FString UCWLLMTransportClient::ResolveEffectiveApiKey() const
 		FPlatformMisc::GetEnvironmentVariable(TEXT("OPENAI_API_KEY")));
 }
 
+namespace
+{
+	static bool IsPlaceholderOrBlankApiKey(const FString& RawKey)
+	{
+		const FString Trimmed = RawKey.TrimStartAndEnd();
+		if (Trimmed.IsEmpty())
+		{
+			return true;
+		}
+		const FString Lower = Trimmed.ToLower();
+		return Lower.Equals(TEXT("sk-your-key-here"))
+			|| Lower.Equals(TEXT("your-api-key"))
+			|| Lower.Equals(TEXT("your_api_key"))
+			|| Lower.Equals(TEXT("replace_me"))
+			|| Lower.Equals(TEXT("changeme"))
+			|| Lower.Contains(TEXT("your-key-here"))
+			|| Lower.Contains(TEXT("your_api_key"));
+	}
+}
+
 FString UCWLLMTransportClient::SelectEffectiveApiKey(
 	const FString& ProjectEnvKey,
 	const FString& ConfiguredKey,
 	const FString& OpenAiEnvKey)
 {
-	if (!ProjectEnvKey.IsEmpty())
+	if (!IsPlaceholderOrBlankApiKey(ProjectEnvKey))
 	{
-		return ProjectEnvKey;
+		return ProjectEnvKey.TrimStartAndEnd();
 	}
-	if (!ConfiguredKey.IsEmpty())
+	if (!IsPlaceholderOrBlankApiKey(ConfiguredKey))
 	{
-		return ConfiguredKey;
+		return ConfiguredKey.TrimStartAndEnd();
 	}
-	return OpenAiEnvKey;
+	if (!IsPlaceholderOrBlankApiKey(OpenAiEnvKey))
+	{
+		return OpenAiEnvKey.TrimStartAndEnd();
+	}
+	return FString();
 }
 
 bool UCWLLMTransportClient::HasConfiguredApiKey() const
@@ -268,8 +292,151 @@ void UCWLLMTransportClient::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+TSharedRef<FJsonObject> UCWLLMTransportClient::MakeEnumStringSchema(
+	const TArray<FString>& AllowedValues,
+	const FString& Description)
+{
+	TSharedRef<FJsonObject> FieldObj = MakeShared<FJsonObject>();
+	FieldObj->SetStringField(TEXT("type"), TEXT("string"));
+	if (!Description.IsEmpty())
+	{
+		FieldObj->SetStringField(TEXT("description"), Description);
+	}
+	TArray<TSharedPtr<FJsonValue>> EnumVals;
+	EnumVals.Reserve(AllowedValues.Num());
+	TSet<FString> Seen;
+	for (const FString& Val : AllowedValues)
+	{
+		if (!Seen.Contains(Val))
+		{
+			Seen.Add(Val);
+			EnumVals.Add(MakeShared<FJsonValueString>(Val));
+		}
+	}
+	if (EnumVals.Num() > 0)
+	{
+		FieldObj->SetArrayField(TEXT("enum"), EnumVals);
+	}
+	return FieldObj;
+}
+
+FString UCWLLMTransportClient::BuildRequestBodyJson(
+	const FString& InModelName,
+	const FString& InApiEndpoint,
+	const FString& SystemPrompt,
+	const FString& UserPrompt,
+	int32 MaxTokens,
+	float Temperature,
+	bool bInDisableThinking,
+	const FString& ResponseSchemaName,
+	const TSharedPtr<FJsonObject>& ResponseJsonSchema,
+	bool bStrictSchema)
+{
+	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
+	BodyObj->SetStringField(TEXT("model"), InModelName);
+	BodyObj->SetNumberField(TEXT("max_tokens"), MaxTokens);
+	BodyObj->SetNumberField(TEXT("temperature"), Temperature);
+
+	if (bInDisableThinking)
+	{
+		if (InApiEndpoint.Contains(TEXT("groq.com")) || InApiEndpoint.Contains(TEXT("cerebras.ai")))
+		{
+			BodyObj->SetStringField(TEXT("reasoning_effort"), TEXT("none"));
+		}
+		else if (InApiEndpoint.Contains(TEXT("googleapis.com")))
+		{
+			const FString Effort = InModelName.Contains(TEXT("gemini-3")) ? TEXT("minimal") : TEXT("none");
+			BodyObj->SetStringField(TEXT("reasoning_effort"), Effort);
+		}
+		else if (InApiEndpoint.Contains(TEXT("bigmodel.cn")))
+		{
+			TSharedRef<FJsonObject> ThinkingObj = MakeShared<FJsonObject>();
+			ThinkingObj->SetStringField(TEXT("type"), TEXT("disabled"));
+			BodyObj->SetObjectField(TEXT("thinking"), ThinkingObj);
+		}
+		else
+		{
+			TSharedRef<FJsonObject> TemplateKwargs = MakeShared<FJsonObject>();
+			TemplateKwargs->SetBoolField(TEXT("enable_thinking"), false);
+			BodyObj->SetObjectField(TEXT("chat_template_kwargs"), TemplateKwargs);
+		}
+	}
+
+	if (ResponseJsonSchema.IsValid())
+	{
+		TSharedRef<FJsonObject> FormatObj = MakeShared<FJsonObject>();
+		FormatObj->SetStringField(TEXT("type"), TEXT("json_schema"));
+
+		TSharedRef<FJsonObject> SchemaWrapper = MakeShared<FJsonObject>();
+		SchemaWrapper->SetStringField(
+			TEXT("name"),
+			ResponseSchemaName.IsEmpty() ? TEXT("cw_structured_output") : ResponseSchemaName);
+		SchemaWrapper->SetBoolField(TEXT("strict"), bStrictSchema);
+		SchemaWrapper->SetObjectField(TEXT("schema"), ResponseJsonSchema.ToSharedRef());
+		FormatObj->SetObjectField(TEXT("json_schema"), SchemaWrapper);
+		BodyObj->SetObjectField(TEXT("response_format"), FormatObj);
+	}
+
+	TArray<TSharedPtr<FJsonValue>> Messages;
+	{
+		TSharedRef<FJsonObject> SysMsg = MakeShared<FJsonObject>();
+		SysMsg->SetStringField(TEXT("role"), TEXT("system"));
+		SysMsg->SetStringField(TEXT("content"), SystemPrompt);
+		Messages.Add(MakeShared<FJsonValueObject>(SysMsg));
+
+		TSharedRef<FJsonObject> UserMsg = MakeShared<FJsonObject>();
+		UserMsg->SetStringField(TEXT("role"), TEXT("user"));
+		UserMsg->SetStringField(TEXT("content"), UserPrompt);
+		Messages.Add(MakeShared<FJsonValueObject>(UserMsg));
+	}
+	BodyObj->SetArrayField(TEXT("messages"), Messages);
+
+	FString BodyStr;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&BodyStr);
+	FJsonSerializer::Serialize(BodyObj, Writer);
+	return BodyStr;
+}
+
+bool UCWLLMTransportClient::IsRetryableHttpCode(int32 HttpCode, bool bConnectedSuccessfully)
+{
+	if (!bConnectedSuccessfully || HttpCode <= 0)
+	{
+		return true;
+	}
+	return HttpCode == 429 || HttpCode == 500 || HttpCode == 502 || HttpCode == 503 || HttpCode == 504;
+}
+
+float UCWLLMTransportClient::ComputeRetryDelaySeconds(int32 AttemptIndex, const FString& RetryAfterHeader)
+{
+	const FString Trimmed = RetryAfterHeader.TrimStartAndEnd();
+	if (!Trimmed.IsEmpty() && Trimmed.IsNumeric())
+	{
+		const float ParsedSec = FCString::Atof(*Trimmed);
+		if (FMath::IsFinite(ParsedSec) && ParsedSec > 0.0f)
+		{
+			return FMath::Clamp(ParsedSec, 0.25f, 10.0f);
+		}
+	}
+
+	// 指数退避：Attempt 0 -> 0.6s, Attempt 1 -> 1.8s, Attempt 2+ -> 4.0s（上限 8.0s）
+	const int32 ClampedAttempt = FMath::Clamp(AttemptIndex, 0, 5);
+	const float BaseDelay = 0.6f * FMath::Pow(2.5f, static_cast<float>(ClampedAttempt));
+	return FMath::Clamp(BaseDelay, 0.25f, 8.0f);
+}
+
 void UCWLLMTransportClient::CancelRequest(const FGuid& RequestId)
 {
+	QueuedRequests.RemoveAll([&RequestId](const FQueuedCompletionRequest& Item)
+	{
+		return Item.ReqId == RequestId;
+	});
+
+	FTSTicker::FDelegateHandle RetryHandle;
+	if (PendingRetryHandles.RemoveAndCopyValue(RequestId, RetryHandle))
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(RetryHandle);
+	}
+
 	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> RequestToCancel;
 	if (ActiveRequests.RemoveAndCopyValue(RequestId, RequestToCancel))
 	{
@@ -277,11 +444,21 @@ void UCWLLMTransportClient::CancelRequest(const FGuid& RequestId)
 		{
 			RequestToCancel->CancelRequest();
 		}
+		PumpRequestQueue();
 	}
 }
 
 void UCWLLMTransportClient::CancelAllRequests()
 {
+	QueuedRequests.Empty();
+
+	TMap<FGuid, FTSTicker::FDelegateHandle> RetriesToRemove = MoveTemp(PendingRetryHandles);
+	PendingRetryHandles.Empty();
+	for (auto& Pair : RetriesToRemove)
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(Pair.Value);
+	}
+
 	// 先搬移再取消，防止 HTTP 模块同步回调重入 ActiveRequests 导致误执行已取消回调或迭代器失效。
 	TMap<FGuid, TSharedPtr<IHttpRequest, ESPMode::ThreadSafe>> Pending = MoveTemp(ActiveRequests);
 	ActiveRequests.Empty();
@@ -303,6 +480,21 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 	const FString& TraceTag,
 	TFunction<void(const FGuid&, bool, int32, int32, const FString&)> Callback)
 {
+	FCWLLMCompletionOptions Opts;
+	Opts.TimeoutSecOverride = TimeoutSecOverride;
+	Opts.MaxTokensOverride = MaxTokensOverride;
+	Opts.TemperatureOverride = TemperatureOverride;
+	Opts.TraceTag = TraceTag;
+	Opts.MaxRetries = DefaultMaxRetries;
+	return SendChatCompletionWithOptionsAsync(SystemPrompt, UserPrompt, Opts, MoveTemp(Callback));
+}
+
+FGuid UCWLLMTransportClient::SendChatCompletionWithOptionsAsync(
+	const FString& SystemPrompt,
+	const FString& UserPrompt,
+	const FCWLLMCompletionOptions& Options,
+	TFunction<void(const FGuid&, bool, int32, int32, const FString&)> Callback)
+{
 	EnsureConfigLoaded();
 
 	const FGuid ReqId = FGuid::NewGuid();
@@ -316,9 +508,73 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 		return ReqId;
 	}
 
-	const float EffectiveTimeout = (TimeoutSecOverride > 0.1f) ? TimeoutSecOverride : DefaultTimeoutSeconds;
-	const int32 EffectiveMaxTokens = (MaxTokensOverride > 0) ? MaxTokensOverride : DefaultMaxTokens;
-	const float EffectiveTemp = (TemperatureOverride >= 0.0f) ? TemperatureOverride : DefaultTemperature;
+	FQueuedCompletionRequest Pending;
+	Pending.ReqId = ReqId;
+	Pending.SystemPrompt = SystemPrompt;
+	Pending.UserPrompt = UserPrompt;
+	Pending.Options = Options;
+	Pending.Callback = MoveTemp(Callback);
+	Pending.AttemptIndex = 0;
+	Pending.EnqueueOrder = NextEnqueueOrder++;
+	Pending.FirstEnqueueSec = FPlatformTime::Seconds();
+
+	DispatchOrQueueRequest(MoveTemp(Pending));
+	return ReqId;
+}
+
+void UCWLLMTransportClient::DispatchOrQueueRequest(FQueuedCompletionRequest&& PendingReq)
+{
+	const int32 EffectiveLimit = FMath::Max(1, MaxConcurrentRequests);
+	if (ActiveRequests.Num() < EffectiveLimit)
+	{
+		StartHttpAttempt(MoveTemp(PendingReq));
+		return;
+	}
+
+	QueuedRequests.Add(MoveTemp(PendingReq));
+	QueuedRequests.Sort([](const FQueuedCompletionRequest& A, const FQueuedCompletionRequest& B)
+	{
+		if (A.Options.Priority != B.Options.Priority)
+		{
+			return A.Options.Priority > B.Options.Priority;
+		}
+		return A.EnqueueOrder < B.EnqueueOrder;
+	});
+}
+
+void UCWLLMTransportClient::PumpRequestQueue()
+{
+	const int32 EffectiveLimit = FMath::Max(1, MaxConcurrentRequests);
+	while (ActiveRequests.Num() < EffectiveLimit && QueuedRequests.Num() > 0)
+	{
+		FQueuedCompletionRequest NextReq = MoveTemp(QueuedRequests[0]);
+		QueuedRequests.RemoveAt(0);
+		StartHttpAttempt(MoveTemp(NextReq));
+	}
+}
+
+void UCWLLMTransportClient::StartHttpAttempt(FQueuedCompletionRequest PendingReq)
+{
+	const FString ApiKey = ResolveEffectiveApiKey();
+	if (ApiKey.IsEmpty())
+	{
+		if (PendingReq.Callback)
+		{
+			PendingReq.Callback(PendingReq.ReqId, false, 0, 0, TEXT("NO_API_KEY"));
+		}
+		PumpRequestQueue();
+		return;
+	}
+
+	const float EffectiveTimeout = (PendingReq.Options.TimeoutSecOverride > 0.1f)
+		? PendingReq.Options.TimeoutSecOverride
+		: DefaultTimeoutSeconds;
+	const int32 EffectiveMaxTokens = (PendingReq.Options.MaxTokensOverride > 0)
+		? PendingReq.Options.MaxTokensOverride
+		: DefaultMaxTokens;
+	const float EffectiveTemp = (PendingReq.Options.TemperatureOverride >= 0.0f)
+		? PendingReq.Options.TemperatureOverride
+		: DefaultTemperature;
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(ApiEndpoint);
@@ -327,69 +583,37 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 	Request->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *ApiKey));
 	Request->SetTimeout(EffectiveTimeout);
 
-	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
-	BodyObj->SetStringField(TEXT("model"), ModelName);
-	BodyObj->SetNumberField(TEXT("max_tokens"), EffectiveMaxTokens);
-	BodyObj->SetNumberField(TEXT("temperature"), EffectiveTemp);
-	if (bDisableThinking)
-	{
-		if (ApiEndpoint.Contains(TEXT("groq.com")) || ApiEndpoint.Contains(TEXT("cerebras.ai")))
-		{
-			BodyObj->SetStringField(TEXT("reasoning_effort"), TEXT("none"));
-		}
-		else if (ApiEndpoint.Contains(TEXT("googleapis.com")))
-		{
-			const FString Effort = ModelName.Contains(TEXT("gemini-3")) ? TEXT("minimal") : TEXT("none");
-			BodyObj->SetStringField(TEXT("reasoning_effort"), Effort);
-		}
-		else if (ApiEndpoint.Contains(TEXT("bigmodel.cn")))
-		{
-			TSharedRef<FJsonObject> ThinkingObj = MakeShared<FJsonObject>();
-			ThinkingObj->SetStringField(TEXT("type"), TEXT("disabled"));
-			BodyObj->SetObjectField(TEXT("thinking"), ThinkingObj);
-		}
-		else
-		{
-			TSharedRef<FJsonObject> TemplateKwargs = MakeShared<FJsonObject>();
-			TemplateKwargs->SetBoolField(TEXT("enable_thinking"), false);
-			BodyObj->SetObjectField(TEXT("chat_template_kwargs"), TemplateKwargs);
-		}
-	}
-
-	TArray<TSharedPtr<FJsonValue>> Messages;
-	{
-		TSharedRef<FJsonObject> SysMsg = MakeShared<FJsonObject>();
-		SysMsg->SetStringField(TEXT("role"), TEXT("system"));
-		SysMsg->SetStringField(TEXT("content"), SystemPrompt);
-		Messages.Add(MakeShared<FJsonValueObject>(SysMsg));
-
-		TSharedRef<FJsonObject> UserMsg = MakeShared<FJsonObject>();
-		UserMsg->SetStringField(TEXT("role"), TEXT("user"));
-		UserMsg->SetStringField(TEXT("content"), UserPrompt);
-		Messages.Add(MakeShared<FJsonValueObject>(UserMsg));
-	}
-	BodyObj->SetArrayField(TEXT("messages"), Messages);
-
-	FString BodyStr;
-	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&BodyStr);
-	FJsonSerializer::Serialize(BodyObj, Writer);
+	const FString BodyStr = BuildRequestBodyJson(
+		ModelName,
+		ApiEndpoint,
+		PendingReq.SystemPrompt,
+		PendingReq.UserPrompt,
+		EffectiveMaxTokens,
+		EffectiveTemp,
+		bDisableThinking,
+		PendingReq.Options.ResponseSchemaName,
+		PendingReq.Options.ResponseJsonSchema,
+		PendingReq.Options.bStrictSchema);
 	Request->SetContentAsString(BodyStr);
 
+	const FString SafeTag = PendingReq.Options.TraceTag.IsEmpty() ? TEXT("LLM") : PendingReq.Options.TraceTag;
 	WriteInteractionTrace(FString::Printf(
-		TEXT("[%s-REQ] ReqId=%s | Endpoint=%s | MaxTok=%d | Timeout=%.1fs | UserPrompt=%s"),
-		TraceTag.IsEmpty() ? TEXT("LLM") : *TraceTag,
-		*ReqId.ToString(EGuidFormats::Short),
+		TEXT("[%s-REQ] ReqId=%s | Attempt=%d | Schema=%s | Endpoint=%s | MaxTok=%d | Timeout=%.1fs | UserPrompt=%s"),
+		*SafeTag,
+		*PendingReq.ReqId.ToString(EGuidFormats::Short),
+		PendingReq.AttemptIndex + 1,
+		PendingReq.Options.ResponseJsonSchema.IsValid() ? *PendingReq.Options.ResponseSchemaName : TEXT("none"),
 		*ApiEndpoint,
 		EffectiveMaxTokens,
 		EffectiveTimeout,
-		*UserPrompt.Left(600)));
+		*PendingReq.UserPrompt.Left(600)));
 
-	const double StartSec = FPlatformTime::Seconds();
+	const FGuid ReqId = PendingReq.ReqId;
+	const TSharedRef<FQueuedCompletionRequest> SharedReq = MakeShared<FQueuedCompletionRequest>(MoveTemp(PendingReq));
 	TWeakObjectPtr<UCWLLMTransportClient> WeakThis(this);
-	const FString SafeTag = TraceTag.IsEmpty() ? TEXT("LLM") : TraceTag;
 
 	Request->OnProcessRequestComplete().BindLambda(
-		[WeakThis, ReqId, StartSec, SafeTag, Callback](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnectedSuccessfully)
+		[WeakThis, ReqId, SafeTag, SharedReq](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnectedSuccessfully)
 		{
 			// WeakThis 失效说明传输客户端已被销毁或进入 GC，绝不可再执行回调。
 			if (!WeakThis.IsValid())
@@ -402,7 +626,7 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 				return;
 			}
 
-			const int32 ElapsedMs = FMath::RoundToInt((FPlatformTime::Seconds() - StartSec) * 1000.0);
+			const int32 ElapsedMs = FMath::RoundToInt((FPlatformTime::Seconds() - SharedReq->FirstEnqueueSec) * 1000.0);
 			const int32 HttpCode = Resp.IsValid() ? Resp->GetResponseCode() : -1;
 			FString RawContent;
 			bool bOk = false;
@@ -431,6 +655,44 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 			}
 			else
 			{
+				// 针对 429/500/502/503/504 与瞬时断连走 FTSTicker 指数退避静默重试
+				const int32 AllowedRetries = FMath::Max(0, SharedReq->Options.MaxRetries);
+				if (IsRetryableHttpCode(HttpCode, bConnectedSuccessfully) &&
+					SharedReq->AttemptIndex < AllowedRetries &&
+					!IsEngineExitRequested())
+				{
+					const FString RetryAfter = Resp.IsValid() ? Resp->GetHeader(TEXT("Retry-After")) : FString();
+					const float DelaySec = ComputeRetryDelaySeconds(SharedReq->AttemptIndex, RetryAfter);
+					SharedReq->AttemptIndex += 1;
+
+					WriteInteractionTrace(FString::Printf(
+						TEXT("[%s-RETRY] ReqId=%s | HTTP=%d | NextAttempt=%d | Delay=%.2fs"),
+						*SafeTag,
+						*ReqId.ToString(EGuidFormats::Short),
+						HttpCode,
+						SharedReq->AttemptIndex + 1,
+						DelaySec));
+
+					FTSTicker::FDelegateHandle Handle = FTSTicker::GetCoreTicker().AddTicker(
+						FTickerDelegate::CreateLambda([WeakThis, ReqId, SharedReq](float /*DeltaTime*/) -> bool
+						{
+							if (!WeakThis.IsValid())
+							{
+								return false;
+							}
+							if (WeakThis->PendingRetryHandles.Remove(ReqId) == 0)
+							{
+								return false;
+							}
+							WeakThis->DispatchOrQueueRequest(MoveTemp(*SharedReq));
+							return false;
+						}),
+						DelaySec);
+					WeakThis->PendingRetryHandles.Add(ReqId, Handle);
+					WeakThis->PumpRequestQueue();
+					return;
+				}
+
 				const FString ErrBody = Resp.IsValid() ? Resp->GetContentAsString() : TEXT("TimeoutOrNoResponse");
 				RawContent = FString::Printf(TEXT("<HTTP_ERROR %d: %s>"), HttpCode, *ErrBody.Left(180));
 			}
@@ -444,9 +706,12 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 				bOk ? TEXT("true") : TEXT("false"),
 				*RawContent.Left(800)));
 
-			if (Callback)
+			// 先释放并发槽并推进下一条排队请求，再通知调用方
+			WeakThis->PumpRequestQueue();
+
+			if (SharedReq->Callback)
 			{
-				Callback(ReqId, bOk, HttpCode, ElapsedMs, RawContent);
+				SharedReq->Callback(ReqId, bOk, HttpCode, ElapsedMs, RawContent);
 			}
 		});
 
@@ -455,10 +720,10 @@ FGuid UCWLLMTransportClient::SendChatCompletionAsync(
 	{
 		ActiveRequests.Remove(ReqId);
 		UE_LOG(LogCW, Warning, TEXT("[LLMTransport] HTTP ProcessRequest() returned false for ReqId=%s"), *ReqId.ToString(EGuidFormats::Short));
-		if (Callback)
+		PumpRequestQueue();
+		if (SharedReq->Callback)
 		{
-			Callback(ReqId, false, -1, 0, TEXT("PROCESS_REQUEST_FAILED"));
+			SharedReq->Callback(ReqId, false, -1, 0, TEXT("PROCESS_REQUEST_FAILED"));
 		}
 	}
-	return ReqId;
 }

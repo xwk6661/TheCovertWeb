@@ -34,9 +34,6 @@ private:
 	void HandleCognitiveTelemetryUpdated(const FCWCognitiveTelemetryRecord& LatestRecord);
 
 	UFUNCTION()
-	void HandleArbiterTelemetryUpdated(const FCWQuestArbiterTelemetryRecord& LatestRecord);
-
-	UFUNCTION()
 	void HandleQuestWebUpdated();
 
 	UFUNCTION()

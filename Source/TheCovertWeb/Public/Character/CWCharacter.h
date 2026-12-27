@@ -485,11 +485,13 @@ protected:
 	UFUNCTION()
 	void HandleWeaponEquipped(UCWWeaponDataAsset* WeaponData);
 
-	// 对话通道数字键快捷选择
+	// 对话通道数字键快捷选择 (1~6)
 	void OnKeyOne();
 	void OnKeyTwo();
 	void OnKeyThree();
 	void OnKeyFour();
+	void OnKeyFive();
+	void OnKeySix();
 	void OnKeyEscape();
 	void OnLeftClick();
 

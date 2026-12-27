@@ -5,6 +5,7 @@
 #include "Core/CWBenchmarkRunner.h"
 #include "Core/CWSaveManager.h"
 #include "AI/CWNPCCognitiveComponent.h"
+#include "AI/CWKnowledgePropagationSubsystem.h"
 #include "AI/CWNPCStrategyService.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Simulation/CWSpecialStatsComponent.h"
@@ -229,11 +230,11 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")), 1, FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bTruthSet = H.WS()->IsWorldTruthTrue(FName(TEXT("Truth.Herbs.Destroyed")));
 		const bool bItemGone = !H.WS()->HasItem(BRPlayerInv, FName(TEXT("Item_SmuggledHerbs")));
-		// 半破坏闭环：只烧商队正牌草药时 Q2 仍保持 Active，触发 KeyItemDestroyed 单向因果扩散，且玛伦可正常数据驱动售卖 60 银币灰市替代药
+		// 半破坏闭环：只烧商队正牌草药时 Q2 仍保持 Active，触发统一传播总线单向扩散，且玛伦可正常数据驱动售卖 60 银币灰市替代药
 		const FCWQuestRuntimeState* Q2AfterHalf = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
 		const bool bQ2StillActive = Q2AfterHalf && Q2AfterHalf->Lifecycle == ECWQuestLifecycle::Active;
-		const UCWNPCStrategyService* StratSvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
-		const bool bDestroyRipple = StratSvc && StratSvc->HasProcessedCausalRipple(FName(TEXT("Destroyed_Item_SmuggledHerbs")));
+		const UCWKnowledgePropagationSubsystem* KnowledgeBus = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWKnowledgePropagationSubsystem>() : nullptr;
+		const bool bDestroyRipple = KnowledgeBus && KnowledgeBus->HasPropagatedMilestone(FName(TEXT("Destroyed_Item_SmuggledHerbs")));
 		const bool bBramStillIsolated = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_GuardBram")), FName(TEXT("Belief.Ripple.Destroyed_Item_SmuggledHerbs")));
 		bool bMarenSellsAltHerbs = false;
 		if (ACWNPCCharacter* Maren = H.FindNPC(FName(TEXT("NPC_DockBossMaren"))))
@@ -334,8 +335,8 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		// 单向因果扩散验真：Q2 解决后应沿 RelationNotes 传给熟人托马，远方无关守卫布拉姆保持不知情；
 		// 已打开对话时后台改写条款不引起 UI 跳变。
 		const FName RippleKey(TEXT("Belief.Ripple.Q2_HerbShortage"));
-		const UCWNPCStrategyService* StrategySvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
-		const bool bRippleFired = StrategySvc && StrategySvc->HasProcessedCausalRipple(FName(TEXT("Q2_HerbShortage")));
+		const UCWKnowledgePropagationSubsystem* KnowledgeBus = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWKnowledgePropagationSubsystem>() : nullptr;
+		const bool bRippleFired = KnowledgeBus && KnowledgeBus->HasPropagatedMilestone(FName(TEXT("Q2_HerbShortage")));
 		const FCWBeliefEntry* TomaRipple = H.WS()->FindIsolatedBeliefEntry(FName(TEXT("NPC_InnkeeperToma")), RippleKey);
 		const bool bTomaHeard = TomaRipple && TomaRipple->Source == ECWBeliefSource::HeardFromNPC;
 		const bool bBramIsolated = !H.WS()->HasIsolatedBelief(FName(TEXT("NPC_GuardBram")), RippleKey);
@@ -421,8 +422,8 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 
 		const FCWQuestRuntimeState* Q2 = H.WS()->FindQuestState(FName(TEXT("Q2_HerbShortage")));
 		const bool bQ2Failed = Q2 && Q2->Lifecycle == ECWQuestLifecycle::Failed;
-		const UCWNPCStrategyService* StratSvc = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWNPCStrategyService>() : nullptr;
-		const bool bFailRipple = StratSvc && StratSvc->HasProcessedCausalRipple(FName(TEXT("Q2_HerbShortage")));
+		const UCWKnowledgePropagationSubsystem* KnowledgeBus = Runner->GetWorld() ? Runner->GetWorld()->GetSubsystem<UCWKnowledgePropagationSubsystem>() : nullptr;
+		const bool bFailRipple = KnowledgeBus && KnowledgeBus->HasPropagatedMilestone(FName(TEXT("Q2_HerbShortage")));
 		const FName RippleKey(TEXT("Belief.Ripple.Q2_HerbShortage"));
 		const FCWBeliefEntry* TomaRipple = H.WS()->FindIsolatedBeliefEntry(FName(TEXT("NPC_InnkeeperToma")), RippleKey);
 		const bool bTomaHeardBad = TomaRipple && TomaRipple->Source == ECWBeliefSource::HeardFromNPC;

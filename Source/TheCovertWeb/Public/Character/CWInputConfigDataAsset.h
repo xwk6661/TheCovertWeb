@@ -106,6 +106,12 @@ public:
 	TObjectPtr<UInputAction> IA_DialogueChoice4 = nullptr;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CW|Input|UI")
+	TObjectPtr<UInputAction> IA_DialogueChoice5 = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CW|Input|UI")
+	TObjectPtr<UInputAction> IA_DialogueChoice6 = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CW|Input|UI")
 	TObjectPtr<UInputAction> IA_ScrollUp = nullptr;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CW|Input|UI")

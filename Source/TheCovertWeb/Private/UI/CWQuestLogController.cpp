@@ -53,24 +53,62 @@ namespace
 		}
 	}
 
-	FLinearColor ObjectiveColor(ECWQuestObjectiveState State)
+	FString FormatLeadSourceTag(const FCWPlayerKnowledgeEntry& Entry, const UCWContentRegistrySubsystem* Reg)
 	{
-		switch (State)
+		if (Entry.SourceType == ECWBeliefSource::HeardFromNPC && !Entry.SourceEntityID.IsNone())
 		{
-		case ECWQuestObjectiveState::Completed:   return CWUITheme::VitalAP;
-		case ECWQuestObjectiveState::Invalidated: return CWUITheme::VitalDanger;
-		default:                                  return CWUITheme::TextPrimary;
+			const FString Speaker = Reg
+				? Reg->ResolveEntityDisplayName(Entry.SourceEntityID)
+				: Entry.SourceEntityID.ToString();
+			return FString::Printf(TEXT("[听%s说] "), *Speaker);
 		}
+		if (Entry.SourceType == ECWBeliefSource::DirectWitness || Entry.SourceType == ECWBeliefSource::PhysicalInspection)
+		{
+			return TEXT("[亲见] ");
+		}
+		return TEXT("[线索] ");
 	}
 
-	FName ObjectiveIcon(ECWQuestObjectiveState State)
+	bool IsKnowledgeRelevantToQuest(
+		const FCWPlayerKnowledgeEntry& Entry,
+		FName QuestID,
+		const FCWContentQuestFrameSpec* Frame,
+		const UCWContentRegistrySubsystem* Reg)
 	{
-		switch (State)
+		if (Entry.FactKey.ToString().Contains(QuestID.ToString()))
 		{
-		case ECWQuestObjectiveState::Completed:   return FName(TEXT("UI_QuestObj_Completed"));
-		case ECWQuestObjectiveState::Invalidated: return FName(TEXT("UI_QuestObj_Invalidated"));
-		default:                                  return FName(TEXT("UI_QuestObj_Active"));
+			return true;
 		}
+		if (Entry.AnchorEntityIDs.Contains(QuestID))
+		{
+			return true;
+		}
+		if (!Frame)
+		{
+			return false;
+		}
+		for (const FName& AnchorID : Entry.AnchorEntityIDs)
+		{
+			if (Frame->InvolvedNPCs.Contains(AnchorID) ||
+				Frame->RequiredBeneficiaryNPCs.Contains(AnchorID) ||
+				Frame->KeyItemTags.Contains(AnchorID) ||
+				Frame->KeyZones.Contains(AnchorID))
+			{
+				return true;
+			}
+			if (Reg && AnchorID.ToString().StartsWith(TEXT("Item_")))
+			{
+				for (const FName& KeyTag : Frame->KeyItemTags)
+				{
+					if (!KeyTag.ToString().StartsWith(TEXT("Item_")) &&
+						Reg->ItemHasCausalTag(AnchorID, KeyTag.ToString()))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 }
 
@@ -141,7 +179,10 @@ void UCWQuestLogController::BuildViewModel(
 		return;
 	}
 
-	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetAllQuestsSnapshot(GameMode->WorldState);
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+	const UCWWorldState* WS = GameMode->WorldState;
+
+	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetAllQuestsSnapshot(WS);
 	OutModel.bShowEmpty = Quests.Num() == 0;
 	OutModel.StatusText = FText::FromString(FString::Printf(TEXT("共 %d 项任务"), Quests.Num()));
 
@@ -150,6 +191,7 @@ void UCWQuestLogController::BuildViewModel(
 	for (int32 QuestIndex = 0; QuestIndex < RowCount; ++QuestIndex)
 	{
 		const FCWQuestRuntimeState& Quest = Quests[QuestIndex];
+		const FCWContentQuestFrameSpec* Frame = QuestWeb->FindQuestFrameSpec(Quest.QuestID);
 		FCWQuestLogRowViewModel Row;
 		Row.bVisible = true;
 		Row.Title = FText::FromString(QuestWeb->GetQuestTitle(Quest.QuestID));
@@ -159,25 +201,152 @@ void UCWQuestLogController::BuildViewModel(
 				? CWUITheme::VitalDanger
 				: CWUITheme::GoldTitle);
 		Row.IconAssetId = CWUIKitMap::QuestIcon(Quest.QuestID);
-		Row.EpochText = FText::FromString(FString::Printf(TEXT("阶段 %d"), Quest.QuestEpoch));
+
+		// [v2 锚点化任务栏投影] Epoch 槽位显示稳定一句主目标（已运行时开启自动换行）
+		const FString MainObj = QuestWeb->GetQuestMainObjectiveText(Quest.QuestID);
+		Row.EpochText = !MainObj.IsEmpty()
+			? FText::FromString(FString::Printf(TEXT("主目标：%s"), *MainObj))
+			: FText::FromString(FString::Printf(TEXT("阶段 %d"), Quest.QuestEpoch));
 		Row.LifecycleText = FText::FromString(LifecycleLabel(Quest.Lifecycle));
 		Row.LifecycleColor = LifecycleColor(Quest.Lifecycle);
 
-		const int32 ObjectiveCount = FMath::Min(Quest.Objectives.Num(), MaxObjectiveRows);
-		Row.Objectives.Reserve(ObjectiveCount);
-		for (int32 ObjectiveIndex = 0; ObjectiveIndex < ObjectiveCount; ++ObjectiveIndex)
+		// 零改 .uasset 4 槽同色归并投影：
+		// Slot 0 = 活线索/当前目标 (•) | Slot 1 = 已达成 (✓) | Slot 2 = 已失效 (✕) | Slot 3 = 已发生笔记（去重）
+		TArray<FString> ActiveLines;
+		TArray<FString> ResolvedLines;
+		TArray<FString> InvalidatedLines;
+		TArray<FString> HistoryNotes;
+		TSet<FString> SeenLines;
+
+		auto AddUniqueLine = [&SeenLines](TArray<FString>& Bucket, const FString& Line)
 		{
-			const FCWQuestObjectiveRecord& Objective = Quest.Objectives[ObjectiveIndex];
-			FCWQuestLogObjectiveViewModel ObjectiveModel;
-			ObjectiveModel.bVisible = true;
-			ObjectiveModel.Text = FText::FromString(FString::Printf(TEXT("%s %s%s"),
-				ObjectiveBadge(Objective.State),
-				Objective.bIsDynamic ? TEXT("[★动态] ") : TEXT(""),
-				*Objective.LogSummary.ToString()));
-			ObjectiveModel.TextColor = ObjectiveColor(Objective.State);
-			ObjectiveModel.IconAssetId = ObjectiveIcon(Objective.State);
-			Row.Objectives.Add(ObjectiveModel);
+			if (!Line.IsEmpty() && !SeenLines.Contains(Line))
+			{
+				SeenLines.Add(Line);
+				Bucket.Add(Line);
+			}
+		};
+
+		// 1. 投影锚点化 PlayerKnowledge 活线索（附来源标注 [亲见]/[听XX说]）
+		TArray<const FCWPlayerKnowledgeEntry*> SortedLeads;
+		for (const TPair<FName, FCWPlayerKnowledgeEntry>& KVP : WS->GetPlayerKnowledge().Entries)
+		{
+			if (IsKnowledgeRelevantToQuest(KVP.Value, Quest.QuestID, Frame, Reg))
+			{
+				SortedLeads.Add(&KVP.Value);
+			}
 		}
-		OutModel.Rows.Add(Row);
+		SortedLeads.Sort([](const FCWPlayerKnowledgeEntry& A, const FCWPlayerKnowledgeEntry& B)
+		{
+			return A.FirstAcquiredSeqID < B.FirstAcquiredSeqID;
+		});
+
+		for (const FCWPlayerKnowledgeEntry* Lead : SortedLeads)
+		{
+			if (!Lead || Lead->Summary.IsEmpty()) { continue; }
+			const FString SrcTag = FormatLeadSourceTag(*Lead, Reg);
+			switch (Lead->State)
+			{
+			case ECWPlayerKnowledgeState::Active:
+				AddUniqueLine(ActiveLines, FString::Printf(TEXT("• %s%s"), *SrcTag, *Lead->Summary));
+				break;
+			case ECWPlayerKnowledgeState::Resolved:
+				AddUniqueLine(ResolvedLines, FString::Printf(TEXT("✓ %s%s"), *SrcTag, *Lead->Summary));
+				break;
+			case ECWPlayerKnowledgeState::Invalidated:
+				AddUniqueLine(InvalidatedLines, FString::Printf(TEXT("✕ %s%s（已失效）"), *SrcTag, *Lead->Summary));
+				break;
+			}
+		}
+
+		// 2. 投影确定性任务目标（兼顾仍在使用的精简目标骨架）
+		for (const FCWQuestObjectiveRecord& Objective : Quest.Objectives)
+		{
+			const FString Summary = Objective.LogSummary.ToString();
+			if (Summary.IsEmpty()) { continue; }
+			const FString Line = FString::Printf(TEXT("%s %s"), ObjectiveBadge(Objective.State), *Summary);
+			if (Objective.State == ECWQuestObjectiveState::Completed ||
+				Objective.State == ECWQuestObjectiveState::SkippedResolved)
+			{
+				AddUniqueLine(ResolvedLines, Line);
+			}
+			else if (Objective.State == ECWQuestObjectiveState::Invalidated)
+			{
+				AddUniqueLine(InvalidatedLines, Line);
+			}
+			else if (Objective.State == ECWQuestObjectiveState::Active ||
+				Objective.State == ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+			{
+				AddUniqueLine(ActiveLines, Line);
+			}
+		}
+
+		// 3. 投影去重历史笔记（仅记录首次取得的关键物品持握态及重要已发生事实，反复拿放不刷屏）
+		if (Frame)
+		{
+			TSet<FName> RelevantItems;
+			for (const FName& KeyTag : Frame->KeyItemTags)
+			{
+				if (KeyTag.ToString().StartsWith(TEXT("Item_")))
+				{
+					RelevantItems.Add(KeyTag);
+				}
+				else if (Reg)
+				{
+					for (const TPair<FName, FCWContentItemSpec>& IP : Reg->GetItemSpecMap())
+					{
+						if (Reg->ItemHasCausalTag(IP.Key, KeyTag.ToString()))
+						{
+							RelevantItems.Add(IP.Key);
+						}
+					}
+				}
+			}
+			for (const FName& ItemID : RelevantItems)
+			{
+				const FString Disp = Reg ? Reg->ResolveEntityDisplayName(ItemID) : ItemID.ToString();
+				const FCWContentItemSpec* ISpec = Reg ? Reg->FindItemSpec(ItemID) : nullptr;
+				if (ISpec && !ISpec->OnDestroyTruthKey.IsNone() && WS->IsWorldTruthTrue(ISpec->OnDestroyTruthKey))
+				{
+					AddUniqueLine(HistoryNotes, FString::Printf(TEXT("▪ 笔记：「%s」已被毁"), *Disp));
+				}
+				else if (WS->HasItem(FName(TEXT("Player_Inventory")), ItemID, 1))
+				{
+					AddUniqueLine(HistoryNotes, FString::Printf(TEXT("▪ 笔记：已取得「%s」（持有中）"), *Disp));
+				}
+			}
+			for (const FName& WatchFact : Frame->WatchedFacts)
+			{
+				if (WatchFact.ToString().StartsWith(TEXT("Fact.")) && WS->HasGlobalFact(WatchFact))
+				{
+					const FCWSemanticEntry* FactPtr = WS->GetGlobalFacts().Find(WatchFact);
+					const FString Desc = (FactPtr && !FactPtr->DisplayName.IsEmpty())
+						? FactPtr->DisplayName.ToString()
+						: WatchFact.ToString();
+					if (!Desc.StartsWith(TEXT("Fact.")))
+					{
+						AddUniqueLine(HistoryNotes, FString::Printf(TEXT("▪ 笔记：%s"), *Desc));
+					}
+				}
+			}
+		}
+
+		auto PushGroupSlot = [&Row](const TArray<FString>& Lines, const FLinearColor& Color, FName IconId)
+		{
+			if (Lines.Num() == 0 || Row.Objectives.Num() >= MaxObjectiveRows) { return; }
+			FCWQuestLogObjectiveViewModel Slot;
+			Slot.bVisible = true;
+			Slot.Text = FText::FromString(FString::Join(Lines, TEXT("\n")));
+			Slot.TextColor = Color;
+			Slot.IconAssetId = IconId;
+			Row.Objectives.Add(MoveTemp(Slot));
+		};
+
+		PushGroupSlot(ActiveLines, CWUITheme::TextPrimary, FName(TEXT("UI_QuestObj_Active")));
+		PushGroupSlot(ResolvedLines, CWUITheme::VitalAP, FName(TEXT("UI_QuestObj_Completed")));
+		PushGroupSlot(InvalidatedLines, CWUITheme::VitalDanger, FName(TEXT("UI_QuestObj_Invalidated")));
+		PushGroupSlot(HistoryNotes, CWUITheme::TextSecondary, FName(TEXT("UI_QuestObj_Completed")));
+
+		OutModel.Rows.Add(MoveTemp(Row));
 	}
 }

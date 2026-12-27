@@ -186,6 +186,251 @@ void UCWWorldSimulation::SetIsolatedNPCBelief(FName NPCID, FName BeliefKey, cons
 	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Belief.Updated"), false), NPCID, BeliefKey, Payload);
 }
 
+bool UCWWorldSimulation::UpsertPlayerKnowledge(
+	FName FactKey,
+	const FString& Summary,
+	ECWBeliefSource SourceType,
+	FName SourceEntityID,
+	const TArray<FName>& AnchorEntityIDs,
+	ECWPlayerKnowledgeState State)
+{
+	if (!AuthoritativeState || FactKey.IsNone())
+	{
+		return false;
+	}
+
+	const int64 CurrentSeq = AuthoritativeState->NextEventSeqID;
+	FCWPlayerKnowledgeEntry* Existing = AuthoritativeState->PlayerKnowledge.Entries.Find(FactKey);
+	if (Existing)
+	{
+		if (!Summary.IsEmpty())
+		{
+			Existing->Summary = Summary;
+		}
+		Existing->SourceType = SourceType;
+		if (!SourceEntityID.IsNone())
+		{
+			Existing->SourceEntityID = SourceEntityID;
+		}
+		for (const FName& AnchorID : AnchorEntityIDs)
+		{
+			if (!AnchorID.IsNone())
+			{
+				Existing->AnchorEntityIDs.AddUnique(AnchorID);
+			}
+		}
+		Existing->State = State;
+		Existing->LastUpdatedSeqID = CurrentSeq;
+	}
+	else
+	{
+		FCWPlayerKnowledgeEntry Entry;
+		Entry.FactKey = FactKey;
+		Entry.Summary = Summary;
+		Entry.SourceType = SourceType;
+		Entry.SourceEntityID = SourceEntityID;
+		for (const FName& AnchorID : AnchorEntityIDs)
+		{
+			if (!AnchorID.IsNone())
+			{
+				Entry.AnchorEntityIDs.AddUnique(AnchorID);
+			}
+		}
+		Entry.State = State;
+		Entry.FirstAcquiredSeqID = CurrentSeq;
+		Entry.LastUpdatedSeqID = CurrentSeq;
+		AuthoritativeState->PlayerKnowledge.Entries.Add(FactKey, MoveTemp(Entry));
+	}
+
+	const FString Payload = FString::Printf(
+		TEXT("{\"FactKey\":\"%s\",\"Source\":%d,\"State\":%d}"),
+		*FactKey.ToString(),
+		static_cast<int32>(SourceType),
+		static_cast<int32>(State));
+	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.PlayerKnowledge.Updated"), false), FName(TEXT("Player")), FactKey, Payload);
+	return true;
+}
+
+bool UCWWorldSimulation::SetPlayerKnowledgeState(FName FactKey, ECWPlayerKnowledgeState NewState)
+{
+	if (!AuthoritativeState || FactKey.IsNone())
+	{
+		return false;
+	}
+	FCWPlayerKnowledgeEntry* Entry = AuthoritativeState->PlayerKnowledge.Entries.Find(FactKey);
+	if (!Entry || Entry->State == NewState)
+	{
+		return false;
+	}
+	Entry->State = NewState;
+	Entry->LastUpdatedSeqID = AuthoritativeState->NextEventSeqID;
+	const FString Payload = FString::Printf(
+		TEXT("{\"FactKey\":\"%s\",\"State\":%d}"),
+		*FactKey.ToString(),
+		static_cast<int32>(NewState));
+	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.PlayerKnowledge.Updated"), false), FName(TEXT("Player")), FactKey, Payload);
+	return true;
+}
+
+bool UCWWorldSimulation::EnqueuePendingWitnessReport(const FCWPendingWitnessReport& Report)
+{
+	if (!AuthoritativeState || Report.WitnessNPCID.IsNone() || Report.BeliefKey.IsNone())
+	{
+		return false;
+	}
+	if (AuthoritativeState->IsEntityDead(Report.WitnessNPCID))
+	{
+		return false;
+	}
+
+	FCWPendingWitnessReport Copy = Report;
+	Copy.bCommitted = false;
+	if (Copy.ReportID.IsNone())
+	{
+		Copy.ReportID = FName(*FString::Printf(
+			TEXT("WitRep_%s_%lld_%s"),
+			*Copy.WitnessNPCID.ToString(),
+			Copy.EventSeqID,
+			*FGuid::NewGuid().ToString(EGuidFormats::Short)));
+	}
+
+	// 同证人同信念键未提交的记录做原地刷新去重，避免短时间刷屏
+	for (FCWPendingWitnessReport& Existing : AuthoritativeState->PendingWitnessReports)
+	{
+		if (!Existing.bCommitted &&
+			Existing.WitnessNPCID == Copy.WitnessNPCID &&
+			Existing.BeliefKey == Copy.BeliefKey)
+		{
+			Existing.ReadyWorldTime = FMath::Min(Existing.ReadyWorldTime, Copy.ReadyWorldTime);
+			Existing.BeliefValue = Copy.BeliefValue;
+			for (const FName& Tgt : Copy.TargetNPCIDs)
+			{
+				if (!Tgt.IsNone())
+				{
+					Existing.TargetNPCIDs.AddUnique(Tgt);
+				}
+			}
+			return true;
+		}
+	}
+
+	AuthoritativeState->PendingWitnessReports.Add(Copy);
+	const FString Payload = FString::Printf(
+		TEXT("{\"ReportID\":\"%s\",\"Witness\":\"%s\",\"BeliefKey\":\"%s\",\"ReadyTime\":%.2f}"),
+		*Copy.ReportID.ToString(),
+		*Copy.WitnessNPCID.ToString(),
+		*Copy.BeliefKey.ToString(),
+		Copy.ReadyWorldTime);
+	EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Witness.ReportQueued"), false), Copy.WitnessNPCID, Copy.BeliefKey, Payload);
+	return true;
+}
+
+int32 UCWWorldSimulation::CancelPendingWitnessReportsByWitness(FName WitnessNPCID)
+{
+	if (!AuthoritativeState || WitnessNPCID.IsNone())
+	{
+		return 0;
+	}
+	// 仅移除尚未正式提交的在途报告；已送达至目标 NPC 认知账本的信念绝不回滚
+	return AuthoritativeState->PendingWitnessReports.RemoveAll([WitnessNPCID](const FCWPendingWitnessReport& R)
+	{
+		return !R.bCommitted && R.WitnessNPCID == WitnessNPCID;
+	});
+}
+
+int32 UCWWorldSimulation::FlushDueWitnessReports(double CurrentWorldTime, FName PlayerCurrentZoneID, bool bAccelerateOnZoneExit)
+{
+	if (!AuthoritativeState || AuthoritativeState->PendingWitnessReports.Num() == 0)
+	{
+		return 0;
+	}
+
+	TArray<FCWPendingWitnessReport> DueReports;
+	for (int32 i = AuthoritativeState->PendingWitnessReports.Num() - 1; i >= 0; --i)
+	{
+		const FCWPendingWitnessReport& Rep = AuthoritativeState->PendingWitnessReports[i];
+		if (Rep.bCommitted)
+		{
+			AuthoritativeState->PendingWitnessReports.RemoveAt(i);
+			continue;
+		}
+		// 到期前目击者已死亡：彻底截断该条未送达通报
+		if (AuthoritativeState->IsEntityDead(Rep.WitnessNPCID))
+		{
+			AuthoritativeState->PendingWitnessReports.RemoveAt(i);
+			continue;
+		}
+		const bool bTimeReached = (CurrentWorldTime >= Rep.ReadyWorldTime);
+		const bool bZoneExited = bAccelerateOnZoneExit &&
+			!Rep.EventZoneID.IsNone() &&
+			!PlayerCurrentZoneID.IsNone() &&
+			(PlayerCurrentZoneID != Rep.EventZoneID);
+		if (bTimeReached || bZoneExited)
+		{
+			DueReports.Add(Rep);
+			AuthoritativeState->PendingWitnessReports.RemoveAt(i);
+		}
+	}
+
+	if (DueReports.Num() == 0)
+	{
+		return 0;
+	}
+
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(this);
+	int32 CommittedCount = 0;
+	for (const FCWPendingWitnessReport& Rep : DueReports)
+	{
+		TArray<FName> Recipients;
+		for (const FName& Tgt : Rep.TargetNPCIDs)
+		{
+			if (!Tgt.IsNone() && Tgt != Rep.WitnessNPCID && !AuthoritativeState->IsEntityDead(Tgt))
+			{
+				Recipients.AddUnique(Tgt);
+			}
+		}
+		if (Recipients.Num() == 0 && !Rep.TargetFactionID.IsNone() && Reg)
+		{
+			for (const TPair<FName, FCWSceneNPCSpec>& NPCPair : Reg->GetNPCSpecMap())
+			{
+				const FName CandID = NPCPair.Key;
+				if (CandID.IsNone() || CandID == Rep.WitnessNPCID || AuthoritativeState->IsEntityDead(CandID))
+				{
+					continue;
+				}
+				if (NPCPair.Value.FactionTag == Rep.TargetFactionID)
+				{
+					Recipients.AddUnique(CandID);
+				}
+			}
+		}
+
+		for (const FName& RecipientID : Recipients)
+		{
+			SetIsolatedNPCBelief(
+				RecipientID,
+				Rep.BeliefKey,
+				Rep.BeliefValue.IsEmpty() ? TEXT("true") : Rep.BeliefValue,
+				0.85f,
+				ECWBeliefSource::HeardFromNPC,
+				Rep.WitnessNPCID);
+		}
+
+		if (Recipients.Num() > 0)
+		{
+			++CommittedCount;
+			const FString Payload = FString::Printf(
+				TEXT("{\"ReportID\":\"%s\",\"Witness\":\"%s\",\"BeliefKey\":\"%s\",\"Recipients\":%d}"),
+				*Rep.ReportID.ToString(),
+				*Rep.WitnessNPCID.ToString(),
+				*Rep.BeliefKey.ToString(),
+				Recipients.Num());
+			EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Witness.ReportCommitted"), false), Rep.WitnessNPCID, Rep.BeliefKey, Payload);
+		}
+	}
+	return CommittedCount;
+}
+
 void UCWWorldSimulation::UpsertNPCMemoryBank(FName NPCID, const FCWNPCMemoryBankSnapshot& Snapshot)
 {
 	if (!AuthoritativeState || NPCID.IsNone())
@@ -443,6 +688,7 @@ void UCWWorldSimulation::MarkEntityDead(FName TargetID)
 {
 	if (AuthoritativeState && !TargetID.IsNone() && !AuthoritativeState->IsEntityDead(TargetID))
 	{
+		CancelPendingWitnessReportsByWitness(TargetID);
 		AuthoritativeState->MarkEntityDead(TargetID);
 		EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Death"), false), NAME_None, TargetID, TEXT("{\"Status\":\"Killed\"}"));
 	}
@@ -598,6 +844,28 @@ FCWWorldEvent UCWWorldSimulation::EmitEvent(
 	bool bInstigatorUnidentified,
 	FName FactionInstigator)
 {
+	static const TArray<FName> EmptyWitnesses;
+	return EmitEventWithWitnesses(
+		EventTag,
+		InstigatorID,
+		TargetID,
+		PayloadJSON,
+		ECWEventVisibility::PrivateUnwitnessed,
+		EmptyWitnesses,
+		bInstigatorUnidentified,
+		FactionInstigator);
+}
+
+FCWWorldEvent UCWWorldSimulation::EmitEventWithWitnesses(
+	FGameplayTag EventTag,
+	FName InstigatorID,
+	FName TargetID,
+	const FString& PayloadJSON,
+	ECWEventVisibility Visibility,
+	const TArray<FName>& WitnessNPCIDs,
+	bool bInstigatorUnidentified,
+	FName FactionInstigator)
+{
 	FCWWorldEvent Event;
 	if (AuthoritativeState)
 	{
@@ -606,6 +874,18 @@ FCWWorldEvent UCWWorldSimulation::EmitEvent(
 		Event.EventTag = EventTag; Event.InstigatorID = InstigatorID; Event.TargetID = TargetID; Event.PayloadJSON = PayloadJSON;
 		Event.bInstigatorUnidentified = bInstigatorUnidentified;
 		Event.FactionInstigator = FactionInstigator;
+		Event.Visibility = Visibility;
+		for (const FName& WId : WitnessNPCIDs)
+		{
+			if (!WId.IsNone())
+			{
+				Event.WitnessNPCIDs.AddUnique(WId);
+			}
+		}
+		if (Event.WitnessNPCIDs.Num() > 0 && Event.Visibility == ECWEventVisibility::PrivateUnwitnessed)
+		{
+			Event.Visibility = ECWEventVisibility::WitnessedMicro;
+		}
 		if (AuthoritativeState->EventLog.Num() >= UCWWorldState::MaxEventLogCapacity)
 		{
 			const int32 OverflowCount = AuthoritativeState->EventLog.Num() - UCWWorldState::MaxEventLogCapacity + 1;
@@ -672,6 +952,7 @@ bool UCWWorldSimulation::ApplyDamage(FName AttackerID, FName TargetID, float Dam
 	if (NewHP <= 0.0f)
 	{
 		bOutKilled = true;
+		CancelPendingWitnessReportsByWitness(TargetID);
 		AuthoritativeState->MarkEntityDead(TargetID);
 		EmitEvent(TagCombatDeath, AttackerID, TargetID, TEXT("{\"Status\":\"Killed\"}"));
 	}

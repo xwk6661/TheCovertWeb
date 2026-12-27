@@ -111,9 +111,23 @@ namespace
 			Theme.HotkeyBgTint = FLinearColor(0.22f, 0.17f, 0.06f, 1.0f);
 			Theme.HotkeyTextColor = FLinearColor(1.0f, 0.84f, 0.38f, 1.0f);
 			Theme.BodyTextColor = FLinearColor(0.98f, 0.93f, 0.80f, 1.0f);
-			Theme.TagLabel = TEXT("二级选项");
+			Theme.TagLabel = TEXT("更多行动");
 			Theme.TagBgColor = FLinearColor(0.24f, 0.18f, 0.06f, 0.95f);
 			Theme.TagTextColor = FLinearColor(1.0f, 0.84f, 0.38f, 1.0f);
+			return Theme;
+		}
+
+		if (Choice.bIsSubmenuNavigation && Choice.ChoiceID.ToString().StartsWith(TEXT("Topic_")))
+		{
+			Theme.bShowAccent = true;
+			Theme.AccentColor = FLinearColor(0.36f, 0.78f, 0.96f, 1.0f);
+			Theme.ButtonBgTint = FLinearColor(0.92f, 0.98f, 1.08f, 1.0f);
+			Theme.HotkeyBgTint = FLinearColor(0.08f, 0.18f, 0.26f, 1.0f);
+			Theme.HotkeyTextColor = FLinearColor(0.56f, 0.88f, 1.0f, 1.0f);
+			Theme.BodyTextColor = FLinearColor(0.94f, 0.97f, 1.0f, 1.0f);
+			Theme.TagLabel = TEXT("话题");
+			Theme.TagBgColor = FLinearColor(0.08f, 0.18f, 0.28f, 0.95f);
+			Theme.TagTextColor = FLinearColor(0.56f, 0.88f, 1.0f, 1.0f);
 			return Theme;
 		}
 
@@ -225,16 +239,46 @@ namespace
 			Theme.TagBgColor = FLinearColor(0.06f, 0.22f, 0.12f, 0.95f);
 			Theme.TagTextColor = FLinearColor(0.46f, 0.94f, 0.66f, 1.0f);
 		}
-		else if (ChoiceStr.StartsWith(TEXT("Dyn_Claim_")))
+		else if (ChoiceStr.StartsWith(TEXT("MicroRec_")))
 		{
 			Theme.bShowAccent = true;
-			Theme.AccentColor = FLinearColor(0.95f, 0.46f, 0.28f, 1.0f);
-			Theme.ButtonBgTint = FLinearColor(1.10f, 0.92f, 0.88f, 1.0f);
-			Theme.HotkeyBgTint = FLinearColor(0.28f, 0.10f, 0.06f, 1.0f);
-			Theme.HotkeyTextColor = FLinearColor(1.0f, 0.62f, 0.42f, 1.0f);
-			Theme.TagLabel = TEXT("当面质询");
-			Theme.TagBgColor = FLinearColor(0.28f, 0.10f, 0.06f, 0.95f);
-			Theme.TagTextColor = FLinearColor(1.0f, 0.62f, 0.42f, 1.0f);
+			Theme.AccentColor = FLinearColor(0.96f, 0.56f, 0.24f, 1.0f);
+			Theme.ButtonBgTint = FLinearColor(1.08f, 0.95f, 0.86f, 1.0f);
+			Theme.HotkeyBgTint = FLinearColor(0.26f, 0.14f, 0.05f, 1.0f);
+			Theme.HotkeyTextColor = FLinearColor(1.0f, 0.72f, 0.38f, 1.0f);
+			Theme.TagLabel = TEXT("挽回");
+			Theme.TagBgColor = FLinearColor(0.26f, 0.14f, 0.05f, 0.95f);
+			Theme.TagTextColor = FLinearColor(1.0f, 0.74f, 0.40f, 1.0f);
+		}
+		else if (ChoiceStr.StartsWith(TEXT("MicroCommit_")))
+		{
+			Theme.bShowAccent = true;
+			Theme.AccentColor = FLinearColor(0.26f, 0.90f, 0.74f, 1.0f);
+			Theme.ButtonBgTint = FLinearColor(0.90f, 1.05f, 1.00f, 1.0f);
+			Theme.HotkeyBgTint = FLinearColor(0.06f, 0.22f, 0.18f, 1.0f);
+			Theme.HotkeyTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
+			Theme.BodyTextColor = FLinearColor(0.98f, 0.96f, 0.86f, 1.0f);
+			Theme.TagLabel = TEXT("拍板");
+			Theme.TagBgColor = FLinearColor(0.06f, 0.22f, 0.18f, 0.95f);
+			Theme.TagTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
+		}
+		else if (ChoiceStr.StartsWith(TEXT("MicroAsk_")))
+		{
+			Theme.bShowAccent = !bVisitedTopic;
+			Theme.AccentColor = FLinearColor(0.42f, 0.74f, 0.96f, 1.0f);
+			Theme.ButtonBgTint = bVisitedTopic
+				? FLinearColor(0.84f, 0.86f, 0.90f, 0.88f)
+				: FLinearColor(0.92f, 0.98f, 1.08f, 1.0f);
+			Theme.BodyTextColor = bVisitedTopic
+				? FLinearColor(0.56f, 0.62f, 0.72f, 0.95f)
+				: FLinearColor(0.92f, 0.96f, 1.0f, 1.0f);
+			Theme.TagLabel = bVisitedTopic ? TEXT("已问") : TEXT("打听");
+			Theme.TagBgColor = bVisitedTopic
+				? FLinearColor(0.10f, 0.12f, 0.16f, 0.90f)
+				: FLinearColor(0.08f, 0.16f, 0.28f, 0.95f);
+			Theme.TagTextColor = bVisitedTopic
+				? FLinearColor(0.56f, 0.64f, 0.76f, 1.0f)
+				: FLinearColor(0.56f, 0.82f, 1.0f, 1.0f);
 		}
 		else if (ChoiceStr.StartsWith(TEXT("Anchor_")))
 		{
@@ -439,8 +483,12 @@ void UCWDialogueController::BuildPresentationModel(
 		}
 		const bool bInSubmenu = (Session != nullptr) && Session->IsInSubmenu();
 		OutModel.bInSubmenu = bInSubmenu;
+		const FString TopMenuStr = Session ? Session->GetCurrentMenuID().ToString() : FString();
+		const TCHAR* SubmenuLabel = TopMenuStr.StartsWith(TEXT("Recovery_"))
+			? TEXT("挽回退路")
+			: (TopMenuStr.StartsWith(TEXT("Topic_")) ? TEXT("话题详谈") : TEXT("物证与行动"));
 		SubtitleStr = bInSubmenu
-			? FString::Printf(TEXT("%s  ·  %s  ·  物证与指证"), *FactionName, *EmotionStr)
+			? FString::Printf(TEXT("%s  ·  %s  ·  %s"), *FactionName, *EmotionStr, SubmenuLabel)
 			: FString::Printf(TEXT("%s  ·  %s"), *FactionName, *EmotionStr);
 
 		CrestId = CWUIKitMap::CrestForFaction(FactionID);

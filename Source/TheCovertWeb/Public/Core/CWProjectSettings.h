@@ -119,10 +119,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Data|Visuals")
 	TSoftObjectPtr<UCWItemVisualDataAsset> ItemVisualRegistry;
 
-	/** @brief NPC 视觉档案表（Phase 1：UCWNPCVisualProfileDataAsset） */
-	UPROPERTY(config, EditAnywhere, Category = "Data|Visuals")
-	TSoftObjectPtr<UDataAsset> NPCVisualProfileRegistry;
-
 	/** @brief UIKit 语义注册表（Phase 1：DA_UIKitRegistry，DT_UIKitAliases 承载业务语义→素材 ID） */
 	UPROPERTY(config, EditAnywhere, Category = "Data|UI")
 	TSoftObjectPtr<UCWUIKitRegistryDataAsset> UIKitRegistry;

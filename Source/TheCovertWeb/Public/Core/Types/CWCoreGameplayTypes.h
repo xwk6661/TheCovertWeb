@@ -208,6 +208,22 @@ struct FCWMemoryEntry
 
 
 /**
+ * 世界事件可见度分类 (v2 统一目击与微观传播语义)
+ */
+UENUM(BlueprintType)
+enum class ECWEventVisibility : uint8
+{
+	/** 无人目击的私密行为：严禁自动向任何不在场 NPC 传播 */
+	PrivateUnwitnessed UMETA(DisplayName = "私密无人目击"),
+
+	/** 存在现场目击者：目击者直觉入账，其余关联人走时间差/离场传播队列 */
+	WitnessedMicro     UMETA(DisplayName = "现场局部目击"),
+
+	/** 公开声明或官方通告：允许向相关阵营/区域直接广播 */
+	PublicDeclared     UMETA(DisplayName = "公开声明事件")
+};
+
+/**
  * 单写者世界因果事件结构 (Immutable world event)
  * 由 UCWWorldSimulation 发射的全局不可变事实日志。
  */
@@ -252,5 +268,13 @@ struct FCWWorldEvent
 	/** @brief [P2-5] 派系级归因（bInstigatorUnidentified 时有效，如 Faction.Guard） */
 	UPROPERTY(BlueprintReadOnly, Category = "WorldEvent")
 	FName FactionInstigator = NAME_None;
+
+	/** @brief [v2] 事件可见度：严格区分无人目击、局部目击与公开声明 */
+	UPROPERTY(BlueprintReadOnly, Category = "WorldEvent")
+	ECWEventVisibility Visibility = ECWEventVisibility::PrivateUnwitnessed;
+
+	/** @brief [v2] 经空间视锥/听觉校验捕获的现场存活目击 NPC 列表 */
+	UPROPERTY(BlueprintReadOnly, Category = "WorldEvent")
+	TArray<FName> WitnessNPCIDs;
 };
 

@@ -78,33 +78,4 @@ public:
 
 	/** @brief L3: 台词安全与防出戏清洗（硬截断、过滤内部 ID 与元游戏词） */
 	static bool SanitizeCognitiveLine(const FString& RawLine, int32 MaxChars, FString& OutCleanLine);
-
-	// -----------------------------------------------------------------------
-	// v4.1 WP-05: 封闭谓词解析 + Pipeline A 任务仲裁官 4D 门禁
-	// -----------------------------------------------------------------------
-
-	/** @brief 严格解析封闭 ECWPredicateOp 枚举（未知运算符返回 false） */
-	static bool ParsePredicateOpStrict(const FString& RawOp, ECWPredicateOp& OutOp);
-
-	/** @brief 校验 ZoneFlagEquals 键是否属于封闭白名单 */
-	static bool IsValidZoneFlagKey(FName FlagKey);
-
-	/** @brief Pipeline A 任务提案 JSON 解析（支持 SchemaVersion=2 与 Forbidden/IsolatedBelief 越界检测） */
-	static bool ParseQuestProposalJson(
-		const FString& RawJson,
-		FCWQuestMutationBatch& OutBatch,
-		int64& OutSnapshotSeqID,
-		bool& bOutAttemptedIsolatedBeliefWrite,
-		FString& OutError);
-
-	/**
-	 * @brief Pipeline A 四维安全门禁校验 (D1 时序 / D2 物理真值 / D3 不可违背公理与认知隔离 / D4 可达性与钩子编译)
-	 */
-	static FCWQuestArbiterVerdict ValidateQuestArbiterProposal(
-		const UCWWorldState* State,
-		const UCWQuestWebSubsystem* QuestWeb,
-		int64 ExpectedSnapshotSeqID,
-		const FString& RawJsonOrEmpty,
-		const FCWQuestMutationBatch* PreParsedBatch = nullptr,
-		int32 ExpectedQuestEpoch = 0);
 };

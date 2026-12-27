@@ -97,6 +97,42 @@ public:
 		FName SourceActorID = NAME_None);
 
 	/**
+	 * [v2] 单写者写入或更新独立玩家认知切片（首次写入锁定 FirstAcquiredSeqID，后续更新不刷屏）
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|PlayerKnowledge")
+	bool UpsertPlayerKnowledge(
+		FName FactKey,
+		const FString& Summary,
+		ECWBeliefSource SourceType,
+		FName SourceEntityID,
+		const TArray<FName>& AnchorEntityIDs,
+		ECWPlayerKnowledgeState State = ECWPlayerKnowledgeState::Active);
+
+	/**
+	 * [v2] 单写者更新玩家认知条目生命周期状态（Active -> Resolved ✓ / Invalidated ✕）
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|PlayerKnowledge")
+	bool SetPlayerKnowledgeState(FName FactKey, ECWPlayerKnowledgeState NewState);
+
+	/**
+	 * [v2] 登记一条时间差目击传播记录（目击者须存活；未到期前击杀目击者可截断）
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Propagation")
+	bool EnqueuePendingWitnessReport(const FCWPendingWitnessReport& Report);
+
+	/**
+	 * [v2] 目击者身亡/失能时取消其尚未送达的延迟通报（绝不撤销已正式提交的认知事实）
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Propagation")
+	int32 CancelPendingWitnessReportsByWitness(FName WitnessNPCID);
+
+	/**
+	 * [v2] 推进时间差目击传播队列：到期或玩家离开事发区时正式提交至目标 NPC 局部认知账本
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Propagation")
+	int32 FlushDueWitnessReports(double CurrentWorldTime, FName PlayerCurrentZoneID = NAME_None, bool bAccelerateOnZoneExit = false);
+
+	/**
 	 * WP-06: 单写者覆写/同步指定 NPC 的三层记忆账本（供存档与 CWNPCMemoryComponent 持久化使用）
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Simulation|Memory")
@@ -309,6 +345,20 @@ public:
 		FName InstigatorID,
 		FName TargetID,
 		const FString& PayloadJSON = TEXT("{}"),
+		bool bInstigatorUnidentified = false,
+		FName FactionInstigator = NAME_None);
+
+	/**
+	 * @brief [v2] 发射带可见度分类与现场目击者名单的不可变世界事件
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Simulation|Events")
+	FCWWorldEvent EmitEventWithWitnesses(
+		FGameplayTag EventTag,
+		FName InstigatorID,
+		FName TargetID,
+		const FString& PayloadJSON,
+		ECWEventVisibility Visibility,
+		const TArray<FName>& WitnessNPCIDs,
 		bool bInstigatorUnidentified = false,
 		FName FactionInstigator = NAME_None);
 

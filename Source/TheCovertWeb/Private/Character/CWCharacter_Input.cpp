@@ -126,6 +126,22 @@ bool ACWCharacter::TryBindEnhancedInput(UInputComponent* PlayerInputComponent)
 	BindTriggered(Config->IA_DialogueChoice2, &ACWCharacter::OnKeyTwo);
 	BindTriggered(Config->IA_DialogueChoice3, &ACWCharacter::OnKeyThree);
 	BindTriggered(Config->IA_DialogueChoice4, &ACWCharacter::OnKeyFour);
+	if (Config->IA_DialogueChoice5)
+	{
+		BindTriggered(Config->IA_DialogueChoice5, &ACWCharacter::OnKeyFive);
+	}
+	else
+	{
+		PlayerInputComponent->BindKey(EKeys::Five, IE_Pressed, this, &ACWCharacter::OnKeyFive).bExecuteWhenPaused = true;
+	}
+	if (Config->IA_DialogueChoice6)
+	{
+		BindTriggered(Config->IA_DialogueChoice6, &ACWCharacter::OnKeySix);
+	}
+	else
+	{
+		PlayerInputComponent->BindKey(EKeys::Six, IE_Pressed, this, &ACWCharacter::OnKeySix).bExecuteWhenPaused = true;
+	}
 	BindTriggered(Config->IA_ScrollUp, &ACWCharacter::OnMouseScrollUp);
 	BindTriggered(Config->IA_ScrollDown, &ACWCharacter::OnMouseScrollDown);
 
@@ -189,11 +205,13 @@ void ACWCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	PlayerInputComponent->BindKey(EKeys::J, IE_Pressed, this, &ACWCharacter::OnToggleJournal).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ACWCharacter::OnToggleInventory).bExecuteWhenPaused = true;
 
-	// 对话通道数字键快速选择
+	// 对话通道数字键快速选择 (1~6，匹配 WBP_CWDialoguePanel 6 槽位)
 	PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &ACWCharacter::OnKeyOne).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ACWCharacter::OnKeyTwo).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &ACWCharacter::OnKeyThree).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Four, IE_Pressed, this, &ACWCharacter::OnKeyFour).bExecuteWhenPaused = true;
+	PlayerInputComponent->BindKey(EKeys::Five, IE_Pressed, this, &ACWCharacter::OnKeyFive).bExecuteWhenPaused = true;
+	PlayerInputComponent->BindKey(EKeys::Six, IE_Pressed, this, &ACWCharacter::OnKeySix).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ACWCharacter::OnKeyEscape).bExecuteWhenPaused = true;
 
 	// 鼠标滚轮翻页
@@ -465,6 +483,30 @@ void ACWCharacter::OnKeyFour()
 	}
 }
 
+void ACWCharacter::OnKeyFive()
+{
+	if (IsDead()) return;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+	if (AIHUD && AIHUD->IsDialogueOpen())
+	{
+		AIHUD->ExecuteChannelOption(5);
+		UE_LOG(LogCW, Log, TEXT("[Player] Selected Option 5 in dialogue."));
+	}
+}
+
+void ACWCharacter::OnKeySix()
+{
+	if (IsDead()) return;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+	if (AIHUD && AIHUD->IsDialogueOpen())
+	{
+		AIHUD->ExecuteChannelOption(6);
+		UE_LOG(LogCW, Log, TEXT("[Player] Selected Option 6 in dialogue."));
+	}
+}
+
 void ACWCharacter::OnKeyEscape()
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
@@ -514,9 +556,9 @@ void ACWCharacter::OnKeyEscape()
 			if (AIHUD->CurrentDialogueNPC && AIHUD->CurrentDialogueNPC->DialogueSession &&
 				AIHUD->CurrentDialogueNPC->DialogueSession->IsInSubmenu())
 			{
-				AIHUD->CurrentDialogueNPC->DialogueSession->ReturnToRootMenu();
+				AIHUD->CurrentDialogueNPC->DialogueSession->PopMenuLevel();
 				AIHUD->DialogueScrollOffset = 0;
-				UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] returned to root dialogue menu."));
+				UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] popped one dialogue menu level."));
 			}
 			else
 			{

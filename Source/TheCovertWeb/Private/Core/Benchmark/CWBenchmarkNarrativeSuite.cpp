@@ -449,6 +449,8 @@ bool UCWBenchmarkNarrativeSuite::RunCoreFrameworkMechanics(UCWBenchmarkRunner* R
 	}
 
 	// Test Gate RequiredKeyID unlock & key consumption
+	// 11.1 留下的 50 赏金会触发正门通缉拦截，测试钥匙开门前先缴清/清除该测试赏金
+	TestSim->ClearBounty(FName(TEXT("Player")));
 	ACWInteractableActor* BenchKeyGate = NewObject<ACWInteractableActor>(Runner);
 	BenchKeyGate->WorldSimulationOverride = TestSim;
 	BenchKeyGate->InteractableID = FName(TEXT("Actor_NorthGate"));

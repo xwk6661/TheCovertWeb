@@ -9,7 +9,6 @@
 #include "AI/CWNPCMemoryComponent.h"
 #include "AI/CWNPCPlannerComponent.h"
 #include "AI/CWNPCStrategyService.h"
-#include "AI/CWQuestArbiterService.h"
 #include "Character/CWNPCCharacter.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpatialRegistrySubsystem.h"
@@ -62,10 +61,9 @@ bool UCWBenchmarkStressSuite::RunStressSuite(UCWBenchmarkRunner* Runner)
 	UCWSpatialRegistrySubsystem* Spatial = World->GetSubsystem<UCWSpatialRegistrySubsystem>();
 	UCWWorldClockSubsystem* Clock = World->GetSubsystem<UCWWorldClockSubsystem>();
 	UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>();
-	UCWQuestArbiterService* Arbiter = World->GetSubsystem<UCWQuestArbiterService>();
 	UCWQuestWebSubsystem* QuestWeb = World->GetSubsystem<UCWQuestWebSubsystem>();
 	UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(World);
-	if (!WS || !Sim || !Spatial || !Clock || !StrategySvc || !Arbiter || !QuestWeb || !Registry)
+	if (!WS || !Sim || !Spatial || !Clock || !StrategySvc || !QuestWeb || !Registry)
 	{
 		UE_LOG(LogCW, Error, TEXT("[WP09 FAIL] 关键子系统缺失"));
 		return false;
@@ -73,8 +71,6 @@ bool UCWBenchmarkStressSuite::RunStressSuite(UCWBenchmarkRunner* Runner)
 
 	StrategySvc->BindToWorldSimulation(Sim);
 	StrategySvc->ResetSessionCountersForTest();
-	Arbiter->BindToWorldSimulation(Sim);
-	Arbiter->ResetStateForTest();
 
 	// =========================================================================
 	// Part A: 生成 36 个多区域分布的 NPC（使总 NPC 规模达到 40 具身个体，满足 30~50 规模）
@@ -298,7 +294,6 @@ bool UCWBenchmarkStressSuite::RunStressSuite(UCWBenchmarkRunner* Runner)
 	// 推进模拟到预算边界后触发一次非紧急重规划 -> 验证真实触发 PriorityDropFallback 且熔断器保持 Closed（无整局永久锁死）
 	CWBenchmarkWP09Detail::SetCognitiveModeConsole(0);
 	StrategySvc->ResetSessionCountersForTest();
-	Arbiter->ResetStateForTest();
 	StrategySvc->RecordSyntheticLLMCallsForBudgetTest(SoftBudgetCap);
 
 	const int32 CombinedCallsAtCap = StrategySvc->GetCombinedSessionLLMCalls();
@@ -353,66 +348,27 @@ bool UCWBenchmarkStressSuite::RunStressSuite(UCWBenchmarkRunner* Runner)
 	const int32 DropCountForReport = StrategySvc->GetPriorityDropFallbackCount();
 
 	// =========================================================================
-	// Part D [WP09-P0-1]: Arbiter 主闸门三断言组
-	// 旧实现里裸 bBudgetTight 排在 bPriorityDropFallback 之前，预算一紧就恒真短路，
-	// 导致高优事件被一并降级；本组用遥测 Summary 直接校验修复后的分级语义。
+	// Part D [v2]: 单管线预算分级与 2×cap 硬上限验证（UCWNPCStrategyService）
 	// =========================================================================
 	{
-		const FName ProbeQuest = FName(TEXT("Q1_TradeDispute"));
-		auto MakeProbeEscalation = [](FName QuestID, bool bHighPriority)
-		{
-			FCWQuestArbiterEscalation Esc;
-			Esc.QuestID = QuestID;
-			Esc.TriggerReason = FName(TEXT("WP09BudgetProbe"));
-			Esc.CascadeDepth = 0;
-			Esc.TriggeringEvent.EventTag = FGameplayTag::RequestGameplayTag(
-				bHighPriority ? FName(TEXT("Act.Combat.Eliminated")) : FName(TEXT("Act.Faction.Reputation")), false);
-			Esc.TriggeringEvent.InstigatorID = FName(TEXT("Player"));
-			Esc.TriggeringEvent.TargetID = FName(TEXT("NPC_CaptainVance"));
-			return Esc;
-		};
-		auto LastArbiterSummary = [Arbiter]() -> FString
-		{
-			const TArray<FCWQuestArbiterTelemetryRecord>& Hist = Arbiter->GetTelemetryHistory();
-			return Hist.Num() > 0 ? Hist.Last().Summary : FString();
-		};
-
-		// 组 A：预算顶格 (=cap) 但未越 2×cap —— 高优事件不得被「优先弃策」降级
 		StrategySvc->ResetSessionCountersForTest();
-		Arbiter->ResetStateForTest();
 		StrategySvc->RecordSyntheticLLMCallsForBudgetTest(SoftBudgetCap);
-		Arbiter->ClearDispatchCooldownForTest();
-		Arbiter->DispatchEscalationForTest(MakeProbeEscalation(ProbeQuest, /*bHighPriority*/ true));
-		const FString HighPrioAtCap = LastArbiterSummary();
-		if (HighPrioAtCap.Contains(TEXT("PriorityDrop")) || HighPrioAtCap.Contains(TEXT("HardBudgetExhausted")))
+		if (StrategySvc->GetCombinedSessionLLMCalls() != SoftBudgetCap)
 		{
-			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL D1] 预算顶格时高优事件被降级 (Summary=%s) —— 主闸门短路 Bug 未修复"), *HighPrioAtCap);
+			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL D1] 预算计数异常 (%d != %d)"),
+				StrategySvc->GetCombinedSessionLLMCalls(), SoftBudgetCap);
 			return false;
 		}
-
-		// 组 B：预算顶格时低优事件必须仍被优先弃策降级
-		Arbiter->ClearDispatchCooldownForTest();
-		Arbiter->DispatchEscalationForTest(MakeProbeEscalation(ProbeQuest, /*bHighPriority*/ false));
-		const FString LowPrioAtCap = LastArbiterSummary();
-		if (!LowPrioAtCap.Contains(TEXT("PriorityDrop")))
-		{
-			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL D2] 预算顶格时低优事件未被优先弃策降级 (Summary=%s)"), *LowPrioAtCap);
-			return false;
-		}
-
-		// 组 C：越过 2×cap 硬上限 —— 高优事件也必须一视同仁停发
+		// 越过 2×cap 硬上限后，双通道微树请求必须停发并返回 false（0 请求）
 		StrategySvc->RecordSyntheticLLMCallsForBudgetTest(SoftBudgetCap);
-		Arbiter->ClearDispatchCooldownForTest();
-		Arbiter->DispatchEscalationForTest(MakeProbeEscalation(ProbeQuest, /*bHighPriority*/ true));
-		const FString HighPrioAtHardCap = LastArbiterSummary();
-		if (!HighPrioAtHardCap.Contains(TEXT("HardBudgetExhausted")))
+		const bool bBlockedAtHardCap = !StrategySvc->RequestDualChannelMicroTreeForNPC(
+			SampleNear, TEXT("WP09HardCapProbe"), 10);
+		if (!bBlockedAtHardCap)
 		{
-			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL D3] 越过 2×cap 后高优事件未被硬上限拦停 (Summary=%s)"), *HighPrioAtHardCap);
+			UE_LOG(LogCW, Error, TEXT("[WP09 FAIL D2] 越过 2×cap 硬上限后微树请求未被拦停"));
 			return false;
 		}
-
-		UE_LOG(LogCW, Display, TEXT("[WP09-P0-1] 预算分级语义校验 PASS (cap=%d | 高优@cap=%s | 低优@cap=%s | 高优@2cap=%s)"),
-			SoftBudgetCap, *HighPrioAtCap, *LowPrioAtCap, *HighPrioAtHardCap);
+		UE_LOG(LogCW, Display, TEXT("[WP09-P0-1] v2 预算分级与 2×cap 硬上限校验 PASS (cap=%d)"), SoftBudgetCap);
 	}
 
 	// =========================================================================

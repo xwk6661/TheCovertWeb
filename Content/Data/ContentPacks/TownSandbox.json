@@ -67,7 +67,7 @@
     "Interact.Fireplace.Empty": "【修道院壁炉】炉火正旺，背包内暂无可投入焚毁的密匣或账本。",
     "Interact.CurfewNotice.Document": "【北门防卫军戒严通告】\n近日领主官邸遭窃，重要证物【纯银烛台】下落不明。\n全城实施一级宵禁，北门无手谕严禁出入！\n——守卫队长 格雷格",
     "Notify.GateReleased": "【哨卡放行】北门守卫移步至路旁，哨卡大门已开启！",
-    "Bark.TwoBeat.CellarLedgerDone": "地窖的私酒账我已经记下，现在回大堂继续审案。",
+    "Bark.TwoBeat.DispatchDone": "地窖的私酒账我已经记下，现在回大堂继续审案。",
     "HUD.Dialogue.FireplaceSubtitle": "修道院设施  ·  烈火可销毁物证",
     "HUD.Compass.Dir.N": "北",
     "HUD.Compass.Dir.NE": "东北",

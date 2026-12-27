@@ -26,7 +26,7 @@ class THECOVERTWEB_API UCWWorldStateSerializer : public UObject
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentSchemaVersion = 2;
+	static constexpr int32 CurrentSchemaVersion = 3;
 
 	static bool ExportDeltaSave(const UCWWorldState* State, FString& OutJsonString);
 	static bool ImportDeltaSave(UCWWorldState* State, const FString& InJsonString);

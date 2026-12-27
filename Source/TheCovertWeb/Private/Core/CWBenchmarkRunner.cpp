@@ -15,6 +15,9 @@
 #include "Core/Benchmark/CWBenchmarkI18nSuite.h"
 #include "Core/Benchmark/CWBenchmarkMinimalSuite.h"
 #include "Core/Benchmark/CWBenchmarkBlackRiverSuite.h"
+#include "Core/Benchmark/CWBenchmarkPhase1Suite.h"
+#include "Core/Benchmark/CWBenchmarkPhase2Suite.h"
+#include "Core/Benchmark/CWBenchmarkPhase3Suite.h"
 #include "Core/Benchmark/CWBenchmarkSuiteBase.h"
 #endif
 #include "Core/CWGameModeBase.h"
@@ -97,6 +100,30 @@ void UCWBenchmarkRunner::RunHeadlessBenchmark(const FString& Scenario)
 			return UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(R, Report);
 		}
 	});
+	RegisteredSuites.Add(TEXT("phase1_foundation"), {
+		TEXT("Regression_Summary_Phase1.json"),
+		TEXT("Phase1FoundationSuite"),
+		[](UCWBenchmarkRunner* R, FCWBenchmarkSuiteReport& Report)
+		{
+			return FCWBenchmarkPhase1Suite::RunPhase1Suite(R, Report);
+		}
+	});
+	RegisteredSuites.Add(TEXT("phase2_dialogue_v2"), {
+		TEXT("Regression_Summary_Phase2.json"),
+		TEXT("Phase2DialogueV2Suite"),
+		[](UCWBenchmarkRunner* R, FCWBenchmarkSuiteReport& Report)
+		{
+			return FCWBenchmarkPhase2Suite::RunPhase2Suite(R, Report);
+		}
+	});
+	RegisteredSuites.Add(TEXT("phase3_quests_v3"), {
+		TEXT("Regression_Summary_Phase3.json"),
+		TEXT("Phase3QuestsV3Suite"),
+		[](UCWBenchmarkRunner* R, FCWBenchmarkSuiteReport& Report)
+		{
+			return FCWBenchmarkPhase3Suite::RunPhase3Suite(R, Report);
+		}
+	});
 	if (const FRegisteredSuiteEntry* FoundSuite = RegisteredSuites.Find(Scenario.ToLower()))
 	{
 		FCWBenchmarkSuiteReport Report;
@@ -147,13 +174,13 @@ void UCWBenchmarkRunner::RunHeadlessBenchmark(const FString& Scenario)
 		const bool bWP05Passed = UCWBenchmarkQuestWebSuite::RunQuestWebSuite(this);
 		const FString WP05Status = bWP05Passed ? TEXT("PASS") : TEXT("FAIL");
 		UE_LOG(LogCW, Display, TEXT("================================================================"));
-		UE_LOG(LogCW, Display, TEXT("   WP-05 QUEST ARBITER & 4D GATE BENCHMARK RESULT: [%s]"), *WP05Status);
+		UE_LOG(LogCW, Display, TEXT("   WP-05 V2 QUEST CONVERGENCE & COGNITIVE GATE RESULT: [%s]"), *WP05Status);
 		UE_LOG(LogCW, Display, TEXT("================================================================"));
 
 		FString SavedDir = FPaths::ProjectSavedDir() / TEXT("TheCovertWeb");
 		IFileManager::Get().MakeDirectory(*SavedDir, true);
 		FString JsonOutput = FString::Printf(
-			TEXT("{\n  \"Scenario\": \"%s\",\n  \"Status\": \"%s\",\n  \"WP05_QuestArbiterAnd4DGates\": %s\n}\n"),
+			TEXT("{\n  \"Scenario\": \"%s\",\n  \"Status\": \"%s\",\n  \"WP05_V2QuestConvergenceAndCognitiveGate\": %s\n}\n"),
 			*Scenario, *WP05Status, bWP05Passed ? TEXT("true") : TEXT("false"));
 		FFileHelper::SaveStringToFile(JsonOutput, *(SavedDir / TEXT("Regression_Summary_WP05.json")));
 
