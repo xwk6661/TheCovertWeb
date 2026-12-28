@@ -189,11 +189,16 @@ void UCWHUDDialogueOverlay::RebuildSceneInteractableOptions(ACWHUD* HUD)
 	if (!Target->bHasBeenInvestigated && !Target->InvestigationResultText.IsEmpty())
 	{
 		HUD->SceneDialogueActionIDs.Add(FName(TEXT("Investigate")));
-		// [R4] 动作标签/分类标签走内容包（HUD.Dialogue.Action.*）
-		HUD->SceneDialogueActionLabels.Add(Target->InvestigationPromptText.IsEmpty()
+		// [R4] 动作标签/分类标签走内容包（HUD.Dialogue.Action.*）；宝箱已开锁后不再残留“撬开”提示文案
+		FString PromptLabel = Target->InvestigationPromptText.IsEmpty()
 			? UCWContentRegistrySubsystem::ResolveMetadataString(
 				HUD, FName(TEXT("HUD.Dialogue.Action.Investigate")), TEXT("Inspect surroundings"))
-			: Target->InvestigationPromptText.ToString());
+			: Target->InvestigationPromptText.ToString();
+		if (Target->InteractableType == ECWInteractableType::Chest && !Target->bIsLocked && PromptLabel.Contains(TEXT("撬开")))
+		{
+			PromptLabel = TEXT("翻检箱底与暗格");
+		}
+		HUD->SceneDialogueActionLabels.Add(PromptLabel);
 		HUD->SceneDialogueActionTags.Add(UCWContentRegistrySubsystem::ResolveMetadataString(
 			HUD, FName(TEXT("HUD.Dialogue.Tag.Investigate")), TEXT("Investigation")));
 	}

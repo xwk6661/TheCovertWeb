@@ -689,6 +689,23 @@ void UCWLivePlaytestSubsystem::TickActiveMovement(float DeltaTime)
 
 		if (MovedDist2D < CWLivePlaytestConstants::StuckMinDisplacementCm && DistToGoal2D > MoveAcceptRadius)
 		{
+			// 若目标是带碰撞体/切洞 NavMesh 的可交互设施（如书案/长桌），在 390cm 可交互半径内视为抵达前缘
+			if (DistToGoal2D <= 390.0f && FindInteractableByQuery(MoveTargetLabel) != nullptr)
+			{
+				ActiveMoveWaypoints.Reset();
+				const FVector LookDir = (MoveGoalLocation - CurrentLoc).GetSafeNormal2D();
+				if (!LookDir.IsNearlyZero())
+				{
+					PC->SetControlRotation(FRotator(-8.0f, LookDir.Rotation().Yaw, 0.0f));
+				}
+				if (!VisitedLandmarks.Contains(MoveTargetLabel))
+				{
+					VisitedLandmarks.Add(MoveTargetLabel);
+					QueueAutoScreenshot(TEXT("zone_or_landmark"), FString::Printf(TEXT("抵达新地标: %s"), *MoveTargetLabel));
+				}
+				FinishCommand(true, FString::Printf(TEXT("已抵达 %s 前缘可交互位置（剩余距离 %.0fcm，耗时 %.1fs）"), *MoveTargetLabel, DistToGoal2D, MoveElapsedSeconds), 0.20f);
+				return;
+			}
 			ActiveMoveWaypoints.Reset();
 			bLastStepStuck = true;
 			LastStuckReason = FString::Printf(
@@ -1244,7 +1261,14 @@ void UCWLivePlaytestSubsystem::HandleCombatAction(const TSharedPtr<FJsonObject>&
 		return;
 	}
 
-	FinishCommand(bOk, FString::Printf(TEXT("战斗/姿态动作 %s 执行%s。"), *MoveType, bOk ? TEXT("成功") : TEXT("未触发")), 0.45f);
+	const float SettleSeconds = (MoveType == TEXT("dodge")) ? 0.75f : 0.45f;
+	if (!bOk && Combat)
+	{
+		FinishCommand(false, FString::Printf(TEXT("战斗/姿态动作 %s 未触发（当前精力 %.0f/%.0f）。"),
+			*MoveType, Combat->CurrentStamina, Combat->MaxStamina), SettleSeconds);
+		return;
+	}
+	FinishCommand(bOk, FString::Printf(TEXT("战斗/姿态动作 %s 执行%s。"), *MoveType, bOk ? TEXT("成功") : TEXT("未触发")), SettleSeconds);
 }
 
 void UCWLivePlaytestSubsystem::HandleQuickLoadAction()
@@ -2299,7 +2323,19 @@ bool UCWLivePlaytestSubsystem::ResolveTargetLocation(
 	{
 		OutLocation = Prop->GetActorLocation();
 		OutResolvedLabel = Prop->DisplayName.ToString();
-		OutAcceptRadius = 185.0f;
+		OutAcceptRadius = 215.0f;
+		// 桌案/箱体中心常位于碰撞体或 NavMesh 切洞内，尝试投影到最近的可行走站位
+		if (UWorld* World = GetWorld())
+		{
+			if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+			{
+				FNavLocation Projected;
+				if (NavSys->ProjectPointToNavigation(OutLocation, Projected, FVector(280.0f, 280.0f, 120.0f)))
+				{
+					OutLocation = Projected.Location;
+				}
+			}
+		}
 		return true;
 	}
 	if (ACWItemActor* Item = FindItemByQuery(Clean))

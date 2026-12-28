@@ -6069,6 +6069,77 @@
       "Text": "把东西递过来我仔细瞧瞧，看看是什么来头。"
     },
     {
+      "RuleKey": "Action_EvidenceReceived",
+      "SpeakerID": "",
+      "SpeakerRoleTag": "Role.Authority",
+      "Priority": 40,
+      "Text": "呈上来吧，我按哨卡规矩逐件核验真伪。"
+    },
+    {
+      "RuleKey": "Action_EvidenceReceived",
+      "SpeakerID": "",
+      "SpeakerRoleTag": "Role.Official",
+      "Priority": 40,
+      "Text": "容我对着税关卷宗细查印信与来历，莫要遮遮掩掩。"
+    },
+    {
+      "RuleKey": "Action_EvidenceReceived",
+      "SpeakerID": "",
+      "SpeakerRoleTag": "Role.Merchant",
+      "Priority": 40,
+      "Text": "哟，这物件倒是少见，让我掂量掂量它值几分干系。"
+    },
+    {
+      "RuleKey": "Action_EvidenceReceived",
+      "SpeakerID": "",
+      "SpeakerRoleTag": "Role.Healer",
+      "Priority": 40,
+      "Text": "拿近些我看——若与急症或药材有关，半点马虎不得。"
+    },
+    {
+      "RuleKey": "Action_EvidenceReceived",
+      "SpeakerID": "",
+      "SpeakerRoleTag": "Role.Outlaw",
+      "Priority": 40,
+      "Text": "收好点，别在渡口大庭广众下乱亮家伙——说吧，你想怎么换？"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "这份商队货单白纸黑字记着清热药材的入库明细，比空口辩解管用多了。"
+    },
+    {
+      "RuleKey": "Present_Item_LockpickSet",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "这套精钢撬具在哨卡眼皮底下可不好解释，你自个儿留心点。"
+    },
+    {
+      "RuleKey": "Present_Item_SmuggleToken",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "黑水暗渡的铜牌？持这东西的人，多半和南岸渡帮脱不了干系。"
+    },
+    {
+      "RuleKey": "Present_Item_DockBribeNote",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "这封密信牵扯税关书吏，一旦传开，黑河两岸都要变天。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "联名调解书印鉴齐备，照理说足以作为和谈通行的凭证。"
+    },
+    {
+      "RuleKey": "Present_Item_MerchantSeal",
+      "SpeakerID": "",
+      "Priority": 80,
+      "Text": "商盟印信可不是寻常信物，你拿出来，想必是打算做桩大交易。"
+    },
+    {
       "RuleKey": "Trade_BuyLockpick",
       "SpeakerID": "",
       "Text": "银币点清了，这套精钢撬具拿好——在哨卡巡兵眼皮底下可别露出来。"
@@ -6080,8 +6151,8 @@
     }
   ],
   "LLMSystemPrompts": {
-    "NPCStrategyRoleBrief": "你只能基于该 NPC 自身三层记忆与局部关系进行社会策略判断，严禁引用未见过的世界真值。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。",
-    "NPCDialogueRoleBrief": "你是边境商站《黑河商路》中的在场角色，仅能依据自身已知信息、人物关系、当前任务状态与玩家可见随身物品作答，严禁提及未目击或未被告知的私密事件。所有台词与对话选项必须严格使用自然简体中文输出，严禁出现英文句子或内部代号。"
+    "NPCStrategyRoleBrief": "你只能基于该 NPC 自身三层记忆与局部关系进行社会策略判断，严禁引用未见过的世界真值，严禁违背当前区域封锁态或虚构他人物资。所有面向玩家的选项文案、任务摘要、交易条款与台词必须严格使用简体中文输出，严禁出现英文句子。",
+    "NPCDialogueRoleBrief": "你是边境商站《黑河商路》中的在场角色，仅能依据自身已知信息、人物关系、当前任务状态与玩家可见随身物品作答，严禁提及未目击或未被告知的私密事件。严禁违背当前区域封锁局势（例如不得臆造水位下降、商盟新货已自由运到或替其他角色承诺未列明的物资）。所有台词与对话选项必须严格使用自然简体中文输出，严禁出现英文句子或内部代号。"
   },
   "SaveLandmarks": [
     {

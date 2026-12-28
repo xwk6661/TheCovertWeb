@@ -319,6 +319,8 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 		}, FMath::Min(0.35f, DodgeDuration * 0.7f), false);
 
 		World->GetTimerManager().ClearTimer(DodgeTimerHandle);
+		// 收敛闪避状态锁上限至 0.65s，防止长动画蒙太奇导致玩家翻滚后重击/轻击长期被拒绝
+		const float EffectiveDodgeStateDuration = FMath::Clamp(DodgeDuration, 0.35f, 0.65f);
 		World->GetTimerManager().SetTimer(DodgeTimerHandle, [WeakSelf]()
 		{
 			if (UCWCombatComponent* Self = WeakSelf.Get())
@@ -336,7 +338,7 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 					Self->SetCombatState(ECWCombatActionState::Idle);
 				}
 			}
-		}, DodgeDuration, false);
+		}, EffectiveDodgeStateDuration, false);
 	}
 
 	return true;

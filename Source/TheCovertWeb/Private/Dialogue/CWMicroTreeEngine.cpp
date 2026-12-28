@@ -1158,6 +1158,7 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 			"Speak strictly from TimelessPersona, ZoneSituation, NPCActiveStakes, NPCLocalBeliefs, RelationNotes, and PlayerOvertState.\n"
 			"NPCLocalBeliefs phrases are internal cognitive hints ONLY — express their meaning naturally in Simplified Chinese, NEVER copy English words or IDs.\n"
 			"NEVER guess hidden items, unwitnessed crimes, private player secrets, or unmentioned weather (e.g. snowstorms).\n"
+			"NEVER contradict ZoneSituation (e.g. if crossing/trade is blockaded, do NOT claim shipments arrived freely or invent canal drought), and NEVER claim another NPC holds a quest item unless stated in NPCActiveStakes or NPCLocalBeliefs.\n"
 			"Output compact single-line JSON in natural Simplified Chinese (1-2 sentences, <=55 chars)."),
 		*RoleBrief);
 
@@ -1330,7 +1331,8 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 		"4. Skill checks follow PlayerSkillScaleHint: Speech DC 25-40, Barter DC 15-30, Strength/Intelligence/Perception DC 50-80 (NEVER tiny 10!). At most 1 commit node may have a skill check with up to 2 short pre-baked on_fail_recovery options.\n"
 		"5. Economic integrity: if required_min_coins>0, on_success_effects MUST include TransferItem(Player->NPC, Item_PlayerCoins, >=required_min_coins). NPC->Player Item_PlayerCoins is allowed either when Player gives a real item in PlayerRelevantItems OR as blackmail hush-money (<=150 coins) when Player holds BlackmailLeverage/IncriminatingEvidence and is not buying an item. ModifyTrust target_id MUST be the NPCID with non-zero int_value in [-20, 20].\n"
 		"6. Every player_text <= 24 Chinese chars; on_success_line <= 45 Chinese chars; zero English IDs or markdown. Set journal_summary=\"\" unless a concrete actionable clue or major deal is learned.\n"
-		"7. Output compact single-line JSON with no extra indentation or blank lines.");
+		"7. NEVER contradict ZoneSituation (e.g. active blockade) and NEVER fabricate canal droughts, free upstream shipments, or promise items held by other NPCs unless present in NPCActiveStakes/NPCLocalBeliefs/PlayerKnowledge.\n"
+		"8. Output compact single-line JSON with no extra indentation or blank lines.");
 
 	// 动态组装 json_schema，在传输解码层锁死合法枚举
 	const TArray<FString> AllowedOps = {
