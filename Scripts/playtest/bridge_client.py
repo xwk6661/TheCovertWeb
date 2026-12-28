@@ -36,8 +36,38 @@ FIXED_PLAYER_ACTIONS: tuple[str, ...] = (
     "open_ui",
     "close_ui",
     "combat_action",
+    "quickload",
     "wait",
 )
+
+
+def is_pid_alive(pid: Any) -> bool:
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_int)
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return exit_code.value == 259  # STILL_ACTIVE
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid_int, 0)
+        return True
+    except OSError:
+        return False
 
 
 def default_bridge_dir(repo_root: Path | None = None) -> Path:

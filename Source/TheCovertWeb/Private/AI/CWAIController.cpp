@@ -409,7 +409,29 @@ void ACWAIController::EvaluateActivePackage()
 				BestPackage.CombatEngagementDistance = 140.0f;
 				BestPackage.AttackDamage = 12.0f;
 				BestPackage.AttackCooldownDuration = 1.35f;
-				BestPackage.ActivationBark = AIDataAsset ? AIDataAsset->GetRandomCombatBark() : FText::FromString(TEXT("拔出兵刃！以法律之名！"));
+				const ACWNPCCharacter* ControlledNPC = GetControlledNPC();
+				const bool bIsAuth = UCWContentRegistrySubsystem::IsAuthorityNPC(ControlledNPC);
+				const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(this);
+				const FCWSceneNPCSpec* NPCSpec = (Reg && ControlledNPC) ? Reg->FindNPCSpec(ControlledNPC->NPCID) : nullptr;
+				bool bIsOutlaw = false;
+				if (NPCSpec)
+				{
+					for (const FName& RoleTag : NPCSpec->RoleTags)
+					{
+						const FString TagStr = RoleTag.ToString();
+						if (TagStr.Equals(TEXT("Role.Outlaw"), ESearchCase::IgnoreCase) ||
+							TagStr.Equals(TEXT("Role.Smuggler"), ESearchCase::IgnoreCase) ||
+							TagStr.Equals(TEXT("Role.Fence"), ESearchCase::IgnoreCase))
+						{
+							bIsOutlaw = true;
+							break;
+						}
+					}
+				}
+				const FText FallbackCombatBark = bIsAuth
+					? FText::FromString(TEXT("拔出兵刃！以法律之名！"))
+					: (bIsOutlaw ? FText::FromString(TEXT("敢在这地盘撒野？找死！")) : FText::FromString(TEXT("来人啊！有人行凶！")));
+				BestPackage.ActivationBark = AIDataAsset ? AIDataAsset->GetRandomCombatBark() : FallbackCombatBark;
 			}
 			bFoundValidPackage = true;
 			HighestPriority = BestPackage.Priority;

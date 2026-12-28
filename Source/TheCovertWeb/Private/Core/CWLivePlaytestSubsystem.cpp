@@ -9,6 +9,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
 #include "Core/CWLog.h"
+#include "Core/CWSaveManager.h"
 #include "Core/HUD/CWHUDDialogueOverlay.h"
 #include "Core/HUD/CWHUDLootingOverlay.h"
 #include "Dialogue/CWDialogueSession.h"
@@ -452,6 +453,10 @@ void UCWLivePlaytestSubsystem::ExecuteCommandObject(const TSharedPtr<FJsonObject
 	{
 		HandleCombatAction(ArgsObj);
 	}
+	else if (Action == TEXT("quickload"))
+	{
+		HandleQuickLoadAction();
+	}
 	else if (Action == TEXT("wait"))
 	{
 		HandleWaitAction(ArgsObj);
@@ -861,10 +866,18 @@ void UCWLivePlaytestSubsystem::HandleDialogueChooseAction(const TSharedPtr<FJson
 		return;
 	}
 
-	int32 Index = -1;
-	if (!ArgsObj.IsValid() || !ArgsObj->TryGetNumberField(TEXT("index"), Index))
+	FString RequestedChoiceId;
+	if (ArgsObj.IsValid())
 	{
-		FinishCommand(false, TEXT("dialogue_choose 缺少整数参数 index（从 0 开始）。"), 0.05f);
+		ArgsObj->TryGetStringField(TEXT("choice_id"), RequestedChoiceId);
+	}
+	RequestedChoiceId = RequestedChoiceId.TrimStartAndEnd();
+
+	int32 Index = -1;
+	const bool bHasIndex = ArgsObj.IsValid() && ArgsObj->TryGetNumberField(TEXT("index"), Index);
+	if (RequestedChoiceId.IsEmpty() && !bHasIndex)
+	{
+		FinishCommand(false, TEXT("dialogue_choose 缺少参数 index（从 0 开始）或 choice_id。"), 0.05f);
 		return;
 	}
 
@@ -882,6 +895,23 @@ void UCWLivePlaytestSubsystem::HandleDialogueChooseAction(const TSharedPtr<FJson
 		TArray<int32> Tiers;
 		TArray<bool> VisitedFlags;
 		UCWHUDDialogueOverlay::GetOrderedExecutableChoices(Session, OrderedChoices, SessionIndices, Tiers, VisitedFlags);
+		if (!RequestedChoiceId.IsEmpty())
+		{
+			Index = INDEX_NONE;
+			for (int32 i = 0; i < OrderedChoices.Num(); ++i)
+			{
+				if (OrderedChoices[i].ChoiceID.ToString().Equals(RequestedChoiceId, ESearchCase::IgnoreCase))
+				{
+					Index = i;
+					break;
+				}
+			}
+			if (!OrderedChoices.IsValidIndex(Index))
+			{
+				FinishCommand(false, FString::Printf(TEXT("未找到匹配的对话选项 choice_id: %s"), *RequestedChoiceId), 0.05f);
+				return;
+			}
+		}
 		if (!OrderedChoices.IsValidIndex(Index))
 		{
 			FinishCommand(false, FString::Printf(TEXT("对话选项索引越界: %d（当前共 %d 项）"), Index, OrderedChoices.Num()), 0.05f);
@@ -897,6 +927,18 @@ void UCWLivePlaytestSubsystem::HandleDialogueChooseAction(const TSharedPtr<FJson
 	else if (HUD->CurrentDialogueInteractable)
 	{
 		UCWHUDDialogueOverlay::RefreshSceneDialogueOptions(HUD);
+		if (!RequestedChoiceId.IsEmpty())
+		{
+			Index = INDEX_NONE;
+			for (int32 i = 0; i < HUD->SceneDialogueActionIDs.Num(); ++i)
+			{
+				if (HUD->SceneDialogueActionIDs[i].ToString().Equals(RequestedChoiceId, ESearchCase::IgnoreCase))
+				{
+					Index = i;
+					break;
+				}
+			}
+		}
 		if (!HUD->SceneDialogueActionIDs.IsValidIndex(Index))
 		{
 			FinishCommand(false, FString::Printf(TEXT("场景交互选项索引越界: %d（当前共 %d 项）"), Index, HUD->SceneDialogueActionIDs.Num()), 0.05f);
@@ -1165,10 +1207,11 @@ void UCWLivePlaytestSubsystem::HandleCombatAction(const TSharedPtr<FJsonObject>&
 		return;
 	}
 
-	FString MoveType = TEXT("light_attack");
-	if (ArgsObj.IsValid())
+	FString MoveType;
+	if (!ArgsObj.IsValid() || !ArgsObj->TryGetStringField(TEXT("type"), MoveType) || MoveType.TrimStartAndEnd().IsEmpty())
 	{
-		ArgsObj->TryGetStringField(TEXT("type"), MoveType);
+		FinishCommand(false, TEXT("combat_action 缺少参数 type（支持 light_attack / heavy_attack / dodge / toggle_crouch）。"), 0.05f);
+		return;
 	}
 	MoveType = MoveType.TrimStartAndEnd().ToLower();
 
@@ -1202,6 +1245,18 @@ void UCWLivePlaytestSubsystem::HandleCombatAction(const TSharedPtr<FJsonObject>&
 	}
 
 	FinishCommand(bOk, FString::Printf(TEXT("战斗/姿态动作 %s 执行%s。"), *MoveType, bOk ? TEXT("成功") : TEXT("未触发")), 0.45f);
+}
+
+void UCWLivePlaytestSubsystem::HandleQuickLoadAction()
+{
+	ACWGameModeBase* GM = GetCWGameMode();
+	if (!GM || !GM->SaveManager)
+	{
+		FinishCommand(false, TEXT("存档管理器未就绪，无法读档。"), 0.05f);
+		return;
+	}
+	const bool bLoaded = GM->SaveManager->QuickLoad();
+	FinishCommand(bLoaded, bLoaded ? TEXT("已执行快速读档（QuickLoad）。") : TEXT("未找到可用的快速存档。"), 0.35f);
 }
 
 void UCWLivePlaytestSubsystem::HandleWaitAction(const TSharedPtr<FJsonObject>& ArgsObj)
@@ -1637,6 +1692,20 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 		if (UCWCombatComponent* Combat = PlayerChar->GetCombatComponent())
 		{
 			PlayerObj->SetBoolField(TEXT("in_combat_stance"), Combat->IsInCombatStance());
+			PlayerObj->SetNumberField(TEXT("stamina"), Combat->CurrentStamina);
+			PlayerObj->SetNumberField(TEXT("max_stamina"), Combat->MaxStamina);
+		}
+		if (USkeletalMeshComponent* SkelMesh = PlayerChar->GetMesh())
+		{
+			PlayerObj->SetNumberField(TEXT("mesh_rel_z"), SkelMesh->GetRelativeLocation().Z);
+			if (SkelMesh->DoesSocketExist(FName(TEXT("ball_l"))))
+			{
+				PlayerObj->SetNumberField(TEXT("ball_l_z"), SkelMesh->GetSocketLocation(FName(TEXT("ball_l"))).Z);
+			}
+			if (SkelMesh->DoesSocketExist(FName(TEXT("ball_r"))))
+			{
+				PlayerObj->SetNumberField(TEXT("ball_r_z"), SkelMesh->GetSocketLocation(FName(TEXT("ball_r"))).Z);
+			}
 		}
 	}
 	if (WS)
@@ -1812,6 +1881,7 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 				const bool bCanChoose = Session->CanChooseOption(Choices[i], DisabledReason);
 				TSharedPtr<FJsonObject> CObj = MakeShared<FJsonObject>();
 				CObj->SetNumberField(TEXT("index"), i);
+				CObj->SetStringField(TEXT("choice_id"), Choices[i].ChoiceID.ToString());
 				CObj->SetStringField(TEXT("text"), Choices[i].ChoiceText.ToString());
 				CObj->SetBoolField(TEXT("enabled"), bCanChoose);
 				if (!bCanChoose)
@@ -1838,6 +1908,15 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 		}
 		DlgObj->SetArrayField(TEXT("choices"), ChoicesArr);
 		Obj->SetObjectField(TEXT("dialogue"), DlgObj);
+	}
+
+	// 7.5 文书阅读器正文
+	if (HUD && HUD->IsReadingDocumentOpen())
+	{
+		TSharedPtr<FJsonObject> DocObj = MakeShared<FJsonObject>();
+		DocObj->SetStringField(TEXT("title"), HUD->ActiveDocumentTitle.ToString());
+		DocObj->SetStringField(TEXT("body"), HUD->ActiveDocumentBody.ToString());
+		Obj->SetObjectField(TEXT("document"), DocObj);
 	}
 
 	// 8. 商店货架与价格
@@ -2066,6 +2145,32 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 			}
 		}
 	}
+	else if (HUD && HUD->IsReadingDocumentOpen())
+	{
+		Lines.Add(FString::Printf(TEXT("【文书阅读·%s】%s"), *HUD->ActiveDocumentTitle.ToString(), *HUD->ActiveDocumentBody.ToString()));
+	}
+	else if (HUD && HUD->IsLootingOpen() && WS)
+	{
+		FName ContainerID;
+		FString HeaderTitle;
+		FString EmptyMsg;
+		bool bIsInteractable = false;
+		TArray<FString> LootParts;
+		if (UCWHUDLootingOverlay::GetLootingTargetInfo(HUD, ContainerID, HeaderTitle, EmptyMsg, bIsInteractable))
+		{
+			if (const FCWItemStackContainer* Container = WS->FindContainer(ContainerID))
+			{
+				for (int32 i = 0; i < Container->Stacks.Num(); ++i)
+				{
+					const FCWItemStack& Stack = Container->Stacks[i];
+					if (Stack.Count <= 0) { continue; }
+					const FString Name = Reg ? Reg->ResolveEntityDisplayName(Stack.ItemID) : Stack.ItemID.ToString();
+					LootParts.Add(FString::Printf(TEXT("[%d]%s×%d"), i, *Name, Stack.Count));
+				}
+			}
+			Lines.Add(FString::Printf(TEXT("【搜刮·%s】%s"), *HeaderTitle, LootParts.Num() > 0 ? *FString::Join(LootParts, TEXT("、")) : *EmptyMsg));
+		}
+	}
 	else if (HUD && HUD->IsTradeOpen() && HUD->GetCurrentTradeNPC() && WS && Sim)
 	{
 		ACWNPCCharacter* Merchant = HUD->GetCurrentTradeNPC();
@@ -2130,6 +2235,20 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 			if (PropParts.Num() > 0)
 			{
 				Lines.Add(TEXT("【附近交互物】") + FString::Join(PropParts, TEXT("、")));
+			}
+
+			TArray<ACWItemActor*> GroundItems;
+			Spatial->QueryItemsInRadius(PlayerLoc, 1200.0f, GroundItems);
+			TArray<FString> ItemParts;
+			for (int32 i = 0; i < FMath::Min(8, GroundItems.Num()); ++i)
+			{
+				ACWItemActor* It = GroundItems[i];
+				if (!It) { continue; }
+				ItemParts.Add(FString::Printf(TEXT("%s×%d(%.0fm)"), *It->DisplayName.ToString(), It->Count, FVector::Dist2D(PlayerLoc, It->GetActorLocation()) / 100.0f));
+			}
+			if (ItemParts.Num() > 0)
+			{
+				Lines.Add(TEXT("【地面物品】") + FString::Join(ItemParts, TEXT("、")));
 			}
 		}
 

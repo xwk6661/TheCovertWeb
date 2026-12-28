@@ -258,7 +258,7 @@ void UCWTradeController::Refresh(ACWHUD* HUD, bool bTradeVisible)
 		Row.bCanStage = bCanSell && (Avail > 0);
 		Row.PriceAndQtyText = FText::FromString(bCanSell
 			? FString::Printf(TEXT("收购 %d 银币 · 持有 %d"), UnitPrice, Avail)
-			: TEXT("拒收（需找黑市销赃）"));
+			: (BuyReject.IsEmpty() ? TEXT("当前商人拒收") : BuyReject));
 		Row.ActionBadgeText = FText::FromString(!bCanSell
 			? TEXT("不可售")
 			: (Staged > 0 ? FString::Printf(TEXT("拟卖 ×%d"), Staged) : TEXT("点击出货")));

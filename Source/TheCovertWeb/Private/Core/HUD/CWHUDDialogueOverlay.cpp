@@ -293,12 +293,14 @@ void UCWHUDDialogueOverlay::ExecuteSceneInteractableOption(ACWHUD* HUD, int32 Op
 				: TEXT("你俯身凑近仔细察看，捕捉到了此前容易忽略的细节。");
 			HUD->FallbackDialogueHistory.Add({ TEXT("旁白"), ResultText, ECWEmotion::Calm, false });
 			if (bFirstTime && !Target->InvestigationFactID.IsNone())
-		{
-			HUD->ShowNotification(
-				FString::Printf(TEXT("【现场勘验】记下新线索：【%s】！"),
-					*FCWItemUtils::GetItemDisplayName(Target->InvestigationFactID).ToString()),
-				FLinearColor(0.35f, 0.95f, 1.0f), 3.5f);
-		}
+			{
+				const FString ClueLabel = Target->DisplayName.IsEmpty()
+					? TEXT("现场新线索")
+					: FString::Printf(TEXT("%s的勘验发现"), *Target->DisplayName.ToString());
+				HUD->ShowNotification(
+					FString::Printf(TEXT("【现场勘验】记下新线索：%s！"), *ClueLabel),
+					FLinearColor(0.35f, 0.95f, 1.0f), 3.5f);
+			}
 		HUD->DialogueScrollOffset = 0;
 		HUD->HoveredOptionIndex = -1;
 		RebuildSceneInteractableOptions(HUD);
@@ -367,6 +369,20 @@ void UCWHUDDialogueOverlay::ExecuteSceneInteractableOption(ACWHUD* HUD, int32 Op
 void UCWHUDDialogueOverlay::OpenDialogue(ACWHUD* HUD, ACWNPCCharacter* InNPC)
 {
 	if (!HUD) { return; }
+
+	APlayerController* PrePC = HUD->GetOwningPlayerController();
+	if (const ACWCharacter* PlayerChar = PrePC ? Cast<ACWCharacter>(PrePC->GetPawn()) : nullptr)
+	{
+		if (PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
+	if (InNPC && InNPC->IsCombatActive())
+	{
+		HUD->ShowNotification(TEXT("对方正在交战，无法对话！"), FLinearColor(1.0f, 0.45f, 0.25f), 2.5f);
+		return;
+	}
 
 	HUD->CloseAllModalStates();
 	HUD->bIsDialogueActive = true;

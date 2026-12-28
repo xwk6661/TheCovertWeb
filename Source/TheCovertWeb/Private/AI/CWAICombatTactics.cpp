@@ -94,6 +94,21 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 	const float Dist2D = FVector::Dist2D(PawnLoc, TargetLoc);
 	const FVector ToTarget = (TargetLoc - PawnLoc).GetSafeNormal2D();
 
+	// 脱战牵引半径（Leash）：防止 NPC 跨全图无限追杀引发异派系误杀与任务链破坏
+	const float AnchorDist2D = NPC->InitialSpawnLocation.IsNearlyZero() ? 0.0f : FVector::Dist2D(PawnLoc, NPC->InitialSpawnLocation);
+	if (Cast<ACWCharacter>(AI->ThreatActor.Get()) && AnchorDist2D > 1600.0f && Dist2D > 900.0f)
+	{
+		NPC->SetBodyTelegraphTint(FLinearColor::White, false);
+		AI->AttackWindupTimer = 0.0f;
+		AI->PlannedAttackType = ECWAttackType::None;
+		AI->ThreatActor = nullptr;
+		AI->SetAlertLevel(ECWAlertLevel::Normal);
+		NPC->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Sentry_Idle);
+		NPC->CombatTarget = nullptr;
+		AI->EvaluateActivePackage();
+		return;
+	}
+
 	// 始终平滑面向攻击目标 (保证视角绝对不偏转锁死)
 	if (!ToTarget.IsNearlyZero())
 	{

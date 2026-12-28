@@ -19,7 +19,6 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimInstance.h"
 #include "EngineUtils.h"
-#include "TimerManager.h"
 
 UCWLocomotionComponent::UCWLocomotionComponent()
 {
@@ -71,8 +70,12 @@ void UCWLocomotionComponent::SetStealthMode(bool bEnable)
 		{
 			if (UCapsuleComponent* Capsule = Char->GetCapsuleComponent())
 			{
-				Capsule->SetCapsuleHalfHeight(56.0f, true);
-				Char->AddActorWorldOffset(FVector(0.f, 0.f, -40.f), true);
+				const float OldHalf = Capsule->GetUnscaledCapsuleHalfHeight();
+				if (OldHalf > 56.5f)
+				{
+					Capsule->SetCapsuleHalfHeight(56.0f, true);
+					Char->AddActorWorldOffset(FVector(0.f, 0.f, -(OldHalf - 56.0f)), true);
+				}
 			}
 			Char->SetIsCrouched(true);
 			HandleCrouchStateChanged(true);
@@ -137,11 +140,15 @@ void UCWLocomotionComponent::HandleCrouchStateChanged(bool bCrouched)
 	Char->bIsStealthMode = bCrouched;
 
 	// 1. 骨骼与调试碰撞体严密贴地调校（站立半高 96cm <-> 蹲伏半高 56cm）
-	if (Char->GetMesh())
+	if (USkeletalMeshComponent* MeshComp = Char->GetMesh())
 	{
-		FVector MeshLoc = Char->GetMesh()->GetRelativeLocation();
+		FVector MeshLoc = MeshComp->GetRelativeLocation();
 		MeshLoc.Z = bCrouched ? -56.0f : -96.0f;
-		Char->GetMesh()->SetRelativeLocation(MeshLoc);
+		MeshComp->SetRelativeLocation(MeshLoc);
+		// Super::OnStartCrouch/OnEndCrouch 直接改写 GetRelativeLocation_DirectMutable()，
+		// 导致 SetRelativeLocation 因值相等提前返回；原地静止时必须显式刷新变换与渲染矩阵，否则网格体滞留旧偏移 40cm。
+		MeshComp->UpdateComponentToWorld(EUpdateTransformFlags::SkipPhysicsUpdate, ETeleportType::TeleportPhysics);
+		MeshComp->MarkRenderTransformDirty();
 	}
 	if (Char->AvatarMesh)
 	{

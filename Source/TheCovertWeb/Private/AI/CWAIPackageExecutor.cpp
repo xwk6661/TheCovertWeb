@@ -12,6 +12,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
 #include "Core/CWLog.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -701,8 +702,12 @@ void UCWAIPackageExecutor::TickPerceptionFeedback(ACWAIController* AI, float Del
 	}
 
 	// ----------------------------------------------------
-	// 1. 常态玩家接近注视 (Look-At Tracking) - 仅在常态和平且未忙碌时执行
+	// 1. 常态玩家接近注视 (Look-At Tracking) - 玩家阵亡时立刻跳过一切感知反馈
 	// ----------------------------------------------------
+	if (Player->IsDead())
+	{
+		return;
+	}
 	const float LookAtRadius = AI->AIDataAsset ? AI->AIDataAsset->PlayerLookAtRadius : 450.0f;
 	if (AI->AlertLevel == ECWAlertLevel::Normal && AI->CurrentActionState != ECWAIActionState::Attacking &&
 		AI->CurrentActionState != ECWAIActionState::Fleeing && DistToPlayer <= LookAtRadius)
@@ -736,31 +741,40 @@ void UCWAIPackageExecutor::TickPerceptionFeedback(ACWAIController* AI, float Del
 
 	// ----------------------------------------------------
 	// 3. 听觉潜行与声响起疑感知 (Hearing & Suspicious Sound)
+	//    仅权威守卫/巡兵在玩家冲刺或极近潜行贴身时起疑；模态交互中与普通步行/商贩不误触发
 	// ----------------------------------------------------
-	if (AI->AlertLevel == ECWAlertLevel::Normal)
+	if (AI->AlertLevel == ECWAlertLevel::Normal && UCWContentRegistrySubsystem::IsAuthorityNPC(NPC))
 	{
-		const float NormalHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->HearingRadius : 350.0f;
-		const float StealthHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->StealthHearingRadius : 75.0f;
-
-		bool bSoundHeard = false;
-		if (Player->IsInStealthMode())
+		bool bModalOpen = false;
+		if (PC)
 		{
-			if (DistToPlayer <= StealthHearingRadius)
+			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			{
+				bModalOpen = HUD->IsAnyModalOpen();
+			}
+		}
+		if (!bModalOpen)
+		{
+			const float NormalHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->HearingRadius : 350.0f;
+			const float StealthHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->StealthHearingRadius : 75.0f;
+
+			bool bSoundHeard = false;
+			if (Player->IsInStealthMode())
+			{
+				if (DistToPlayer <= StealthHearingRadius && Player->GetVelocity().SizeSquared2D() > FMath::Square(35.0f))
+				{
+					bSoundHeard = true;
+				}
+			}
+			else if (DistToPlayer <= NormalHearingRadius && Player->GetVelocity().SizeSquared2D() > FMath::Square(380.0f))
 			{
 				bSoundHeard = true;
 			}
-		}
-		else
-		{
-			if (DistToPlayer <= NormalHearingRadius && Player->GetVelocity().SizeSquared2D() > 100.0f)
-			{
-				bSoundHeard = true;
-			}
-		}
 
-		if (bSoundHeard)
-		{
-			AI->TriggerSuspiciousInvestigation(PlayerLoc);
+			if (bSoundHeard)
+			{
+				AI->TriggerSuspiciousInvestigation(PlayerLoc);
+			}
 		}
 	}
 }

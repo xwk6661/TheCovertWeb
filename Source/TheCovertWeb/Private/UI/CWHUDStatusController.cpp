@@ -223,8 +223,8 @@ void UCWHUDStatusController::BuildStealth(
 		break;
 	case ECWStealthState::Detected:
 		OutModel.IconAssetId = FName(TEXT("UI_Stealth_Detected"));
-		OutModel.LabelText = FText::FromString(TEXT("暴露曝光 (DETECTED)"));
-		OutModel.FallbackText = FText::FromString(TEXT("[ <·> ] 暴露曝光 (DETECTED)"));
+		OutModel.LabelText = FText::FromString(TEXT("已暴露 (DETECTED)"));
+		OutModel.FallbackText = FText::FromString(TEXT("[ <·> ] 已暴露 (DETECTED)"));
 		OutModel.Color = CWUITheme::VitalDanger;
 		break;
 	default:

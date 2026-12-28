@@ -188,7 +188,7 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 	}
 
 	TrespassElapsedSeconds += DeltaTime;
-	const float HalfGrace = FMath::Max(1.5f, TerritoryRule.WarningGraceSeconds * 0.5f);
+	const float HalfGrace = FMath::Max(4.0f, TerritoryRule.WarningGraceSeconds * 0.5f);
 
 	if (TrespassElapsedSeconds >= TerritoryRule.WarningGraceSeconds)
 	{
@@ -225,7 +225,7 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 	if (NewStage == ECWTerritoryEscalationStage::None)
 	{
 		TrespassElapsedSeconds = 0.0f;
-		if (OldStage >= ECWTerritoryEscalationStage::VerbalAndGestureWarning && AI)
+		if (PlayerChar && OldStage >= ECWTerritoryEscalationStage::VerbalAndGestureWarning && AI)
 		{
 			AI->EmitBark(FText::FromString(TEXT("算你识相，快回到外围去。")));
 		}
@@ -263,6 +263,16 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 			EscortPkg.WorkGestureOverride = FName(TEXT("Dismissing_Gesture"));
 			EscortPkg.ActivationBark = FText::FromString(TEXT("禁区重地！立刻退回去，最后警告！"));
 			AI->EnqueueDynamicPackage(EscortPkg);
+		}
+		if (PlayerChar)
+		{
+			if (APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController()))
+			{
+				if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+				{
+					HUD->ShowNotification(TEXT("【禁区警告】你已进入受限区域，请立刻退离！"), FLinearColor(1.0f, 0.78f, 0.2f), 3.5f);
+				}
+			}
 		}
 	}
 	else if (NewStage == ECWTerritoryEscalationStage::EscortIntercept)
@@ -317,6 +327,13 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 			AI->EmitBark(FText::FromString(TEXT("顽固分子竟敢强闯禁区！拿下了！")));
 			if (PlayerChar)
 			{
+				if (APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController()))
+				{
+					if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+					{
+						HUD->ShowNotification(TEXT("【强闯禁区】守卫已对你发起缉拿！"), FLinearColor(1.0f, 0.28f, 0.22f), 4.0f);
+					}
+				}
 				AI->TriggerHostileCombat(PlayerChar);
 			}
 		}

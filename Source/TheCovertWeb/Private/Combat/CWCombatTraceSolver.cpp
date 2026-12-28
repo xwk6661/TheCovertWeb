@@ -689,10 +689,6 @@ void UCWCombatTraceSolver::ProcessPrecisionHit(UCWCombatComponent* Combat, const
 		{
 			ApplyGroundedHorizontalVelocity(VictimChar, KnockbackDir, 220.0f);
 		}
-		else
-		{
-			Victim->AddActorWorldOffset(KnockbackDir * 15.0f, true);
-		}
 	}
 
 	if (ICWCombatEntityInterface* AttackerEntity = Cast<ICWCombatEntityInterface>(Attacker))
@@ -1165,8 +1161,15 @@ void UCWCombatTraceSolver::PerformNativeWeaponSweep(UCWCombatComponent* Combat, 
 				continue;
 			}
 
+			// 严禁把场景静态网格体/建筑当作受击目标（否则会触发 Mobility 警告、虚假命中与 Act.Combat.Death）
+			ACharacter* VictimChar = Cast<ACharacter>(Victim);
+			if (!VictimChar && !Cast<ICWCombatEntityInterface>(Victim))
+			{
+				continue;
+			}
+
 			// 精准物理判定校验：过滤胶囊体外缘的大范围空砍假命中，确保必须真正触达角色躯干骨骼 (<= 60cm)
-			if (ACharacter* VictimChar = Cast<ACharacter>(Victim))
+			if (VictimChar)
 			{
 				USkeletalMeshComponent* VictimMesh = VictimChar->GetMesh();
 				FVector CoreLoc = (VictimMesh && VictimMesh->DoesSocketExist(FName(TEXT("spine_03"))))
@@ -1296,7 +1299,7 @@ void UCWCombatTraceSolver::CommitDamage(UCWCombatComponent* Combat, AActor* Vict
 	{
 		VictimPlayer->ReceiveDamage(Damage, Attacker, PoiseDamage);
 	}
-	else
+	else if (Cast<ICWCombatEntityInterface>(Victim))
 	{
 		if (UWorld* World = Combat->GetWorld())
 		{

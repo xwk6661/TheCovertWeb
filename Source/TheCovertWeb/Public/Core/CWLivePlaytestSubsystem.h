@@ -104,6 +104,7 @@ private:
 	void HandleOpenUIAction(const TSharedPtr<FJsonObject>& ArgsObj);
 	void HandleCloseUIAction();
 	void HandleCombatAction(const TSharedPtr<FJsonObject>& ArgsObj);
+	void HandleQuickLoadAction();
 	void HandleWaitAction(const TSharedPtr<FJsonObject>& ArgsObj);
 	void HandleObserveAction(const TSharedPtr<FJsonObject>& ArgsObj);
 

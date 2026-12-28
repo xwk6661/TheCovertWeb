@@ -666,10 +666,11 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 	case ECWInteractableType::Chest:
 	case ECWInteractableType::Corpse:
 	{
-		// 若宝箱处于上锁状态，在准入通过后先解锁（消耗对应钥匙或记录开锁闯入）
+		// 若宝箱处于上锁状态，优先走可复用开锁工具撬锁（不把开锁工具当一次性钥匙吞掉），再走专用钥匙
 		if (InteractableType == ECWInteractableType::Chest && bIsLocked && Sim)
 		{
-			if (HasRequiredKey(Sim) && Sim->RemoveItemStack(FName(TEXT("Player_Inventory")), RequiredKeyID, 1))
+			const bool bKeyIsLockpickTool = (bAllowLockpickItem && RequiredKeyID == FName(TEXT("Item_LockpickSet")));
+			if (!bKeyIsLockpickTool && HasRequiredKey(Sim) && Sim->RemoveItemStack(FName(TEXT("Player_Inventory")), RequiredKeyID, 1))
 			{
 				bIsLocked = false;
 				if (AIHUD)
@@ -982,6 +983,17 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 	}
 
 	default:
+		if (AIHUD && (!InvestigationFactID.IsNone() || !InvestigationResultText.IsEmpty() || !DocumentContent.IsEmpty()))
+		{
+			if (!DocumentContent.IsEmpty())
+			{
+				AIHUD->OpenDocumentReader(DisplayName, DocumentContent);
+			}
+			else
+			{
+				AIHUD->OpenInteractableDialogue(this);
+			}
+		}
 		OnInteractableTriggered.Broadcast(this, Interactor);
 		return true;
 	}

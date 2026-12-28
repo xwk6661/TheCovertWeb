@@ -81,12 +81,18 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 	const FVector PlayerRight = FVector::CrossProduct(FVector::UpVector, PlayerForward).GetSafeNormal();
 
 	// 直接瞄准 NPC 实际头部骨骼位置，兼容站立、俯身工作、下蹲等多种动作姿态；
-	// 加合理高度区间保护，避免骨骼尚未刷新到最新姿态时镜头掉到腰部以下。
+	// 先刷新骨骼姿态再取 socket，避免从工位动作切入对话首帧仍用旧位置或掉回兜底坐标。
 	FVector HeadLoc = NPCLoc + FVector(0.0f, 0.0f, 62.0f);
+	// 停止工位/弯腰等全身 DefaultSlot 蒙太奇，防止对话首帧 NPC 蹲在柜台后或头骨落在对白框内
 	if (USkeletalMeshComponent* SkelMesh = GetMesh())
 	{
+		if (UAnimInstance* AnimInst = SkelMesh->GetAnimInstance())
+		{
+			AnimInst->StopSlotAnimation(0.08f, FName(TEXT("DefaultSlot")));
+		}
 		if (SkelMesh->GetSkeletalMeshAsset())
 		{
+			SkelMesh->RefreshBoneTransforms();
 			FVector RawHead = HeadLoc;
 			bool bGotBone = false;
 			if (SkelMesh->DoesSocketExist(FName(TEXT("head"))))
@@ -99,7 +105,7 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 				RawHead = SkelMesh->GetSocketLocation(FName(TEXT("neck_01"))) + FVector(0.0f, 0.0f, 12.0f);
 				bGotBone = true;
 			}
-			if (bGotBone && RawHead.Z >= NPCLoc.Z + 22.0f && RawHead.Z <= NPCLoc.Z + 90.0f)
+			if (bGotBone && RawHead.Z >= NPCLoc.Z + 48.0f && RawHead.Z <= NPCLoc.Z + 88.0f)
 			{
 				HeadLoc = RawHead;
 			}
@@ -112,20 +118,35 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 	const float CamDist = FMath::Min(175.0f, (Dist2D > 210.0f) ? 175.0f : MaxBeforePlayer);
 	const float SideOffset = (Dist2D < 140.0f) ? 38.0f : 26.0f;
 	const FVector FocalPoint = HeadLoc + FVector(0.0f, 0.0f, -8.0f);
-	FVector CamWorldLoc = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) + (PlayerRight * SideOffset);
+	const FVector RightCand = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) + (PlayerRight * SideOffset);
+	const FVector LeftCand = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) - (PlayerRight * SideOffset);
+	FVector CamWorldLoc = RightCand;
 
-	// 墙体与药架遮挡拉近保护，防止机位贴墙或穿过木架拍到砖面
+	// 墙体与木柱球体扫掠遮挡检测（替代零半径射线），右肩被挡时自动回退左肩镜像机位
 	if (UWorld* World = GetWorld())
 	{
-		FHitResult CamHit;
 		FCollisionQueryParams TraceParams(TEXT("DialogueCamTrace"), false);
 		TraceParams.AddIgnoredActor(this);
 		TraceParams.AddIgnoredActor(PlayerPawn);
-		if (World->LineTraceSingleByChannel(CamHit, FocalPoint, CamWorldLoc, ECC_Visibility, TraceParams) && CamHit.bBlockingHit)
+		const FCollisionShape SphereShape = FCollisionShape::MakeSphere(18.0f);
+
+		auto EvalCandidate = [&](const FVector& Candidate, FVector& OutSafeLoc) -> float
 		{
-			const FVector SafeDir = (FocalPoint - CamWorldLoc).GetSafeNormal();
-			CamWorldLoc = CamHit.ImpactPoint + SafeDir * 16.0f;
-		}
+			FHitResult Hit;
+			if (World->SweepSingleByChannel(Hit, FocalPoint, Candidate, FQuat::Identity, ECC_Visibility, SphereShape, TraceParams) && Hit.bBlockingHit)
+			{
+				const FVector SafeDir = (FocalPoint - Candidate).GetSafeNormal();
+				OutSafeLoc = Hit.Location + SafeDir * 10.0f;
+				return FVector::Dist(FocalPoint, OutSafeLoc);
+			}
+			OutSafeLoc = Candidate;
+			return FVector::Dist(FocalPoint, Candidate);
+		};
+
+		FVector SafeRight, SafeLeft;
+		const float ClearRight = EvalCandidate(RightCand, SafeRight);
+		const float ClearLeft = EvalCandidate(LeftCand, SafeLeft);
+		CamWorldLoc = (ClearLeft > ClearRight + 15.0f) ? SafeLeft : SafeRight;
 	}
 
 	const FRotator CamWorldRot = (FocalPoint - CamWorldLoc).Rotation();
@@ -194,35 +215,42 @@ void ACWNPCCharacter::DispatchBehaviorPackage(ECWNPCBehaviorPackage NewPackage)
 			}
 		}
 
-		// 收起/打开场景阻挡路障（统一经 UCWInteractionFlowDispatcher 停用碰撞）
+		// 仅权威守卫/哨卡人员妥协放行时收起北岸路障并弹出“哨卡放行”通知（避免南岸暗渡头目误报北岸哨卡）
 		if (UWorld* World = GetWorld())
 		{
-			UCWInteractionFlowDispatcher::RetractSceneBarriers(World);
-
-			if (APlayerController* PC = World->GetFirstPlayerController())
+			const bool bIsAuthority = UCWContentRegistrySubsystem::IsAuthorityNPC(this);
+			if (bIsAuthority)
 			{
-				if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+				UCWInteractionFlowDispatcher::RetractSceneBarriers(World);
+
+				if (APlayerController* PC = World->GetFirstPlayerController())
 				{
-					HUD->ShowNotification(
-						UCWContentRegistrySubsystem::ResolveMetadataString(
-							this, FName(TEXT("Notify.GateReleased")),
-							TEXT("The gate has been opened.")),
-						FLinearColor(0.2f, 0.9f, 0.4f));
+					if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+					{
+						HUD->ShowNotification(
+							UCWContentRegistrySubsystem::ResolveMetadataString(
+								this, FName(TEXT("Notify.GateReleased")),
+								TEXT("The gate has been opened.")),
+							FLinearColor(0.2f, 0.9f, 0.4f));
+					}
 				}
 			}
 
 			// 关卡联动：若一名守卫妥协放行，600 单位内的同盟关卡哨兵一同解除警备（空间网格裁剪）
-			if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+			if (bIsAuthority)
 			{
-				TArray<ACWNPCCharacter*> NearbyNPCs;
-				Spatial->QueryNPCsInRadius(GetActorLocation(), 600.0f, NearbyNPCs, true);
-				for (ACWNPCCharacter* OtherGuard : NearbyNPCs)
+				if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
 				{
-					if (OtherGuard && OtherGuard != this &&
-						UCWContentRegistrySubsystem::IsAuthorityNPC(OtherGuard) &&
-						OtherGuard->CurrentBehaviorPackage != ECWNPCBehaviorPackage::Yield_OpenGate)
+					TArray<ACWNPCCharacter*> NearbyNPCs;
+					Spatial->QueryNPCsInRadius(GetActorLocation(), 600.0f, NearbyNPCs, true);
+					for (ACWNPCCharacter* OtherGuard : NearbyNPCs)
 					{
-						OtherGuard->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Yield_OpenGate);
+						if (OtherGuard && OtherGuard != this &&
+							UCWContentRegistrySubsystem::IsAuthorityNPC(OtherGuard) &&
+							OtherGuard->CurrentBehaviorPackage != ECWNPCBehaviorPackage::Yield_OpenGate)
+						{
+							OtherGuard->DispatchBehaviorPackage(ECWNPCBehaviorPackage::Yield_OpenGate);
+						}
 					}
 				}
 			}

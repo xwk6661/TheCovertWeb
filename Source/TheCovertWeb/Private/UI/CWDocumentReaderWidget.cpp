@@ -1,6 +1,7 @@
 #include "UI/CWDocumentReaderWidget.h"
 
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
@@ -26,6 +27,46 @@ void UCWDocumentReaderWidget::NativeOnInitialized()
 		DefaultParchmentBrush = ParchmentImage->GetBrush();
 		DefaultParchmentVisibility = ParchmentImage->GetVisibility();
 		bParchmentCached = true;
+		if (UCanvasPanelSlot* ImgSlot = Cast<UCanvasPanelSlot>(ParchmentImage->Slot))
+		{
+			ImgSlot->SetZOrder(0);
+		}
+	}
+	if (TitleText)
+	{
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(TitleText->Slot))
+		{
+			S->SetZOrder(2);
+			S->SetPosition(FVector2D(84.0f, 138.0f));
+			S->SetSize(FVector2D(460.0f, 32.0f));
+		}
+	}
+	if (ThreatText)
+	{
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(ThreatText->Slot))
+		{
+			S->SetZOrder(2);
+			S->SetPosition(FVector2D(470.0f, 142.0f));
+			S->SetSize(FVector2D(186.0f, 24.0f));
+		}
+	}
+	if (DocumentScroll)
+	{
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(DocumentScroll->Slot))
+		{
+			S->SetZOrder(2);
+			S->SetPosition(FVector2D(84.0f, 178.0f));
+			S->SetSize(FVector2D(572.0f, 198.0f));
+		}
+	}
+	if (CloseButton)
+	{
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(CloseButton->Slot))
+		{
+			S->SetZOrder(3);
+			S->SetPosition(FVector2D(270.0f, 424.0f));
+			S->SetSize(FVector2D(200.0f, 42.0f));
+		}
 	}
 }
 
@@ -105,6 +146,10 @@ void UCWDocumentReaderWidget::ApplyParchment(FName AssetId) const
 		}
 		ParchmentImage->SetBrush(Brush);
 		ParchmentImage->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (UCanvasPanelSlot* ImgSlot = Cast<UCanvasPanelSlot>(ParchmentImage->Slot))
+		{
+			ImgSlot->SetZOrder(0);
+		}
 	}
 	else if (bParchmentCached)
 	{

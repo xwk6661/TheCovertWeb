@@ -321,39 +321,13 @@ void ACWHUD::ShowOverheadBark(
 	FLinearColor AccentColor,
 	float Duration)
 {
-	if (!SpeakerActor || Message.IsEmpty())
-	{
-		return;
-	}
-
-	const float ClampedDuration = FMath::Clamp(Duration, 1.2f, 8.0f);
-	for (FCWOverheadBark& Existing : ActiveOverheadBarks)
-	{
-		if (Existing.SpeakerActor.Get() == SpeakerActor)
-		{
-			Existing.SpeakerName = SpeakerName;
-			Existing.Message = Message;
-			Existing.AccentColor = AccentColor;
-			Existing.RemainingTime = ClampedDuration;
-			Existing.TotalDuration = ClampedDuration;
-			return;
-		}
-	}
-
-	static constexpr int32 MaxOverheadBarks = 6;
-	if (ActiveOverheadBarks.Num() >= MaxOverheadBarks)
-	{
-		ActiveOverheadBarks.RemoveAt(0);
-	}
-
-	FCWOverheadBark Entry;
-	Entry.SpeakerActor = SpeakerActor;
-	Entry.SpeakerName = SpeakerName;
-	Entry.Message = Message;
-	Entry.AccentColor = AccentColor;
-	Entry.RemainingTime = ClampedDuration;
-	Entry.TotalDuration = ClampedDuration;
-	ActiveOverheadBarks.Add(MoveTemp(Entry));
+	// 按当前版本设计停用 NPC 头顶气泡（bark），避免误触发、遮挡交互提示与复读出戏
+	(void)SpeakerActor;
+	(void)SpeakerName;
+	(void)Message;
+	(void)AccentColor;
+	(void)Duration;
+	ActiveOverheadBarks.Reset();
 }
 
 void ACWHUD::OpenDialogue(ACWNPCCharacter* InNPC)
@@ -408,6 +382,13 @@ void ACWHUD::ToggleInventory()
 
 void ACWHUD::OpenInventory()
 {
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 	UCWHUDInventoryOverlay::OpenInventory(this);
 }
 
@@ -449,6 +430,13 @@ void ACWHUD::OpenQuestLog()
 	{
 		return;
 	}
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 	// 任务图谱为只读模态：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsQuestLogActive = true;
@@ -482,6 +470,13 @@ void ACWHUD::OpenMap()
 	{
 		return;
 	}
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 	// 商路地图与任务图谱同级：打开前先收起其它模态，避免输入与暂停状态互相污染
 	CloseAllModalStates();
 	bIsMapActive = true;
@@ -499,6 +494,13 @@ void ACWHUD::CloseMap()
 
 void ACWHUD::OpenCharacterSheet()
 {
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 	UCWHUDCharacterSheetOverlay::OpenCharacterSheet(this);
 }
 

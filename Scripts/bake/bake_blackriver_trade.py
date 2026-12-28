@@ -472,9 +472,23 @@ def main():
                         cast_shadow=False)
             spawn_box(
                 folder, f"{prefix}_Eave_{'S' if sign < 0 else 'N'}",
-                (cx, cy + sign * (depth * 0.5 + 5.0), base_z - 3.0),
-                ((width + 26.0) / 100.0, 0.10, 0.11), "timber_dark",
-                collision=False, cast_shadow=False)
+                (cx, cy + sign * (depth * 0.5), base_z),
+                ((width + 18.0) / 100.0, 0.10, 0.11), "timber_dark",
+                collision=True, cast_shadow=True)
+        # Close east/west triangular gable ends so roofs never appear hollow or pitch-black from side views
+        gable_steps = 4
+        for x_sign in (-1.0, 1.0):
+            gx = cx + x_sign * (width * 0.5 - 6.0)
+            for gi in range(gable_steps):
+                frac = (gi + 0.5) / gable_steps
+                band_z = base_z + frac * rise
+                band_depth = max(16.0, depth * (1.0 - frac))
+                band_h = max(8.0, (rise / gable_steps) + 4.0)
+                spawn_box(
+                    folder, f"{prefix}_Gable_{'E' if x_sign > 0 else 'W'}_{gi}",
+                    (gx, cy, band_z),
+                    (0.14, band_depth / 100.0, band_h / 100.0),
+                    mat_key, collision=False, cast_shadow=True)
         spawn_box(folder, f"{prefix}_Ridge", (cx, cy, base_z + rise + 4.0),
                   (width / 100.0, 0.12, 0.10), "timber_dark", collision=False)
 
@@ -805,6 +819,8 @@ def main():
               (7.5, 56.0, 0.6), "mud_wet", tags=["BlackRiverRiverbed"])
     spawn_box("1_Architecture", "Riverbed_South", (-100.0, -3225.0, -270.0),
               (76.0, 8.5, 0.6), "mud_wet", tags=["BlackRiverRiverbed"])
+    spawn_box("1_Architecture", "Riverbed_West", (-4275.0, 0.0, -270.0),
+              (7.5, 68.0, 0.6), "mud_wet", tags=["BlackRiverRiverbed"])
 
     spawn_box("1_Architecture", "FarBank_North", (0.0, 3725.0, -150.0),
               (78.0, 3.5, 3.0), "grass_dark", tags=floor_tags)
@@ -812,6 +828,8 @@ def main():
               (2.0, 72.0, 3.0), "grass_dark", tags=floor_tags)
     spawn_box("1_Architecture", "FarBank_South", (-100.0, -3775.0, -150.0),
               (76.0, 2.5, 3.0), "grass_dark", tags=floor_tags)
+    spawn_box("1_Architecture", "FarBank_West", (-4850.0, 0.0, -150.0),
+              (4.0, 78.0, 3.0), "grass_dark", tags=floor_tags)
 
     spawn_box("1_Architecture", "Water_North", (0.0, 3175.0, -122.0),
               (78.0, 7.5, 0.04), "water", collision=False, cast_shadow=False)
@@ -819,6 +837,8 @@ def main():
               (7.5, 56.0, 0.04), "water", collision=False, cast_shadow=False)
     spawn_box("1_Architecture", "Water_South", (-100.0, -3225.0, -122.0),
               (76.0, 8.5, 0.04), "water", collision=False, cast_shadow=False)
+    spawn_box("1_Architecture", "Water_West", (-4275.0, 0.0, -122.0),
+              (7.5, 68.0, 0.04), "water", collision=False, cast_shadow=False)
 
     spawn_box("1_Architecture", "WaterShallow_NorthNear", (0.0, 2910.0, -118.0),
               (78.0, 2.2, 0.03), "water_shallow", collision=False, cast_shadow=False)

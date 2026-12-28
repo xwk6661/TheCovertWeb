@@ -676,7 +676,7 @@
         ],
         "LeashDistance": 950,
         "RequiredInventoryPassItemID": "Item_TradeCharter",
-        "WarningGraceSeconds": 5.0
+        "WarningGraceSeconds": 12.0
       },
       "HTNMethods": [
         {
@@ -1961,7 +1961,7 @@
         ],
         "LeashDistance": 800,
         "RequiredInventoryPassItemID": "Item_SmuggleToken",
-        "WarningGraceSeconds": 6.0
+        "WarningGraceSeconds": 12.0
       },
       "HTNMethods": [
         {
@@ -2997,22 +2997,6 @@
           "WorkGestureOverride": "Looking_Around"
         }
       ],
-      "TerritoryRule": {
-        "ZoneID": "Zone_CaravanCamp",
-        "ZoneCenter": [
-          2100,
-          300,
-          0
-        ],
-        "ZoneRadius": 300,
-        "GuardHomeAnchor": [
-          1980,
-          470,
-          96
-        ],
-        "LeashDistance": 700,
-        "WarningGraceSeconds": 8.0
-      },
       "HTNMethods": [
         {
           "MethodID": "Method_Gareth_GuardCargo",

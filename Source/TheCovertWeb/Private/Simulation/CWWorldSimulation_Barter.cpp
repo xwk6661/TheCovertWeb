@@ -203,6 +203,7 @@ bool UCWWorldSimulation::CanMerchantBuyItem(FName MerchantNPCID, FName ItemID, b
 
 	const UCWContentRegistrySubsystem* Reg = CWBarterDetail::GetContentRegistry(this);
 	const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(ItemID) : nullptr;
+	const FCWSceneNPCSpec* NPCSpec = Reg ? Reg->FindNPCSpec(MerchantNPCID) : nullptr;
 	const bool bIsContraband = ItemSpec && ItemSpec->bContraband;
 	const bool bIsFence = IsOutlawOrFenceMerchant(MerchantNPCID);
 
@@ -212,10 +213,13 @@ bool UCWWorldSimulation::CanMerchantBuyItem(FName MerchantNPCID, FName ItemID, b
 		return false;
 	}
 
-	if ((bItemIsStolen || bIsContraband) && !bIsFence)
+	if (bItemIsStolen || (bIsContraband && !(NPCSpec && NPCSpec->ItemOrServiceCoinCost.Contains(ItemID))))
 	{
-		OutRejectReason = TEXT("守法商贩不收赃物或违禁品，需前往黑市或暗渡销赃者处出手。");
-		return false;
+		if (!bIsFence)
+		{
+			OutRejectReason = TEXT("守法商贩不收赃物或违禁品，需前往黑市或暗渡销赃者处出手。");
+			return false;
+		}
 	}
 
 	return true;
@@ -335,12 +339,17 @@ FCWBarterQuote UCWWorldSimulation::EvaluateBarterOffer(
 	{
 		const int32 PocketCount = GetMerchantStockCount(MerchantNPCID, Pair.Key);
 		const bool bExplicitRetail = NPCSpec && NPCSpec->ItemOrServiceCoinCost.Contains(Pair.Key);
+		const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(Pair.Key) : nullptr;
+		const bool bAlreadyOwnedKeyItem = ItemSpec && ItemSpec->Rarity == ECWItemRarity::KeyItem &&
+			AuthoritativeState->GetItemCount(CWBarterDetail::PlayerInventoryID, Pair.Key) > 0;
 		const FName BoughtFactID(*FString::Printf(TEXT("Fact.RetailBought.%s.%s"), *MerchantNPCID.ToString(), *Pair.Key.ToString()));
-		const bool bCanMintOnce = bExplicitRetail && PocketCount == 0 && Pair.Value == 1 && !AuthoritativeState->HasGlobalFact(BoughtFactID);
+		const bool bCanMintOnce = bExplicitRetail && !bAlreadyOwnedKeyItem && PocketCount == 0 && Pair.Value == 1 && !AuthoritativeState->HasGlobalFact(BoughtFactID);
 		// 容器库存必须足够；未预装进 Pocket 的显式零售单品最多允许单次补货（防无限刷货）
 		if (PocketCount < Pair.Value && !bCanMintOnce)
 		{
-			Quote.RejectReason = TEXT("商人库存不足或该特供货品已售罄。");
+			Quote.RejectReason = bAlreadyOwnedKeyItem
+				? TEXT("你已持有该特供凭证，无需重复购买。")
+				: TEXT("商人库存不足或该特供货品已售罄。");
 			return Quote;
 		}
 		const int32 UnitPrice = CalculateBarterUnitPrice(MerchantNPCID, Pair.Key, true, PlayerBarterSkill);

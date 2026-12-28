@@ -313,7 +313,7 @@ void UCWHUDCompassWidget::ApplyViewModel(const FCWCompassSurfaceViewModel& ViewM
 			}
 			TargetRow = 1;
 		}
-		const float LabelY = BarHeight + (TargetRow == 0 ? 13.0f : 31.0f);
+		const float LabelY = BarHeight + (TargetRow == 0 ? 28.0f : 46.0f);
 		UTextBlock* Label = CompassPoiLabels[UsedLabels];
 		Label->SetText(Marker.Label);
 		Label->SetColorAndOpacity(FSlateColor(Marker.Color));

@@ -59,7 +59,7 @@ void UCWTextAssembler::EnsureBuiltinTablesInitialized()
 	AddL1(TEXT("Beat2_Inspect_FoundCipher"), 140, TEXT("*"), TEXT("Beat2_Inspect_FoundCipher"), TEXT("*"), TEXT("*"),
 		TEXT("果然藏着违禁物证与剧毒！来人，即刻拿下{RefPhrase}！||人赃并获！{RefPhrase}休想抵赖，束手就擒！"));
 	AddL1(TEXT("Beat2_Inspect_Clean"), 140, TEXT("*"), TEXT("Beat2_Inspect_Clean"), TEXT("*"), TEXT("*"),
-		TEXT("口袋干净得很……你敢空口消遣本官？||搜了个空！诬告之罪另计，赏金加倍！"));
+		TEXT("翻看过了，身上并无违禁物。||并无赃物，你别再胡乱攀咬！"));
 	AddL1(TEXT("Beat2_Dispatch_InCellar"), 140, TEXT("*"), TEXT("Beat2_Dispatch_InCellar"), TEXT("*"), TEXT("*"),
 		TEXT("账目线索果然大有蹊跷，我且在此核查片刻。||暂离岗哨，清点区域账册与违禁存货！"));
 	AddL1(TEXT("Beat2_Engage_Arrest"), 140, TEXT("*"), TEXT("Beat2_Engage_Arrest"), TEXT("*"), TEXT("*"),

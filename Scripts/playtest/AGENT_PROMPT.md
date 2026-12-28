@@ -45,10 +45,10 @@
 |---|---|
 | 观察与等待 | `observe`（可传 `{"capture_screenshot":true,"reason":"..."}`）、`wait`（`{"seconds":1.5}`） |
 | 真实步行与视角 | `move_to`（`{"target":"地标或NPC名"}`）、`look_at`（`{"target":"..."}`） |
-| 交互与对话 | `interact`（`{"target":"..."}`）、`dialogue_choose`（`{"index":0}`，按局势文本显示的 0 起始编号）、`dialogue_back` |
+| 交互与对话 | `interact`（`{"target":"..."}`）、`dialogue_choose`（`{"index":0}` 或 `{"choice_id":"..."}`）、`dialogue_back` |
 | 交易 | `trade_execute`（`{"buy":[{"item_id":"Item_xxx","qty":1}],"sell":[]}`）、`trade_close` |
 | 背包与搜刮 | `inventory_use`（`{"index":0}`）、`inventory_drop`（`{"index":0}`）、`loot_take`（`{"index":0}`）、`loot_all`、`loot_close` |
-| 界面与战斗 | `open_ui`（`{"panel":"inventory" \| "quest_log" \| "map" \| "character_sheet"}`）、`close_ui`、`combat_action`（`{"type":"light_attack" \| "heavy_attack" \| "dodge" \| "toggle_crouch"}`） |
+| 界面与战斗 | `open_ui`（`{"panel":"inventory" \| "quest_log" \| "map" \| "character_sheet"}`）、`close_ui`、`combat_action`（`{"type":"light_attack" \| "heavy_attack" \| "dodge" \| "toggle_crouch"}`）、`quickload`（读档） |
 
 > PowerShell 5.1 传 JSON 参数时需转义双引号，例如：`python Scripts/playtest/playtest_cli.py act move_to '{\"target\":\"驿栈掌柜·托马\"}' --text-only`。
 > 严禁瞬移、改存档或绕过游戏规则；只通过上述命令像真人一样操作。

@@ -91,6 +91,16 @@ def test_live_playtest_cpp_contracts() -> None:
     assert '"quest_log"' in agent_prompt and '"character_sheet"' in agent_prompt
     assert '"type":"light_attack"' in agent_prompt and "toggle_crouch" in agent_prompt
     assert "player_item" not in agent_prompt and '"kind":' not in agent_prompt
+    assert "quickload" in bridge_client.FIXED_PLAYER_ACTIONS
+    assert "is_pid_alive" in _read("Scripts/playtest/bridge_client.py")
+    assert "get_ready_info" in _read("Scripts/playtest/playtest_cli.py")
+    assert "choice_id" in impl
+    assert "ActiveDocumentBody" in impl
+    assert "bIsDead" in _read("Source/TheCovertWeb/Private/Core/CWHUD.cpp") or "IsDead()" in _read("Source/TheCovertWeb/Private/Core/CWHUD.cpp")
+    assert "ActiveOverheadBarks.Reset();" in _read("Source/TheCovertWeb/Private/Core/CWHUD.cpp")
+    assert "暴露曝光" not in _read("Source/TheCovertWeb/Private/UI/CWHUDStatusController.cpp")
+    assert "Cast<ICWCombatEntityInterface>(Victim)" in _read("Source/TheCovertWeb/Private/Combat/CWCombatTraceSolver.cpp")
+    assert "r.DefaultFeature.MotionBlur=False" in _read("Config/DefaultEngine.ini")
 
     # Activation hooks
     assert "cwliveplaytest" in impl

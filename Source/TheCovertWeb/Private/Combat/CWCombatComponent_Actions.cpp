@@ -296,8 +296,8 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 		}
 		if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
 		{
-			MoveComp->Velocity.X = DodgeDir.X * 720.0f;
-			MoveComp->Velocity.Y = DodgeDir.Y * 720.0f;
+			MoveComp->Velocity.X = DodgeDir.X * 460.0f;
+			MoveComp->Velocity.Y = DodgeDir.Y * 460.0f;
 			if (MoveComp->IsMovingOnGround() && MoveComp->Velocity.Z > 0.0f)
 			{
 				MoveComp->Velocity.Z = 0.0f;
@@ -323,6 +323,14 @@ bool UCWCombatComponent::RequestDodge(const FVector& Direction)
 		{
 			if (UCWCombatComponent* Self = WeakSelf.Get())
 			{
+				if (ACharacter* OwnerChar = Cast<ACharacter>(Self->GetOwner()))
+				{
+					if (UCharacterMovementComponent* MoveComp = OwnerChar->GetCharacterMovement())
+					{
+						MoveComp->Velocity.X = 0.0f;
+						MoveComp->Velocity.Y = 0.0f;
+					}
+				}
 				if (Self->CurrentCombatState == ECWCombatActionState::Dodge)
 				{
 					Self->SetCombatState(ECWCombatActionState::Idle);

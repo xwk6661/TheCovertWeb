@@ -4,6 +4,8 @@
 #include "Simulation/CWWorldState.h"
 #include "Simulation/CWWorldStateSerializer.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
+#include "Core/CWHUD.h"
+#include "GameFramework/PlayerController.h"
 #include "Interaction/CWActionValidator.h"
 #include "Core/CWLog.h"
 #include "Core/CWProfiling.h"
@@ -875,6 +877,22 @@ void UCWWorldSimulation::AddBounty(FName EntityID, int32 BountyDelta)
 	int32& Current = AuthoritativeState->BountyLedger.FindOrAdd(EntityID);
 	Current = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(Current) + static_cast<int64>(BountyDelta), 0, MAX_int32));
 	UE_LOG(LogCW, Log, TEXT("悬赏金额更新 [%s]: 当前 %d (+%d)"), *EntityID.ToString(), Current, BountyDelta);
+	if (EntityID == FName(TEXT("Player")))
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (APlayerController* PC = World->GetFirstPlayerController())
+			{
+				if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+				{
+					const FString Msg = (BountyDelta > 0)
+						? FString::Printf(TEXT("【通缉悬赏】赏金 +%d（当前 %d 银币）"), BountyDelta, Current)
+						: FString::Printf(TEXT("【通缉变更】当前赏金 %d 银币"), Current);
+					HUD->ShowNotification(Msg, BountyDelta > 0 ? FLinearColor(1.0f, 0.30f, 0.22f) : FLinearColor(0.4f, 0.9f, 0.55f), 4.0f);
+				}
+			}
+		}
+	}
 }
 
 FCWWorldEvent UCWWorldSimulation::EmitEvent(

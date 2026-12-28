@@ -34,6 +34,7 @@ from bridge_client import (  # noqa: E402
     LivePlaytestBridge,
     MockLivePlaytestBridge,
     default_bridge_dir,
+    is_pid_alive,
 )
 
 
@@ -93,15 +94,18 @@ def main(argv: list[str] | None = None) -> int:
         ready = bridge.get_ready_info() if hasattr(bridge, "get_ready_info") else bridge.wait_until_ready(1.0)
         latest = bridge.read_latest_state()
         same_session = bool(ready and latest and ready.get("session_id") == latest.get("session_id"))
+        pid_alive = True if args.mock else is_pid_alive((ready or {}).get("pid"))
+        connected = bool(same_session and pid_alive)
         _print_json(
             {
-                "connected": same_session,
+                "connected": connected,
+                "pid_alive": pid_alive,
                 "bridge_dir": str(bridge_dir),
                 "ready_info": ready,
                 "latest_seq": latest.get("seq") if latest else None,
             }
         )
-        return 0 if same_session else 1
+        return 0 if connected else 1
 
     if args.cmd == "observe":
         state = bridge.send_action(
@@ -136,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "screenshots":
+        if hasattr(bridge, "get_ready_info"):
+            bridge.get_ready_info()
         shots = bridge.list_screenshots()
         if args.trigger:
             shots = [s for s in shots if s.get("trigger") == args.trigger]

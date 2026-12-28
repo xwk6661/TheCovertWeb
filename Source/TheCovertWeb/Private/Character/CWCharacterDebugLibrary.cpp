@@ -309,6 +309,23 @@ void UCWCharacterDebugLibrary::ApplyCharacterDamage(ACWCharacter* Character, flo
 		return;
 	}
 
+	// 模态界面安全保护：对话/交易/读文书期间豁免伤害；背包/搜刮/日志/地图期间受击自动收起界面并提示，杜绝盲打致死
+	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	{
+		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+		{
+			if (HUD->IsDialogueOpen() || HUD->IsTradeOpen() || HUD->IsReadingDocumentOpen() || HUD->IsPauseMenuOpen())
+			{
+				return;
+			}
+			if (HUD->IsAnyModalOpen())
+			{
+				HUD->CloseAllModalStates();
+				HUD->ShowNotification(TEXT("【遭遇袭击】已自动关闭界面！"), FLinearColor(1.0f, 0.35f, 0.25f), 2.5f);
+			}
+		}
+	}
+
 	// 1. 无敌帧闪避免疫 (I-Frames) 与无效伤害早退
 	if (Character->IsInvulnerable())
 	{
@@ -495,6 +512,8 @@ void ACWCharacter::HandleDeath()
 	}
 	bIsDead = true;
 	bIsAttacking = false;
+	bIsStealthMode = false;
+	UnCrouch();
 	AttackTimer = 0.0f;
 	bHitAppliedThisSwing = false;
 
