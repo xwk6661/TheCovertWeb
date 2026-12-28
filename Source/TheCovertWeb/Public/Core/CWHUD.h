@@ -189,6 +189,7 @@ class THECOVERTWEB_API ACWHUD : public AHUD
 	friend class UCWHUDStatusController;
 	friend class UCWUIManagerSubsystem;
 	friend class UCWVisualProbeSubsystem;
+	friend class UCWLivePlaytestSubsystem;
 
 public:
 	ACWHUD();
