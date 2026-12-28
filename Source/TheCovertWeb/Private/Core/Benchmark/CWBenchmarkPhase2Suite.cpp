@@ -572,7 +572,7 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 			return false;
 		}
 
-		// 1. 托马商店购买精钢开锁工具：必须说“银货两讫…”，绝不可命中通用兜底 R40“此间事态未明”
+		// 1. 托马已接入正式货架：旧版对话一口价按钮必须退场，交易由货架与在库库存承载
 		if (!Toma->DialogueSession) { Toma->InitializeDialogue(); }
 		Toma->DialogueSession->StartSession(Toma, H.PlayerChar);
 		Toma->DialogueSession->EnterSubmenu(ECWDialogueMenuLevel::EvidenceAndActions);
@@ -581,18 +581,17 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 		{
 			return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_LockpickSet"));
 		});
-		if (BuyLockpickIdx == INDEX_NONE || !Toma->DialogueSession->ChooseOption(BuyLockpickIdx))
-		{
-			OutDetail = TEXT("Failed to buy Item_LockpickSet from Toma");
-			return false;
-		}
-		const FString TomaReply = Toma->DialogueSession->GetCurrentDialogueFullText();
-		if (TomaReply.Contains(TEXT("此间事态未明")) || !TomaReply.Contains(TEXT("银货两讫")) || !TomaReply.Contains(TEXT("账本结算")))
-		{
-			OutDetail = FString::Printf(TEXT("Toma trade line hijacked or missing receipt: %s"), *TomaReply);
-			return false;
-		}
 		Toma->DialogueSession->EndSession();
+		FString TomaReject;
+		const bool bTomaShelfReady = H.Sim()
+			&& H.Sim()->CanMerchantTradeWithPlayer(Toma->NPCID, TomaReject)
+			&& H.Sim()->GetMerchantStockCount(Toma->NPCID, FName(TEXT("Item_LockpickSet"))) > 0;
+		if (BuyLockpickIdx != INDEX_NONE || !bTomaShelfReady)
+		{
+			OutDetail = FString::Printf(TEXT("Legacy Toma buy path was not retired to shelf: ButtonIdx=%d ShelfReady=%d"),
+				BuyLockpickIdx, bTomaShelfReady ? 1 : 0);
+			return false;
+		}
 
 		// 2. 玩家持有走私清热草药箱，给塞拉装配实时 v2 微树 -> 验证菜单彻底消除 v1 Anchor / Dyn_AskStatus / 重复交付 Hook
 		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
@@ -678,7 +677,7 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 			return false;
 		}
 
-		OutDetail = TEXT("MicroTree herb delivery converged Q2 + synced ZoneFlag Restored + cleared shortage beliefs + deduped v1/v2 menu + fixed Toma trade line");
+		OutDetail = TEXT("MicroTree herb delivery converged Q2 + synced ZoneFlag Restored + cleared shortage beliefs + deduped v1/v2 menu + retired legacy Toma trade button");
 		return true;
 	});
 

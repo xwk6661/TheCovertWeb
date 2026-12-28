@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "AI/CWAIController.h"
+#include "Core/CWProjectSettings.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "AI/CWAIPackageExecutor.h"
 #include "AI/CWAICombatTactics.h"
@@ -529,6 +530,11 @@ void ACWAIController::EvaluateActivePackage()
 			{
 			case ECWAIPackageType::Patrol:
 			{
+				if (const UCWProjectSettings* Settings = UCWProjectSettings::Get(); Settings && Settings->bEnableStationaryNPCIdle)
+				{
+					CurrentDestination = NPC->InitialSpawnLocation;
+					break;
+				}
 				if (CurrentPackage.PatrolWaypoints.Num() > 0)
 				{
 					if (!CurrentPackage.PatrolWaypoints.IsValidIndex(CurrentWaypointIndex))
@@ -545,6 +551,11 @@ void ACWAIController::EvaluateActivePackage()
 			}
 			case ECWAIPackageType::Wander:
 			{
+				if (const UCWProjectSettings* Settings = UCWProjectSettings::Get(); Settings && Settings->bEnableStationaryNPCIdle)
+				{
+					CurrentDestination = NPC->InitialSpawnLocation;
+					break;
+				}
 				PickNextWanderDestination();
 				break;
 			}
@@ -641,6 +652,23 @@ void ACWAIController::DriveMovementTowards(const FVector& TargetLocation, float 
 	if (!NPC || NPC->IsDead())
 	{
 		return;
+	}
+
+	// 原地待机模式：保留 Combat/Flee 交战与逃跑移动，阻断日常巡逻/游走/报信跑腿位移
+	if (const UCWProjectSettings* Settings = UCWProjectSettings::Get(); Settings && Settings->bEnableStationaryNPCIdle)
+	{
+		const bool bIsCombatOrFlee =
+			(CurrentPackage.PackageType == ECWAIPackageType::Combat ||
+			 CurrentPackage.PackageType == ECWAIPackageType::Flee ||
+			 NPC->IsCombatActive());
+		if (!bIsCombatOrFlee)
+		{
+			if (UPathFollowingComponent* PFC = GetPathFollowingComponent(); PFC && PFC->GetStatus() == EPathFollowingStatus::Moving)
+			{
+				StopMovement();
+			}
+			return;
+		}
 	}
 
 	const FVector MoveDir = (TargetLocation - NPC->GetActorLocation()).GetSafeNormal2D();

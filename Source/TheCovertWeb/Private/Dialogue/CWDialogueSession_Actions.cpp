@@ -631,6 +631,13 @@ bool UCWDialogueSession::ExecuteCapabilityAction(
 	}
 	if (ChoiceIDStr.StartsWith(TEXT("Dyn_Action_BuyItem_")) && GM && GM->WorldSimulation && Reg)
 	{
+		FString BarterRejectReason;
+		if (GM->WorldSimulation->CanMerchantTradeWithPlayer(NPC->NPCID, BarterRejectReason))
+		{
+			OutLine = TEXT("买卖请直接看货架，银币不够也能拿手头物件折抵。");
+			OutMood = ECWEmotion::Calm;
+			return false;
+		}
 		const FName OfferItemID(*ChoiceIDStr.RightChop(FString(TEXT("Dyn_Action_BuyItem_")).Len()));
 		const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPC->NPCID);
 		const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(OfferItemID);

@@ -1322,6 +1322,7 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
         "Objectives",
         "NPCStakeHints",
         "ResolvedNPCStakeHints",
+        "FailedNPCStakeHints",
         "BeliefUpdatesOnResolve",
     }
     belief_update_allowed = {
@@ -1416,6 +1417,12 @@ def _validate_quests(data: dict[str, Any], ids: PackIds, report: Report) -> None
                 report.error(f"{path}.ResolvedNPCStakeHints.{key}", "must be non-empty")
             if key not in ids.npcs and key not in ids.factions:
                 report.error(f"{path}.ResolvedNPCStakeHints.{key}", f"unknown NPC or faction {key!r}")
+        failed_hints = _string_map(quest, "FailedNPCStakeHints", path, report)
+        for key, value in failed_hints.items():
+            if not _nonempty(value):
+                report.error(f"{path}.FailedNPCStakeHints.{key}", "must be non-empty")
+            if key not in ids.npcs and key not in ids.factions:
+                report.error(f"{path}.FailedNPCStakeHints.{key}", f"unknown NPC or faction {key!r}")
         for update_index, entry in enumerate(_object_array(quest, "BeliefUpdatesOnResolve", path, report)):
             entry_path = f"{path}.BeliefUpdatesOnResolve[{update_index}]"
             _check_keys(entry, belief_update_allowed, entry_path, report)

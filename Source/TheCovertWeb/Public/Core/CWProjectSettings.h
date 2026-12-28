@@ -212,6 +212,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Switches|Runtime")
 	bool bUseUMGUI = true;
 
+	/** @brief NPC 原地待机开关（保留 Idle 呼吸动画与 Combat/Flee 交战反应，关闭日常巡逻/游走/报信跑腿） */
+	UPROPERTY(config, EditAnywhere, Category = "Switches|Runtime")
+	bool bEnableStationaryNPCIdle = true;
+
 	/** @brief 可选：在 UE 编辑器中创建的 UCWHUDRootWidget 蓝图子类（如 WBP_CWHUDRoot），用于可视化替换贴图、调整九宫格边距与主题参数；留空时使用原生 C++ 类 */
 	UPROPERTY(config, EditAnywhere, Category = "UI|UMG")
 	TSoftClassPtr<UCWHUDRootWidget> HUDRootWidgetClass;

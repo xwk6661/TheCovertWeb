@@ -667,6 +667,18 @@ namespace CWSceneDefJson
 						}
 					}
 				}
+				const TSharedPtr<FJsonObject>* FailedHintsObj = nullptr;
+				if (QObj->TryGetObjectField(TEXT("FailedNPCStakeHints"), FailedHintsObj) && FailedHintsObj && (*FailedHintsObj).IsValid())
+				{
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*FailedHintsObj)->Values)
+					{
+						FString HintStr;
+						if (!Pair.Key.IsEmpty() && Pair.Value.IsValid() && Pair.Value->TryGetString(HintStr) && !HintStr.IsEmpty())
+						{
+							Q.FailedNPCStakeHints.Add(FName(*Pair.Key), HintStr);
+						}
+					}
+				}
 				const TArray<TSharedPtr<FJsonValue>>* BeliefUpdArr = nullptr;
 				if (QObj->TryGetArrayField(TEXT("BeliefUpdatesOnResolve"), BeliefUpdArr) && BeliefUpdArr)
 				{

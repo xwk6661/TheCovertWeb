@@ -684,6 +684,10 @@ struct THECOVERTWEB_API FCWContentQuestFrameSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TMap<FName, FString> ResolvedNPCStakeHints;
 
+	/** 任务 Failed 后按 NPCID 或 FactionID 索引的角色视角受挫简述（缺省时回落通用失败文案） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
+	TMap<FName, FString> FailedNPCStakeHints;
+
 	/** 任务终局 Resolved 时自动同步给指定 NPC / 派系的局部信念更新 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|Quest")
 	TArray<FCWContentBeliefUpdate> BeliefUpdatesOnResolve;

@@ -66,7 +66,7 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 
 		Detail = FString::Printf(TEXT("MissingNPCs=%d MissingProps=%d Coins=%d Quests=%d TruthClean=%d"),
 			MissingNPCs, MissingProps, Coins, QuestCount, bTruthClean ? 1 : 0);
-		return MissingNPCs == 0 && MissingProps == 0 && Coins == 80 && QuestCount == 4 && bTruthClean;
+		return MissingNPCs == 0 && MissingProps == 0 && Coins == 100 && QuestCount == 4 && bTruthClean;
 	});
 
 	OutReport.RunCase(TEXT("BR-02_Q1_LegalEvidencePath"), [&](FString& Detail) -> bool
@@ -145,33 +145,36 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			return false;
 		}
 
-		// 验证数据驱动常规买卖：塞拉仅按配置售卖急症退热合剂（不错卖锁具），托马按配置售卖精钢开锁工具
+		// 验证数据驱动正式货架：塞拉仅按配置备货急症退热合剂（不错卖锁具），托马备货精钢开锁工具，且旧版对话一口价按钮已退场
 		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
 		bool bTradeDataDriven = false;
-		if (Sera && H.PlayerChar)
+		if (Sera && H.PlayerChar && H.Sim())
 		{
+			FString SeraReject, TomaReject;
+			const bool bSeraShelf = H.Sim()->CanMerchantTradeWithPlayer(Sera->NPCID, SeraReject);
+			const bool bTomaShelf = H.Sim()->CanMerchantTradeWithPlayer(Toma->NPCID, TomaReject);
+			const bool bSeraStock = H.Sim()->GetMerchantStockCount(Sera->NPCID, FName(TEXT("Item_FeverRemedy"))) > 0
+				&& H.Sim()->GetMerchantStockCount(Sera->NPCID, FName(TEXT("Item_LockpickSet"))) == 0;
+			const bool bTomaStock = H.Sim()->GetMerchantStockCount(Toma->NPCID, FName(TEXT("Item_LockpickSet"))) > 0;
+
 			if (!Sera->DialogueSession) { Sera->InitializeDialogue(); }
 			if (!Toma->DialogueSession) { Toma->InitializeDialogue(); }
 			Sera->DialogueSession->StartSession(Sera, H.PlayerChar);
 			const TArray<FCWDialogueChoice> SeraSec = Sera->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 			Sera->DialogueSession->EndSession();
-			const bool bSeraSellsRemedy = SeraSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			const bool bSeraNoLegacyBuy = !SeraSec.ContainsByPredicate([](const FCWDialogueChoice& C)
 			{
-				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_FeverRemedy")) && C.EffectiveCoinCost == 50;
-			});
-			const bool bSeraNoLockpick = !SeraSec.ContainsByPredicate([](const FCWDialogueChoice& C)
-			{
-				return C.ChoiceID.ToString().Contains(TEXT("Lockpick"));
+				return C.ChoiceID.ToString().StartsWith(TEXT("Dyn_Action_BuyItem_"));
 			});
 
 			Toma->DialogueSession->StartSession(Toma, H.PlayerChar);
 			const TArray<FCWDialogueChoice> TomaSec = Toma->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 			Toma->DialogueSession->EndSession();
-			const bool bTomaSellsLockpick = TomaSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			const bool bTomaNoLegacyBuy = !TomaSec.ContainsByPredicate([](const FCWDialogueChoice& C)
 			{
-				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_LockpickSet")) && C.EffectiveCoinCost == 30;
+				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_LockpickSet"));
 			});
-			bTradeDataDriven = bSeraSellsRemedy && bSeraNoLockpick && bTomaSellsLockpick;
+			bTradeDataDriven = bSeraShelf && bTomaShelf && bSeraStock && bTomaStock && bSeraNoLegacyBuy && bTomaNoLegacyBuy;
 		}
 
 		H.GivePlayerItem(BRCoinsItem, 100);
@@ -239,17 +242,21 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 		bool bMarenSellsAltHerbs = false;
 		if (ACWNPCCharacter* Maren = H.FindNPC(FName(TEXT("NPC_DockBossMaren"))))
 		{
+			FString MarenReject;
+			const FCWSceneNPCSpec* MarenSpec = H.Reg() ? H.Reg()->FindNPCSpec(Maren->NPCID) : nullptr;
+			const int32 AltPrice = MarenSpec ? MarenSpec->ItemOrServiceCoinCost.FindRef(FName(TEXT("Item_BlackMarketHerbs"))) : 0;
+			const bool bMarenShelf = H.Sim()
+				&& H.Sim()->CanMerchantTradeWithPlayer(Maren->NPCID, MarenReject)
+				&& H.Sim()->GetMerchantStockCount(Maren->NPCID, FName(TEXT("Item_BlackMarketHerbs"))) > 0;
 			if (!Maren->DialogueSession) { Maren->InitializeDialogue(); }
 			Maren->DialogueSession->StartSession(Maren, H.PlayerChar);
-			for (const FCWDialogueChoice& C : Maren->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions))
-			{
-				if (C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_BlackMarketHerbs")) && C.EffectiveCoinCost == 60)
-				{
-					bMarenSellsAltHerbs = true;
-					break;
-				}
-			}
+			const TArray<FCWDialogueChoice> MarenSec = Maren->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 			Maren->DialogueSession->EndSession();
+			const bool bNoLegacyAltBuy = !MarenSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			{
+				return C.ChoiceID == FName(TEXT("Dyn_Action_BuyItem_Item_BlackMarketHerbs"));
+			});
+			bMarenSellsAltHerbs = bMarenShelf && bNoLegacyAltBuy && AltPrice == 60;
 		}
 		Detail = FString::Printf(TEXT("Handoff=%d Destroyed=%d TruthSet=%d ItemGone=%d Q2Active=%d DestroyRipple=%d BramIsolated=%d MarenAlt=%d"),
 			bDialogueHandoffOk ? 1 : 0, bDestroyed ? 1 : 0, bTruthSet ? 1 : 0, bItemGone ? 1 : 0,
@@ -541,15 +548,16 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			const TArray<FCWDialogueChoice> AuthRoot = VanceAuth->DialogueSession->GetAvailableChoices();
 			const TArray<FCWDialogueChoice> AuthSec = VanceAuth->DialogueSession->GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 			VanceAuth->DialogueSession->EndSession();
-			const bool bPayAtRootTop = AuthRoot.Num() > 0 && AuthRoot[0].ChoiceID == FName(TEXT("Dyn_Action_PayBounty"));
-			const bool bHasPayChoice = AuthSec.ContainsByPredicate([](const FCWDialogueChoice& C)
+			const bool bPayAtRootTop = AuthRoot.Num() > 0 && AuthRoot[0].ChoiceID == FName(TEXT("Dyn_Action_PayBounty"))
+				&& AuthRoot[0].EffectiveCoinCost == 60;
+			const bool bNoPayDuplicateInSecondary = !AuthSec.ContainsByPredicate([](const FCWDialogueChoice& C)
 			{
-				return C.ChoiceID == FName(TEXT("Dyn_Action_PayBounty")) && C.EffectiveCoinCost == 60;
+				return C.ChoiceID == FName(TEXT("Dyn_Action_PayBounty"));
 			});
 			H.Sim()->ClearBounty(FName(TEXT("Player")));
 			bBountyClearCycle = WantedOpen.Contains(TEXT("通缉"))
 				&& bPayAtRootTop
-				&& bHasPayChoice
+				&& bNoPayDuplicateInSecondary
 				&& H.WS()->GetBounty(FName(TEXT("Player"))) == 0
 				&& !H.WS()->HasGlobalFact(FName(TEXT("Fact.Crime.MurderWitnessed")));
 		}

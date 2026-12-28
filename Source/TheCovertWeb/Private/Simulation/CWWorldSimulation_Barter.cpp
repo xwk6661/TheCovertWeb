@@ -113,7 +113,7 @@ bool UCWWorldSimulation::CanMerchantTradeWithPlayer(FName MerchantNPCID, FString
 
 	const bool bIsFence = IsOutlawOrFenceMerchant(MerchantNPCID);
 	const int32 Relation = AuthoritativeState->GetRelation(MerchantNPCID, CWBarterDetail::PlayerID, 0);
-	const int32 MinAllowedRelation = bIsFence ? -75 : -55;
+	const int32 MinAllowedRelation = bIsFence ? -75 : -50;
 	if (Relation < MinAllowedRelation)
 	{
 		OutRejectReason = TEXT("对方与你关系过于恶劣，拒绝交易。");
@@ -130,8 +130,9 @@ bool UCWWorldSimulation::CanMerchantTradeWithPlayer(FName MerchantNPCID, FString
 	const UCWContentRegistrySubsystem* Reg = CWBarterDetail::GetContentRegistry(this);
 	const FCWSceneNPCSpec* Spec = Reg ? Reg->FindNPCSpec(MerchantNPCID) : nullptr;
 
-	bool bHasTradeRole = bIsFence;
+	bool bHasShopkeeperRole = false;
 	bool bHasCatalog = false;
+	bool bHasTradableStock = false;
 	if (Spec)
 	{
 		bHasCatalog = Spec->ItemOrServiceCoinCost.Num() > 0;
@@ -141,16 +142,35 @@ bool UCWWorldSimulation::CanMerchantTradeWithPlayer(FName MerchantNPCID, FString
 			if (TagStr.Equals(TEXT("Role.Merchant"), ESearchCase::IgnoreCase) ||
 				TagStr.Equals(TEXT("Role.Healer"), ESearchCase::IgnoreCase) ||
 				TagStr.Equals(TEXT("Role.Innkeeper"), ESearchCase::IgnoreCase) ||
-				TagStr.Equals(TEXT("Role.Trader"), ESearchCase::IgnoreCase))
+				TagStr.Equals(TEXT("Role.Trader"), ESearchCase::IgnoreCase) ||
+				TagStr.Equals(TEXT("Role.Fence"), ESearchCase::IgnoreCase) ||
+				TagStr.Equals(TEXT("Role.Smuggler"), ESearchCase::IgnoreCase))
 			{
-				bHasTradeRole = true;
+				bHasShopkeeperRole = true;
+			}
+		}
+		if (const FCWItemStackContainer* Pocket = AuthoritativeState->GetContainers().Find(CWBarterDetail::MakePocketContainerID(MerchantNPCID)))
+		{
+			for (const FCWItemStack& Stack : Pocket->Stacks)
+			{
+				if (Stack.Count > 0 && Stack.ItemID != CWBarterDetail::CoinItemID && !Stack.bIsPlanted)
+				{
+					if (GetMerchantStockCount(MerchantNPCID, Stack.ItemID) > 0)
+					{
+						bHasTradableStock = true;
+						break;
+					}
+				}
 			}
 		}
 	}
 
-	if (!bHasTradeRole && !bHasCatalog)
+	const bool bEligibleMerchant =
+		(bHasShopkeeperRole && (bHasCatalog || bHasTradableStock)) ||
+		(bIsFence && (bHasCatalog || bHasTradableStock));
+	if (!bEligibleMerchant)
 	{
-		OutRejectReason = TEXT("对方不是商贩，也没有可交易的货物。");
+		OutRejectReason = TEXT("对方不是开设货摊的商贩，也没有可交易的货物。");
 		return false;
 	}
 
@@ -168,13 +188,14 @@ bool UCWWorldSimulation::CanMerchantBuyItem(FName MerchantNPCID, FName ItemID, b
 
 	const UCWContentRegistrySubsystem* Reg = CWBarterDetail::GetContentRegistry(this);
 	const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(ItemID) : nullptr;
-	if (ItemSpec && ItemSpec->Rarity == ECWItemRarity::KeyItem)
+	const bool bIsContraband = ItemSpec && ItemSpec->bContraband;
+	const bool bIsFence = IsOutlawOrFenceMerchant(MerchantNPCID);
+
+	if (ItemSpec && ItemSpec->Rarity == ECWItemRarity::KeyItem && !(bIsFence && bIsContraband))
 	{
 		OutRejectReason = TEXT("关键任务证物或文书不可出售。");
 		return false;
 	}
-	const bool bIsContraband = ItemSpec && ItemSpec->bContraband;
-	const bool bIsFence = IsOutlawOrFenceMerchant(MerchantNPCID);
 
 	if ((bItemIsStolen || bIsContraband) && !bIsFence)
 	{

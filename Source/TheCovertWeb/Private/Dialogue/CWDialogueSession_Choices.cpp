@@ -8,6 +8,7 @@
 #include "Interaction/CWActionRuleSetDataAsset.h"
 #include "Simulation/CWCausalOntologyLibrary.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
+#include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
 #include "Simulation/Quest/CWQuestWebSubsystem.h"
 
@@ -272,8 +273,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 
-	const int32 RelScore = WS ? WS->GetRelation(NPCID, FName(TEXT("Player")), 0) : 0;
-	const bool bHostileLocked = (RelScore <= -50 || NPC->IsCombatActive());
+	const bool bHostileLocked = CWDialogueHelper::IsHostileLocked(WS, Reg, NPC);
 	const int32 RootBounty = WS ? WS->GetBounty(FName(TEXT("Player"))) : 0;
 	const bool bWantedAuthTop = WS && CWDialogueHelper::IsPlayerWanted(WS) && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags) && RootBounty > 0;
 
@@ -293,26 +293,29 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 	}
 	CWDialogueHelper::AppendOpenTradeChoiceIfEligible(GM, NPCID, bHostileLocked, Result);
 
-	// 抽屉 2（话题目录）：当 NPC 同时关联 >=2 个活跃任务议题时，根菜单自动折叠为确定性话题入口
-	const TArray<FCWDialogueTopicEntry> ActiveTopics = CollectActiveTopicsForNPC();
-	const bool bUseTopicDirectory = (ActiveTopics.Num() >= 2);
-	if (bUseTopicDirectory)
+	// 抽屉 2（话题目录）：当 NPC 同时关联 >=2 个活跃任务议题时，根菜单自动折叠为确定性话题入口（敌对翻脸时屏蔽）
+	const TArray<FCWDialogueTopicEntry> ActiveTopics = bHostileLocked ? TArray<FCWDialogueTopicEntry>() : CollectActiveTopicsForNPC();
+	const bool bUseTopicDirectory = (!bHostileLocked && ActiveTopics.Num() >= 2);
+	if (!bHostileLocked)
 	{
-		for (const FCWDialogueTopicEntry& T : ActiveTopics)
+		if (bUseTopicDirectory)
 		{
-			FCWDialogueChoice TopicChoice;
-			TopicChoice.ChoiceID = FName(*FString::Printf(TEXT("Topic_%s"), *T.TopicID.ToString()));
-			TopicChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("关于：%s…"), *T.Label));
-			TopicChoice.bIsSubmenuNavigation = true;
-			Result.Add(MoveTemp(TopicChoice));
+			for (const FCWDialogueTopicEntry& T : ActiveTopics)
+			{
+				FCWDialogueChoice TopicChoice;
+				TopicChoice.ChoiceID = FName(*FString::Printf(TEXT("Topic_%s"), *T.TopicID.ToString()));
+				TopicChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("关于：%s…"), *T.Label));
+				TopicChoice.bIsSubmenuNavigation = true;
+				Result.Add(MoveTemp(TopicChoice));
+			}
+			// 未归属特定任务的微树选项仍直接展示
+			AppendMicroTreeChoices(Result, NAME_None);
 		}
-		// 未归属特定任务的微树选项仍直接展示
-		AppendMicroTreeChoices(Result, NAME_None);
-	}
-	else
-	{
-		// 单话题或无话题时直接铺开抽屉 3（打听 ask）与抽屉 4（拍板 commit）
-		AppendMicroTreeChoices(Result, NAME_None);
+		else
+		{
+			// 单话题或无话题时直接铺开抽屉 3（打听 ask）与抽屉 4（拍板 commit）
+			AppendMicroTreeChoices(Result, NAME_None);
+		}
 	}
 
 	bool bHasLiveMicroTree = false, bHasLiveMicroAsk = false;
@@ -522,11 +525,10 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
 	const FName PlayerInv(TEXT("Player_Inventory"));
-	const int32 RelScore = WS ? WS->GetRelation(NPCID, FName(TEXT("Player")), 0) : 0;
-	const bool bHostileLocked = (RelScore <= -50 || NPC->IsCombatActive());
+	const bool bHostileLocked = CWDialogueHelper::IsHostileLocked(WS, Reg, NPC);
 
-	// 1. 出示背包物证/信物
-	if (WS)
+	// 1. 出示背包物证/信物（敌对翻脸时禁止出示友好物证）
+	if (WS && !bHostileLocked)
 	{
 		if (const FCWItemStackContainer* PlayerBag = WS->FindContainer(PlayerInv))
 		{
@@ -583,7 +585,9 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		}
 	}
 
-	if (!bHostileLocked && Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
+	FString BarterCheckReject;
+	const bool bHasBarterShop = (GM && GM->WorldSimulation && GM->WorldSimulation->CanMerchantTradeWithPlayer(NPCID, BarterCheckReject));
+	if (!bHostileLocked && !bHasBarterShop && Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
 	{
 		if (const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPCID))
 		{
@@ -625,7 +629,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		}
 	}
 
-	if (WS && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags))
+	if (WS && CWDialogueHelper::IsNPCAuthorityRole(Reg, NPC->RoleTags) && !CWDialogueHelper::IsPlayerWanted(WS))
 	{
 		const int32 Bounty = WS->GetBounty(FName(TEXT("Player")));
 		if (Bounty > 0)
@@ -703,6 +707,7 @@ bool UCWDialogueSession::HasRelevantResolvedQuestOrVisibleItem(FString& OutFallb
 	if (!WS || !Reg) { return false; }
 	const FCWSceneNPCSpec* NSpec = Reg->FindNPCSpec(NPC->NPCID);
 	const FName MyFaction = NSpec ? NSpec->FactionTag : FName();
+	if (CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)) { return false; }
 
 	const CWDialogueHelper::FCWItemHandoffInfo Handoff =
 		CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPC->NPCID, MyFaction);

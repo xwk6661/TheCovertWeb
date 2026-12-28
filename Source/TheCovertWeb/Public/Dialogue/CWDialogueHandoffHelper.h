@@ -429,6 +429,17 @@ namespace CWDialogueHelper
 		}
 		if (QState.Lifecycle == ECWQuestLifecycle::Failed)
 		{
+			if (const FString* Hint = QSpec.FailedNPCStakeHints.Find(NPCID))
+			{
+				if (!Hint->IsEmpty()) { return *Hint; }
+			}
+			if (!FactionTag.IsNone())
+			{
+				if (const FString* Hint = QSpec.FailedNPCStakeHints.Find(FactionTag))
+				{
+					if (!Hint->IsEmpty()) { return *Hint; }
+				}
+			}
 			return FString::Printf(TEXT("「%s」已告吹或失效，需按眼下局面另作打算。"), *QSpec.Title);
 		}
 

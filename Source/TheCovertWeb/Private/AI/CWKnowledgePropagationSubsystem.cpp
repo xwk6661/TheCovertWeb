@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "AI/CWKnowledgePropagationSubsystem.h"
+#include "Core/CWProjectSettings.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "AI/CWAIController.h"
 #include "AI/CWNPCStrategyService.h"
@@ -91,6 +92,7 @@ bool UCWKnowledgePropagationSubsystem::IsPropagatableEventTag(const FGameplayTag
 	const FString TagStr = EventTag.ToString();
 	return TagStr.StartsWith(TEXT("Act.Crime")) ||
 		TagStr.StartsWith(TEXT("Act.Combat.Eliminated")) ||
+		TagStr.StartsWith(TEXT("Act.Combat.Death")) ||
 		TagStr.StartsWith(TEXT("Act.Item.Planted"));
 }
 
@@ -707,36 +709,53 @@ bool UCWKnowledgePropagationSubsystem::RecordWitnessedStimulus(
 		DelayedRep.InstigatorID = InstigatorID;
 		DelayedRep.BeliefKey = BeliefKey;
 		DelayedRep.BeliefValue = BeliefValue;
+		if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(this))
+		{
+			for (const FCWContentZoneSpec& ZSpec : Reg->GetAllZones())
+			{
+				const FVector Delta = EventLocation - ZSpec.Center;
+				if (FMath::Abs(Delta.X) <= ZSpec.Extent.X && FMath::Abs(Delta.Y) <= ZSpec.Extent.Y)
+				{
+					DelayedRep.EventZoneID = ZSpec.ZoneID;
+					break;
+				}
+			}
+		}
 		DelayedRep.ReadyWorldTime = NowTime + 35.0;
 		BoundSimulation->EnqueuePendingWitnessReport(DelayedRep);
 	}
 
-	if (ACWAIController* WitnessAI = Witness->GetCWAIController())
+	const UCWProjectSettings* StationarySettings = UCWProjectSettings::Get();
+	const bool bStationaryIdle = StationarySettings && StationarySettings->bEnableStationaryNPCIdle;
+	if (!bStationaryIdle)
 	{
-		FCWAIPackage ReportPkg;
-		ReportPkg.PackageName = FName(*FString::Printf(TEXT("Dynamic_Report_%s"), *EventTag.GetTagName().ToString()));
-		ReportPkg.PackageType = ECWAIPackageType::ReportEvent;
-		ReportPkg.Priority = 72;
-		ReportPkg.MovementSpeed = 230.0f;
-		ReportPkg.AcceptanceRadius = 175.0f;
-		ReportPkg.AnchorLocation = EventLocation;
-		ReportPkg.TargetEntityID = Authority->NPCID;
-		ReportPkg.ReportBeliefKey = BeliefKey;
-		ReportPkg.ReportBeliefValue = BeliefValue;
-		ReportPkg.DirectiveExpiryWorldTime = NowTime + 25.0f;
-		ReportPkg.InterruptPolicy = ECWPackageInterruptPolicy::LockUntilComplete;
-		ReportPkg.ActivationBark = FText::Format(
-			FText::FromString(TEXT("糟了！我得赶紧向{0}禀报刚才发生的异常……")),
-			Authority->DisplayName);
+		if (ACWAIController* WitnessAI = Witness->GetCWAIController())
+		{
+			FCWAIPackage ReportPkg;
+			ReportPkg.PackageName = FName(*FString::Printf(TEXT("Dynamic_Report_%s"), *EventTag.GetTagName().ToString()));
+			ReportPkg.PackageType = ECWAIPackageType::ReportEvent;
+			ReportPkg.Priority = 72;
+			ReportPkg.MovementSpeed = 230.0f;
+			ReportPkg.AcceptanceRadius = 175.0f;
+			ReportPkg.AnchorLocation = EventLocation;
+			ReportPkg.TargetEntityID = Authority->NPCID;
+			ReportPkg.ReportBeliefKey = BeliefKey;
+			ReportPkg.ReportBeliefValue = BeliefValue;
+			ReportPkg.DirectiveExpiryWorldTime = NowTime + 25.0f;
+			ReportPkg.InterruptPolicy = ECWPackageInterruptPolicy::LockUntilComplete;
+			ReportPkg.ActivationBark = FText::Format(
+				FText::FromString(TEXT("糟了！我得赶紧向{0}禀报刚才发生的异常……")),
+				Authority->DisplayName);
 
-		WitnessAI->EnqueueDynamicPackage(ReportPkg);
-		Mem.bDispatchedReport = true;
+			WitnessAI->EnqueueDynamicPackage(ReportPkg);
+			Mem.bDispatchedReport = true;
 
-		UE_LOG(LogCW, Display, TEXT("[KnowledgeBus] %s 目击事件 %s -> 正在步向 %s 通报 (Belief=%s)"),
-			*WitnessNPCID.ToString(),
-			*EventTag.ToString(),
-			*Authority->NPCID.ToString(),
-			*BeliefKey.ToString());
+			UE_LOG(LogCW, Display, TEXT("[KnowledgeBus] %s 目击事件 %s -> 正在步向 %s 通报 (Belief=%s)"),
+				*WitnessNPCID.ToString(),
+				*EventTag.ToString(),
+				*Authority->NPCID.ToString(),
+				*BeliefKey.ToString());
+		}
 	}
 
 	if (RumorPolicy == ECWRumorStrategy::Truthful)

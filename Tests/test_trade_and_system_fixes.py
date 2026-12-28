@@ -408,7 +408,8 @@ def test_surrender_bounty_confiscates_only_stolen_stacks_with_matching_item_id()
 def test_merchant_eligibility_and_unpriced_key_item_stock_guard():
     barter_cpp = (ROOT / "Source/TheCovertWeb/Private/Simulation/CWWorldSimulation_Barter.cpp").read_text(encoding="utf-8")
     ctrl_cpp = (ROOT / "Source/TheCovertWeb/Private/UI/CWTradeController.cpp").read_text(encoding="utf-8")
-    assert "if (!bHasTradeRole && !bHasCatalog)" in barter_cpp
+    assert "(bHasShopkeeperRole && (bHasCatalog || bHasTradableStock))" in barter_cpp
+    assert "(bIsFence && (bHasCatalog || bHasTradableStock))" in barter_cpp
     assert "ItemSpec->Rarity == ECWItemRarity::KeyItem && !bExplicitlyPriced" in barter_cpp
     assert "GetMerchantStockCount(MerchantID, Stack.ItemID)" in ctrl_cpp
     assert "GetMerchantStockCount(MerchantNPC->NPCID, ItemID)" in ctrl_cpp

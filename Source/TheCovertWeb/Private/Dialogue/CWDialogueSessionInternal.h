@@ -40,6 +40,21 @@ namespace CWDialogueHelper
 		return BestZoneID;
 	}
 
+	inline bool IsHostileLocked(const UCWWorldState* WS, const UCWContentRegistrySubsystem* Reg, const ACWNPCCharacter* NPC)
+	{
+		if (!NPC)
+		{
+			return true;
+		}
+		const int32 RelScore = WS ? WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
+		const FCWSceneNPCSpec* Spec = Reg ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
+		const bool bIsOutlaw = Spec && (
+			Spec->RoleTags.Contains(FName(TEXT("Role.Outlaw"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Fence"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Smuggler"))));
+		return RelScore < (bIsOutlaw ? -75 : -50) || NPC->IsCombatActive();
+	}
+
 	/**
 	 * 仅解析紧跟货币单位（银币/金币/铜币/钱/coin/coins/silver/gold）的整数金额，
 	 * 允许数字与货币单位之间存在中文量词（如 "20 枚银币" / "40 两银子"），
@@ -317,8 +332,30 @@ namespace CWDialogueHelper
 			OutMood = ECWEmotion::Defensive;
 			return false;
 		}
+		// 同步没收背包内赃物（杜绝花钱交罚金洗白赃物）
+		int32 ConfiscatedStacks = 0;
+		TMap<FName, int32> StolenToRemove;
+		if (const FCWItemStackContainer* Inv = GM->WorldState->GetContainers().Find(FName(TEXT("Player_Inventory"))))
+		{
+			for (const FCWItemStack& Stack : Inv->Stacks)
+			{
+				if (Stack.Count > 0 && Stack.bIsStolen && Stack.ItemID != FName(TEXT("Item_PlayerCoins")))
+				{
+					StolenToRemove.FindOrAdd(Stack.ItemID) += Stack.Count;
+				}
+			}
+		}
+		for (const TPair<FName, int32>& Pair : StolenToRemove)
+		{
+			if (GM->WorldSimulation->RemoveItemStack(FName(TEXT("Player_Inventory")), Pair.Key, Pair.Value, /*bStolenOnly=*/true))
+			{
+				++ConfiscatedStacks;
+			}
+		}
 		GM->WorldSimulation->ClearBounty(FName(TEXT("Player")));
-		OutLine = FString::Printf(TEXT("收到 %d 枚银币罚金，你的通缉与悬赏已正式撤销，往后安分守己。"), Bounty);
+		OutLine = (ConfiscatedStacks > 0)
+			? FString::Printf(TEXT("收到 %d 枚银币罚金，并依法没收赃物%d项。你的通缉与悬赏已正式撤销，往后安分守己。"), Bounty, ConfiscatedStacks)
+			: FString::Printf(TEXT("收到 %d 枚银币罚金，你的通缉与悬赏已正式撤销，往后安分守己。"), Bounty);
 		OutMood = ECWEmotion::Calm;
 		return true;
 	}
@@ -330,8 +367,10 @@ namespace CWDialogueHelper
 		FString& OutLine,
 		ECWEmotion& OutMood)
 	{
-		if (!GM || !GM->WorldState || !GM->WorldSimulation || !NPC)
+		if (!GM || !GM->WorldState || !GM->WorldSimulation || !NPC || !IsNPCAuthorityRole(Reg, NPC->RoleTags))
 		{
+			OutLine = TEXT("这里办不了自首销案手续。");
+			OutMood = ECWEmotion::Defensive;
 			return false;
 		}
 		const FName PlayerID(TEXT("Player"));

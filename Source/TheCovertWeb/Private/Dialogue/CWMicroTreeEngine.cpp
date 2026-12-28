@@ -593,10 +593,11 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 {
 	static const TCHAR* ForbiddenPromises[] = {
 		TEXT("以后打八折"), TEXT("以后给你打折"), TEXT("下次打折"), TEXT("全场八折"),
-		TEXT("午夜来找我"), TEXT("半夜来找我"), TEXT("明天再给你"), TEXT("改天再给你"),
+		TEXT("午夜来找我"), TEXT("半夜来找我"), TEXT("三更天去"), TEXT("三更来找我"),
+		TEXT("明天再给你"), TEXT("改天再给你"), TEXT("下回请你"), TEXT("下月发饷"), TEXT("一并结清"),
 		TEXT("日后必有重谢"), TEXT("以后再来领"),
 		TEXT("这就派人去抓"), TEXT("马上派人去抓"), TEXT("立刻派人去抓"), TEXT("我这就派人"),
-		TEXT("回头派人"), TEXT("马上就去办"), TEXT("我立刻让人")
+		TEXT("下令拿办"), TEXT("今晚换防"), TEXT("回头派人"), TEXT("马上就去办"), TEXT("我立刻让人")
 	};
 	for (const TCHAR* Phrase : ForbiddenPromises)
 	{
@@ -607,27 +608,33 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 	}
 
 	// 结构化时间延期 + 未来回馈/行动空头支票拦截（跨措辞泛化）
-	static const TCHAR* DeferredTimeMarkers[] = {
-		TEXT("日后"), TEXT("改日"), TEXT("改天"), TEXT("回头"), TEXT("下次"),
-		TEXT("以后"), TEXT("稍后"), TEXT("明天"), TEXT("明儿"), TEXT("来日"),
-		TEXT("过两天"), TEXT("晚些"), TEXT("待风头"), TEXT("有空再")
-	};
-	static const TCHAR* DeferredRewardMarkers[] = {
-		TEXT("打折"), TEXT("让利"), TEXT("优惠"), TEXT("便宜"), TEXT("报答"),
-		TEXT("重谢"), TEXT("补偿"), TEXT("厚礼"), TEXT("分你"), TEXT("补给"),
-		TEXT("奉上"), TEXT("算你"), TEXT("还你"), TEXT("再给你"), TEXT("再来领"),
-		TEXT("再商量"), TEXT("再谈")
-	};
-	bool bHasTimeMarker = false;
-	for (const TCHAR* T : DeferredTimeMarkers)
+	// 排除明确威胁/拒绝语境（如“以后别提……否则算你同谋”“待风头过去再谈”）
+	const bool bIsRefusalOrThreat =
+		Text.Contains(TEXT("别提")) || Text.Contains(TEXT("同谋")) || Text.Contains(TEXT("否则")) ||
+		Text.Contains(TEXT("过去再谈")) || Text.Contains(TEXT("再商量封条"));
+	if (!bIsRefusalOrThreat)
 	{
-		if (Text.Contains(T)) { bHasTimeMarker = true; break; }
-	}
-	if (bHasTimeMarker)
-	{
-		for (const TCHAR* R : DeferredRewardMarkers)
+		static const TCHAR* DeferredTimeMarkers[] = {
+			TEXT("日后"), TEXT("改日"), TEXT("改天"), TEXT("回头"), TEXT("下次"), TEXT("下回"),
+			TEXT("下月"), TEXT("以后"), TEXT("稍后"), TEXT("明天"), TEXT("明儿"), TEXT("来日"),
+			TEXT("过两天"), TEXT("晚些"), TEXT("有空再")
+		};
+		static const TCHAR* DeferredRewardMarkers[] = {
+			TEXT("打折"), TEXT("让利"), TEXT("优惠"), TEXT("便宜"), TEXT("报答"),
+			TEXT("重谢"), TEXT("补偿"), TEXT("厚礼"), TEXT("分你"), TEXT("补给"),
+			TEXT("奉上"), TEXT("再给你"), TEXT("再来领"), TEXT("结清")
+		};
+		bool bHasTimeMarker = false;
+		for (const TCHAR* T : DeferredTimeMarkers)
 		{
-			if (Text.Contains(R)) { return true; }
+			if (Text.Contains(T)) { bHasTimeMarker = true; break; }
+		}
+		if (bHasTimeMarker)
+		{
+			for (const TCHAR* R : DeferredRewardMarkers)
+			{
+				if (Text.Contains(R)) { return true; }
+			}
 		}
 	}
 	return false;
@@ -638,8 +645,8 @@ bool FCWMicroTreeEngine::ContainsHollowMetaReply(const FString& Text)
 	static const TCHAR* HollowPatterns[] = {
 		TEXT("你想打听什么"), TEXT("只要我知道的都可以告诉你"), TEXT("我知道的都可以告诉你"),
 		TEXT("你想问什么我都告诉你"), TEXT("有什么想问的尽管问"), TEXT("你问吧，我都会答复"),
-		TEXT("知无不言"), TEXT("但说无妨"), TEXT("有话直说"), TEXT("洗耳恭听"),
-		TEXT("不妨直说"), TEXT("尽可直言"), TEXT("尽管开口"), TEXT("愿闻其详")
+		TEXT("知无不言"), TEXT("但说无妨"), TEXT("洗耳恭听"),
+		TEXT("尽可直言"), TEXT("尽管开口"), TEXT("尽管跟我讲"), TEXT("尽管说出来"), TEXT("愿闻其详")
 	};
 	for (const TCHAR* Phrase : HollowPatterns)
 	{
@@ -1121,7 +1128,9 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 	{
 		for (const CWDialogueHelper::FCWItemHandoffInfo& H : CWDialogueHelper::ResolveAllActiveItemHandoffs(WS, Reg, NPC->NPCID, MyFaction))
 		{
-			if (!H.bConcealed && !H.bSpeakerIsAdverseToHandoff)
+			const FCWContentItemSpec* HSpec = Reg->FindItemSpec(H.ItemID);
+			const bool bIsContraband = HSpec && HSpec->bContraband;
+			if (!H.bConcealed && !bIsContraband && !H.bSpeakerIsAdverseToHandoff)
 			{
 				OvertItemsArr.Add(MakeShared<FJsonValueString>(H.ItemDisplayName));
 			}
@@ -1194,6 +1203,11 @@ bool FCWMicroTreeEngine::VerifyChannel1OpeningResponse(
 	if (ContainsForbiddenFuturePromise(Line))
 	{
 		OutRejectReason = TEXT("channel1_forbidden_future_promise");
+		return false;
+	}
+	if (ContainsHollowMetaReply(Line))
+	{
+		OutRejectReason = TEXT("channel1_hollow_meta_reply");
 		return false;
 	}
 	for (const FString& SecretName : ConcealedItemDisplayNames)
@@ -1668,12 +1682,17 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 				RObj->TryGetStringField(TEXT("mood"), RMood);
 				RObj->TryGetBoolField(TEXT("b_is_exit"), RecOpt.bIsExit);
 				FString RReqItem;
+				bool bInvalidReqItem = false;
 				if (RObj->TryGetStringField(TEXT("required_item_id"), RReqItem) && !RReqItem.IsEmpty())
 				{
 					const FName ReqItemName(*RReqItem);
 					if (Allowlist.RelevantPlayerItems.Contains(ReqItemName) || Allowlist.AllowedItemOrKeyIDs.Contains(ReqItemName))
 					{
 						RecOpt.RequiredItemID = ReqItemName;
+					}
+					else
+					{
+						bInvalidReqItem = true;
 					}
 				}
 				int32 RMinCoins = 0;
@@ -1685,11 +1704,13 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 				RecOpt.PlayerText = ClampPlayerOptionText(RText);
 				RecOpt.NPCResponse = RResp.TrimStartAndEnd();
 				RecOpt.Mood = ParseEmotion(RMood);
-				if (RecOpt.PlayerText.IsEmpty() ||
+				if (bInvalidReqItem ||
+					RecOpt.PlayerText.IsEmpty() ||
 					CWDialogueHelper::ContainsInternalIdentifierToken(RecOpt.PlayerText) ||
 					CWDialogueHelper::ContainsInternalIdentifierToken(RecOpt.NPCResponse) ||
 					ContainsForbiddenFuturePromise(RecOpt.PlayerText) ||
-					ContainsForbiddenFuturePromise(RecOpt.NPCResponse))
+					ContainsForbiddenFuturePromise(RecOpt.NPCResponse) ||
+					ContainsHollowMetaReply(RecOpt.NPCResponse))
 				{
 					continue;
 				}
@@ -1710,7 +1731,7 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 						RecOpt.Effects.Add(MoveTemp(Clamped));
 					}
 				}
-				if (bRecEffOk && RecOpt.Effects.Num() > 0)
+				if (bRecEffOk && (RecOpt.Effects.Num() > 0 || RecOpt.RequiredMinCoins > 0))
 				{
 					FString RecEconErr;
 					if (!CWMicroTreeDetail::ValidateEffectListEconomics(
@@ -1809,7 +1830,24 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			else if (Eff.TargetID == FName(TEXT("Player")))
 			{
 				const FName SrcPocket = NPC->GetPocketContainerID();
-				if (WS->GetItemCount(SrcPocket, Eff.ItemOrKeyID) >= Qty)
+				const int32 PocketCount = WS->GetItemCount(SrcPocket, Eff.ItemOrKeyID);
+				int32 DeliveredQty = Qty;
+				if (bIsCoins)
+				{
+					// 严禁 NPC 凭空造币：最多只支付对方口袋实际持有的银币
+					DeliveredQty = FMath::Min(Qty, PocketCount);
+					if (DeliveredQty <= 0)
+					{
+						OutFailReason = TEXT("对方手头银币不足，拿不出这笔钱。");
+						return false;
+					}
+					if (!Sim->MoveItem(SrcPocket, PlayerInv, Eff.ItemOrKeyID, DeliveredQty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
+					{
+						OutFailReason = TEXT("银币交割未成功。");
+						return false;
+					}
+				}
+				else if (PocketCount >= Qty)
 				{
 					Sim->MoveItem(SrcPocket, PlayerInv, Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true);
 				}
@@ -1825,8 +1863,8 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 					Sim->AddItemStack(PlayerInv, FCWItemStack(Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")), Weight, Value));
 				}
 				ReceiptParts.Add(bIsCoins
-					? FString::Printf(TEXT("获得 %d 银币"), Qty)
-					: (Qty > 1 ? FString::Printf(TEXT("获得 %s×%d"), *ItemDisp, Qty) : FString::Printf(TEXT("获得 %s"), *ItemDisp)));
+					? FString::Printf(TEXT("获得 %d 银币"), DeliveredQty)
+					: (DeliveredQty > 1 ? FString::Printf(TEXT("获得 %s×%d"), *ItemDisp, DeliveredQty) : FString::Printf(TEXT("获得 %s"), *ItemDisp)));
 			}
 			break;
 		}

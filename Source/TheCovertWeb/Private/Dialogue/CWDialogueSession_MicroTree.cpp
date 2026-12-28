@@ -207,13 +207,12 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 	UE_LOG(LogCW, Display, TEXT("[MicroTree] 执行抽屉 4 拍板失败 NPC=%s Node=%s Check=%s RecoveryCount=%d"),
 		*NPC->NPCID.ToString(), *NodeCopy.NodeID.ToString(), *CheckBanner, NodeCopy.OnFailRecoveryOptions.Num());
 
+	// 检定失败即刻消耗父节点，彻底杜绝退出重开无限重掷；挽回子菜单按 ParentNodeID 仍可在当前会话 0ms 执行
+	Cog->MarkMicroTreeNodeConsumed(NodeCopy.NodeID);
+	ChoicesTaken.Add(Choice.ChoiceID);
 	if (NodeCopy.OnFailRecoveryOptions.Num() > 0)
 	{
 		PushMenuLevel(FName(*FString::Printf(TEXT("Recovery_%s"), *NodeCopy.NodeID.ToString())));
-	}
-	else
-	{
-		Cog->MarkMicroTreeNodeConsumed(NodeCopy.NodeID);
 	}
 	return true;
 }

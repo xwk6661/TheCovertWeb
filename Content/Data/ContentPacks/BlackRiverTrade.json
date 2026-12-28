@@ -21,7 +21,7 @@
       3600
     ]
   },
-  "StartingCoins": 80,
+  "StartingCoins": 100,
   "CrisisSeconds": 0,
   "WorldTruth": {
     "Truth.Herbs.Destroyed": "false",
@@ -1180,7 +1180,10 @@
       "TimelessPersona": "精明圆滑的行商盟掌柜，言语客气却寸利必争；重货款与商誉，愿用银钱或消息换取安稳通路。",
       "NegotiableGrants": [
         "Item_MediationAccord"
-      ]
+      ],
+      "ItemOrServiceCoinCost": {
+        "Item_CaravanManifest": 40
+      }
     },
     {
       "NPCID": "NPC_HerbalistSera",
@@ -2590,9 +2593,6 @@
           "RelatedQuestID": "Q1_TradeDispute"
         }
       ],
-      "ItemOrServiceCoinCost": {
-        "Item_TradeCharter": 50
-      },
       "NegotiableGrants": [
         "Item_TradeCharter",
         "Gate_RiverBridge"
@@ -3894,7 +3894,7 @@
       "MilestoneFactID": "Fact.Milestone.BlackRiverCleared",
       "MilestoneFactText": "突破黑河商路封锁",
       "OnOpenTruthKey": "Truth.GateUnlocked.Gate_RiverBridge",
-      "InspectionLead": "横跨黑河的铁闸门紧闭，必须凭领主商路特许状放行。",
+      "InspectionLead": "横跨黑河的铁闸门紧闭，必须凭领主商路特许状或商路联名调解书放行。",
       "OwnerID": "NPC_CaptainVance"
     },
     {
@@ -4491,7 +4491,7 @@
               "ImmediateNPCReaction": "既已立字认税并愿接受核验，本官便按规矩启闸放行。来人，拉开吊桥铁闸！",
               "bOneShot": true,
               "RequiredSkillName": "Speech",
-              "SkillCheckDC": 20,
+              "SkillCheckDC": 25,
               "RequiredItemOrFactID": "Item_MediationAccord"
             }
           ]
@@ -4834,7 +4834,13 @@
             }
           ]
         }
-      ]
+      ],
+      "FailedNPCStakeHints": {
+        "NPC_HerbalistSera": "清热草药没能及时送达病棚，药材缺口已演变成麻烦，如今只能勉力维持煎药。",
+        "NPC_ApprenticeLina": "药棚终究没等来救命草药，师父眉头紧锁，我也跟着提心吊胆。",
+        "NPC_MerchantOrin": "草药的事最终闹僵了，商队这趟声誉和生意都受了牵连。",
+        "NPC_DockBossMaren": "药棚缺药已成定局，南岸趁机收紧水路药材的要价，不再轻易松口。"
+      }
     },
     {
       "QuestID": "Q3_SmugglerUndercurrent",
@@ -6367,6 +6373,11 @@
           "EffectType": "RemoveItem",
           "TargetID": "Item_DockBribeNote",
           "IntValue": 1
+        },
+        {
+          "EffectType": "ModifyFactionReputation",
+          "TargetID": "Faction.RiverGuild",
+          "IntValue": -15
         }
       ]
     },
@@ -6389,6 +6400,11 @@
           "EffectType": "RemoveItem",
           "TargetID": "Item_TaxSealCopy",
           "IntValue": 1
+        },
+        {
+          "EffectType": "ModifyFactionReputation",
+          "TargetID": "Faction.RiverGuild",
+          "IntValue": -15
         }
       ]
     },

@@ -149,6 +149,10 @@ def test_blackriver_clerk_hale_is_authority_without_inspect_verb() -> None:
             "must be non-empty",
         ),
         (
+            lambda p: p["QuestFrames"][0].__setitem__("FailedNPCStakeHints", {"NPC_Missing": "Hint"}),
+            "unknown NPC or faction",
+        ),
+        (
             lambda p: (
                 p["QuestFrames"][0]["Objectives"][0]["InteractionHooks"][0]["InvalidationPredicateGroups"][0][
                     "Predicates"
@@ -278,7 +282,7 @@ def test_blackriver_core_entities_and_quests_complete() -> None:
         )
     )
     assert pack["PackID"] == "BlackRiverTrade"
-    assert pack["StartingCoins"] == 80
+    assert pack["StartingCoins"] == 100
     assert len(pack["NPCs"]) == 12
     assert len(pack["Props"]) == 10
     assert len(pack["Zones"]) == 5
@@ -461,9 +465,16 @@ def test_blackriver_post_resolution_dialogue_stakes_beliefs_and_item_rules() -> 
             f"{quest['QuestID']} missing ResolvedNPCStakeHints for {sorted(stake_keys - resolved_hints.keys())}"
         )
         assert all(isinstance(v, str) and v.strip() for v in resolved_hints.values())
+        failed_hints = quest.get("FailedNPCStakeHints") or {}
+        if failed_hints:
+            assert stake_keys.issubset(failed_hints.keys()), (
+                f"{quest['QuestID']} missing FailedNPCStakeHints for {sorted(stake_keys - failed_hints.keys())}"
+            )
+            assert all(isinstance(v, str) and v.strip() for v in failed_hints.values())
 
     # 2. Stale shortage beliefs are cleared declaratively on Q2 resolution
     q2 = next(q for q in pack["QuestFrames"] if q["QuestID"] == "Q2_HerbShortage")
+    assert set(q2["FailedNPCStakeHints"]) >= {"NPC_HerbalistSera", "NPC_DockBossMaren"}
     q2_updates = {(u["NPCID"], u["BeliefKey"], u.get("Value", "false")) for u in q2.get("BeliefUpdatesOnResolve", [])}
     assert ("NPC_HerbalistSera", "Belief.Sera.NeedsHerbs", "false") in q2_updates
     assert ("NPC_HerbalistSera", "Belief.Sera.SupplyCritical", "false") in q2_updates
@@ -527,6 +538,10 @@ def test_blackriver_post_resolution_dialogue_stakes_beliefs_and_item_rules() -> 
     bad_resolved_hint = copy.deepcopy(pack)
     bad_resolved_hint["QuestFrames"][0]["ResolvedNPCStakeHints"]["NPC_Ghost"] = "ok"
     assert not contracts.validate_content_pack(bad_resolved_hint).ok
+
+    bad_failed_hint = copy.deepcopy(pack)
+    bad_failed_hint["QuestFrames"][1]["FailedNPCStakeHints"]["NPC_Ghost"] = "ok"
+    assert not contracts.validate_content_pack(bad_failed_hint).ok
 
     bad_belief = copy.deepcopy(pack)
     bad_belief["QuestFrames"][0]["BeliefUpdatesOnResolve"].append({"NPCID": "NPC_Ghost", "BeliefKey": ""})
