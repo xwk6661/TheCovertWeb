@@ -129,6 +129,10 @@ void UCWNPCCombatLibrary::ReceiveDamage(ACWNPCCharacter* NPC, float DamageAmount
 
 	if (NPC->SpecialStats && NPC->SpecialStats->IsDead())
 	{
+		if (Attacker)
+		{
+			NPC->CombatTarget = Attacker;
+		}
 		NPC->Die();
 		return;
 	}
@@ -316,7 +320,19 @@ void UCWNPCCombatLibrary::Die(ACWNPCCharacter* NPC)
 			}
 			if (GM->WorldSimulation)
 			{
-				GM->WorldSimulation->MarkEntityDead(NPC->NPCID);
+				FName KillerID = NAME_None;
+				if (AActor* KillerActor = NPC->CombatTarget.Get())
+				{
+					if (const ACWNPCCharacter* KillerNPC = Cast<ACWNPCCharacter>(KillerActor))
+					{
+						KillerID = KillerNPC->NPCID;
+					}
+					else if (Cast<ACWCharacter>(KillerActor))
+					{
+						KillerID = FName(TEXT("Player"));
+					}
+				}
+				GM->WorldSimulation->MarkEntityDead(NPC->NPCID, KillerID);
 			}
 			if (GM->WorldState && GM->WorldSimulation)
 			{

@@ -370,14 +370,12 @@ FString UCWTextAssembler::QueryContextualRuleLine(
 	const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this);
 	const FCWSceneNPCSpec* NSpec = Registry ? Registry->FindNPCSpec(NPCID) : nullptr;
 
-	const bool bIsOutlawSpeaker = NSpec && (
-		NSpec->RoleTags.Contains(FName(TEXT("Role.Outlaw"))) ||
-		NSpec->RoleTags.Contains(FName(TEXT("Role.Fence"))) ||
-		NSpec->RoleTags.Contains(FName(TEXT("Role.Smuggler"))));
-	const int32 HostileThreshold = bIsOutlawSpeaker ? -75 : -50;
+	const bool bIsHostileRelation = Registry
+		? Registry->IsRelationHostileForNPC(NPCID, RelationScore)
+		: (RelationScore <= -50);
 	const FString EffectiveTag = !ContextTag.IsEmpty()
 		? ContextTag
-		: (RelationScore < HostileThreshold ? TEXT("Greeting_Hostile")
+		: (bIsHostileRelation ? TEXT("Greeting_Hostile")
 		: (RelationScore <= -10 ? TEXT("Greeting_Suspicious") : TEXT("Greeting_Default")));
 
 	TArray<FCWDialogueRuleRow> DynamicRows;

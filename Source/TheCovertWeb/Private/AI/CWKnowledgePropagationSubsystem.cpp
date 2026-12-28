@@ -138,9 +138,12 @@ FCWStructuredPredicate UCWKnowledgePropagationSubsystem::ResolveDefaultPredicate
 
 FVector UCWKnowledgePropagationSubsystem::ResolveEventWorldLocation(const FCWWorldEvent& Event) const
 {
-	if (const ACWNPCCharacter* TargetNPC = FindNPCByID(Event.TargetID))
+	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
 	{
-		return TargetNPC->GetActorLocation();
+		if (const ACWNPCCharacter* TargetNPC = Spatial->FindNPCByID(Event.TargetID, /*bAliveOnly=*/false))
+		{
+			return TargetNPC->GetActorLocation();
+		}
 	}
 	if (Event.InstigatorID == FName(TEXT("Player")))
 	{
@@ -756,6 +759,10 @@ bool UCWKnowledgePropagationSubsystem::RecordWitnessedStimulus(
 				*Authority->NPCID.ToString(),
 				*BeliefKey.ToString());
 		}
+	}
+	else if (BoundSimulation.IsValid())
+	{
+		Mem.bDispatchedReport = true;
 	}
 
 	if (RumorPolicy == ECWRumorStrategy::Truthful)

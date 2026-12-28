@@ -98,11 +98,11 @@ def test_hostility_thresholds_are_uniform_across_greeting_choices_and_trade() ->
     choices = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     barter = read("Source/TheCovertWeb/Private/Simulation/CWWorldSimulation_Barter.cpp")
 
-    assert "return RelScore < (bIsOutlaw ? -75 : -50) || NPC->IsCombatActive();" in internal
+    assert "Reg->IsRelationHostileForNPC(NPC->NPCID, RelScore)" in internal
+    assert "return bRelHostile || NPC->IsCombatActive();" in internal
     assert "CWDialogueHelper::IsHostileLocked(GM->WorldState, UCWContentRegistrySubsystem::Get(NPC), NPC)" in session
-    assert "const int32 HostileThreshold = bIsOutlawSpeaker ? -75 : -50;" in assembler
-    assert "RelationScore < HostileThreshold" in assembler
-    assert "const int32 MinAllowedRelation = bIsFence ? -75 : -50;" in barter
+    assert "Registry->IsRelationHostileForNPC(NPCID, RelationScore)" in assembler
+    assert "Reg->IsRelationHostileForNPC(MerchantNPCID, Relation)" in barter
 
     assert choices.count("CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)") == 4
     assert "if (!bHostileLocked && !bUseTopicDirectory && QuestWeb && WS)" in choices

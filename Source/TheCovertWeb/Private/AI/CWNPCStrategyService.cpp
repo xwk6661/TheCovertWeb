@@ -334,9 +334,11 @@ float UCWNPCStrategyService::EvaluateEventSalience(const FCWWorldEvent& Event)
 			double NewVal = 0.0;
 			if (RelObj->TryGetNumberField(TEXT("Old"), OldVal) && RelObj->TryGetNumberField(TEXT("New"), NewVal))
 			{
-				auto ResolveTier = [](int32 Score) -> int32
+				const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get();
+				const int32 HostileThreshold = Reg ? Reg->GetHostileRelationThreshold(Event.InstigatorID) : -50;
+				auto ResolveTier = [HostileThreshold](int32 Score) -> int32
 				{
-					if (Score <= -50) { return -2; }
+					if (Score <= HostileThreshold) { return -2; }
 					if (Score <= -10) { return -1; }
 					if (Score >= 20)  { return 1; }
 					return 0;

@@ -524,7 +524,9 @@ bool UCWDialogueSession::ExecuteDealTerms(
 	const FCWDealProposal EffectiveProposal = SessionDealProposal.IsValidProposal() ? SessionDealProposal : (Cog ? Cog->ActiveDealProposal : FCWDealProposal());
 	const int32 AgreedCost = Choice.EffectiveCoinCost;
 	const FName PlayerInv(TEXT("Player_Inventory"));
-
+	const bool bPaysCoins = AgreedCost > 0 || EffectiveProposal.PlayerGives.ContainsByPredicate([](const FCWContentInteractionEffect& E) { return E.KeyOrItemID == FName(TEXT("Item_PlayerCoins")) || E.TargetID == FName(TEXT("Item_PlayerCoins")); });
+	FString DealTradeReject;
+	if (bPaysCoins && CWDialogueHelper::IsBarterMerchantNPC(Reg, NPC->NPCID) && !GM->WorldSimulation->CanMerchantTradeWithPlayer(NPC->NPCID, DealTradeReject)) { OutLine = DealTradeReject; OutMood = ECWEmotion::Hostile; return true; }
 	bool bDealSettled = true;
 	const bool bIsFreeGift = EffectiveProposal.IsValidProposal() && EffectiveProposal.PlayerGives.Num() == 0;
 	if (EffectiveProposal.IsValidProposal())

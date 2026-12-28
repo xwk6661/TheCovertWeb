@@ -725,13 +725,13 @@ bool UCWWorldSimulation::TransferAllContainerItems(FName SourceContainerID, FNam
 	return true;
 }
 
-void UCWWorldSimulation::MarkEntityDead(FName TargetID)
+void UCWWorldSimulation::MarkEntityDead(FName TargetID, FName KillerID)
 {
 	if (AuthoritativeState && !TargetID.IsNone() && !AuthoritativeState->IsEntityDead(TargetID))
 	{
 		CancelPendingWitnessReportsByWitness(TargetID);
 		AuthoritativeState->MarkEntityDead(TargetID);
-		EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Death"), false), NAME_None, TargetID, TEXT("{\"Status\":\"Killed\"}"));
+		EmitEvent(FGameplayTag::RequestGameplayTag(TEXT("Act.Combat.Death"), false), KillerID, TargetID, TEXT("{\"Status\":\"Killed\"}"));
 	}
 }
 

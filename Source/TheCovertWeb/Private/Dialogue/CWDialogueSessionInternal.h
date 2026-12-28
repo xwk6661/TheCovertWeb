@@ -47,12 +47,8 @@ namespace CWDialogueHelper
 			return true;
 		}
 		const int32 RelScore = WS ? WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
-		const FCWSceneNPCSpec* Spec = Reg ? Reg->FindNPCSpec(NPC->NPCID) : nullptr;
-		const bool bIsOutlaw = Spec && (
-			Spec->RoleTags.Contains(FName(TEXT("Role.Outlaw"))) ||
-			Spec->RoleTags.Contains(FName(TEXT("Role.Fence"))) ||
-			Spec->RoleTags.Contains(FName(TEXT("Role.Smuggler"))));
-		return RelScore < (bIsOutlaw ? -75 : -50) || NPC->IsCombatActive();
+		const bool bRelHostile = Reg ? Reg->IsRelationHostileForNPC(NPC->NPCID, RelScore) : (RelScore <= -50);
+		return bRelHostile || NPC->IsCombatActive();
 	}
 
 	inline bool IsBarterMerchantNPC(const UCWContentRegistrySubsystem* Reg, FName NPCID)

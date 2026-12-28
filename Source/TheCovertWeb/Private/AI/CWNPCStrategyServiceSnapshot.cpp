@@ -409,9 +409,13 @@ FCWCognitiveProposal UCWNPCStrategyService::EvaluateDeterministicUtilityPlan(con
 
 	const bool bIsAuthority = Snapshot.Capabilities.Contains(TEXT("Authority")) || Snapshot.Capabilities.Contains(TEXT("EnforceLaw"));
 
+	const UCWContentRegistrySubsystem* HostileReg = UCWContentRegistrySubsystem::Get();
 	for (const auto& RelPair : Snapshot.Relations)
 	{
-		if (RelPair.Value <= -50 && Snapshot.AllowedTargets.Contains(RelPair.Key) && Snapshot.AllowedGoals.Contains(ECWCognitiveGoal::EngageHostile))
+		const bool bHostileRel = HostileReg
+			? HostileReg->IsRelationHostileForNPC(Snapshot.NPCID, RelPair.Value)
+			: (RelPair.Value <= -50);
+		if (bHostileRel && Snapshot.AllowedTargets.Contains(RelPair.Key) && Snapshot.AllowedGoals.Contains(ECWCognitiveGoal::EngageHostile))
 		{
 			Out.Goal = ECWCognitiveGoal::EngageHostile;
 			Out.TargetID = RelPair.Key;

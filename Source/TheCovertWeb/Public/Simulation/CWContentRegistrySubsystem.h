@@ -100,6 +100,12 @@ public:
 	/** @brief [P2-5] 结构化权威判定：仅凭 RoleTag 权威标签表 + 派系能力位，无字符串兜底 */
 	bool IsAuthorityRole(FName RoleTag) const;
 
+	/** @brief [v12] 全仓唯一敌对关系阈值裁判（法外/销赃/走私角色 -75，其余 -50） */
+	int32 GetHostileRelationThreshold(FName NPCID) const;
+
+	/** @brief [v12] 全仓唯一敌对关系判定（关系值 <= 阈值即敌对，与目击命案扣 -50 严格对齐） */
+	bool IsRelationHostileForNPC(FName NPCID, int32 RelationScore) const;
+
 	/**
 	 * @brief [P2-5] 空安全静态入口：按 NPC 实体判定是否具备守卫/权威职能。
 	 *

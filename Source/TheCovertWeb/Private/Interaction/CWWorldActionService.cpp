@@ -683,32 +683,48 @@ bool UCWWorldActionService::ExecuteInteractionEffects(
 	};
 
 	TMap<FName, int32> PendingPlayerRemovals;
+	int32 PendingNPCCoinPayout = 0;
 	for (const FCWContentInteractionEffect& Eff : Effects)
 	{
-		if (Eff.EffectType != FName(TEXT("RemoveItem")))
-		{
-			continue;
-		}
 		const FName Target = ResolvePlaceholder(Eff.TargetID);
 		const FName KeyOrItem = ResolvePlaceholder(Eff.KeyOrItemID);
 		const FName EffectTarget = KeyOrItem.IsNone() ? Target : KeyOrItem;
-		if (EffectTarget.IsNone())
+		if (Eff.EffectType == FName(TEXT("RemoveItem")))
 		{
-			OutFailReason = TEXT("交割失败：RemoveItem 缺少物品标识。");
-			return false;
+			if (EffectTarget.IsNone())
+			{
+				OutFailReason = TEXT("交割失败：RemoveItem 缺少物品标识。");
+				return false;
+			}
+			int32 Quantity = FMath::Max(1, Eff.IntValue);
+			if (EffectTarget == FName(TEXT("Item_PlayerCoins")) && CoinCostOverride > 0)
+			{
+				Quantity = CoinCostOverride;
+			}
+			PendingPlayerRemovals.FindOrAdd(EffectTarget) += Quantity;
 		}
-		int32 Quantity = FMath::Max(1, Eff.IntValue);
-		if (EffectTarget == FName(TEXT("Item_PlayerCoins")) && CoinCostOverride > 0)
+		else if ((Eff.EffectType == FName(TEXT("GiveItem")) ||
+			Eff.EffectType == FName(TEXT("AddItem")) ||
+			Eff.EffectType == FName(TEXT("TransferItem"))) &&
+			EffectTarget == FName(TEXT("Item_PlayerCoins")) && !SelfID.IsNone())
 		{
-			Quantity = CoinCostOverride;
+			PendingNPCCoinPayout += FMath::Max(1, Eff.IntValue);
 		}
-		PendingPlayerRemovals.FindOrAdd(EffectTarget) += Quantity;
 	}
 	for (const TPair<FName, int32>& Pending : PendingPlayerRemovals)
 	{
 		if (GM->WorldState->GetItemCount(PlayerInvID, Pending.Key) < Pending.Value)
 		{
 			OutFailReason = FString::Printf(TEXT("交割失败：随身物品不足以支付 %s。"), *Pending.Key.ToString());
+			return false;
+		}
+	}
+	if (PendingNPCCoinPayout > 0 && !SelfID.IsNone())
+	{
+		const FName SrcPocket(*FString::Printf(TEXT("Pocket_%s"), *SelfID.ToString()));
+		if (GM->WorldState->GetItemCount(SrcPocket, FName(TEXT("Item_PlayerCoins"))) < PendingNPCCoinPayout)
+		{
+			OutFailReason = TEXT("对方手头银币不足，拿不出这笔钱。");
 			return false;
 		}
 	}

@@ -238,7 +238,7 @@ public:
 	 * 单写者将实体直接标记为阵亡
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Simulation|Combat")
-	void MarkEntityDead(FName TargetID);
+	void MarkEntityDead(FName TargetID, FName KillerID = NAME_None);
 
 	/**
 	 * 单写者登记或更新 Actor 增量位姿记录

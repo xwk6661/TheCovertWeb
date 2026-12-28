@@ -335,6 +335,29 @@ bool UCWContentRegistrySubsystem::IsContrabandItem(FName ItemID) const
 	return Props.Contains(ECWCausalProperty::Contraband) || Props.Contains(ECWCausalProperty::Toxic);
 }
 
+int32 UCWContentRegistrySubsystem::GetHostileRelationThreshold(FName NPCID) const
+{
+	if (const FCWSceneNPCSpec* Spec = NPCSpecs.Find(NPCID))
+	{
+		for (const FName& RoleTag : Spec->RoleTags)
+		{
+			const FString TagStr = RoleTag.ToString();
+			if (TagStr.Equals(TEXT("Role.Outlaw"), ESearchCase::IgnoreCase) ||
+				TagStr.Equals(TEXT("Role.Fence"), ESearchCase::IgnoreCase) ||
+				TagStr.Equals(TEXT("Role.Smuggler"), ESearchCase::IgnoreCase))
+			{
+				return -75;
+			}
+		}
+	}
+	return -50;
+}
+
+bool UCWContentRegistrySubsystem::IsRelationHostileForNPC(FName NPCID, int32 RelationScore) const
+{
+	return RelationScore <= GetHostileRelationThreshold(NPCID);
+}
+
 bool UCWContentRegistrySubsystem::IsAuthorityRole(FName RoleTag) const
 {
 	// [P2-5] 唯一权威入口：标签表 + 派系能力位。删除按 "Guard"/"Authority"/"Law" 子串猜身份的双轨兜底。

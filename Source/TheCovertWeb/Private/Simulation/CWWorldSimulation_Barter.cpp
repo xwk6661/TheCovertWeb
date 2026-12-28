@@ -5,7 +5,9 @@
 #include "Core/CWLog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Character/CWNPCCharacter.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
+#include "Simulation/CWSpatialRegistrySubsystem.h"
 
 namespace CWBarterDetail
 {
@@ -111,10 +113,25 @@ bool UCWWorldSimulation::CanMerchantTradeWithPlayer(FName MerchantNPCID, FString
 		return false;
 	}
 
+	if (const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		if (const ACWNPCCharacter* MerchantActor = Spatial->FindNPCByID(MerchantNPCID, false))
+		{
+			if (MerchantActor->IsCombatActive())
+			{
+				OutRejectReason = TEXT("对方正处于交战状态，拒绝交易。");
+				return false;
+			}
+		}
+	}
+
+	const UCWContentRegistrySubsystem* Reg = CWBarterDetail::GetContentRegistry(this);
 	const bool bIsFence = IsOutlawOrFenceMerchant(MerchantNPCID);
 	const int32 Relation = AuthoritativeState->GetRelation(MerchantNPCID, CWBarterDetail::PlayerID, 0);
-	const int32 MinAllowedRelation = bIsFence ? -75 : -50;
-	if (Relation < MinAllowedRelation)
+	const bool bRelHostile = Reg
+		? Reg->IsRelationHostileForNPC(MerchantNPCID, Relation)
+		: (Relation <= (bIsFence ? -75 : -50));
+	if (bRelHostile)
 	{
 		OutRejectReason = TEXT("对方与你关系过于恶劣，拒绝交易。");
 		return false;
@@ -126,8 +143,6 @@ bool UCWWorldSimulation::CanMerchantTradeWithPlayer(FName MerchantNPCID, FString
 		OutRejectReason = TEXT("你正处于通缉状态，守法商贩拒绝与你交易；可前往黑市或暗渡销赃者处交易。");
 		return false;
 	}
-
-	const UCWContentRegistrySubsystem* Reg = CWBarterDetail::GetContentRegistry(this);
 	const FCWSceneNPCSpec* Spec = Reg ? Reg->FindNPCSpec(MerchantNPCID) : nullptr;
 
 	bool bHasShopkeeperRole = false;

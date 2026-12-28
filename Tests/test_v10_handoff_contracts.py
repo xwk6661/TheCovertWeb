@@ -115,7 +115,7 @@ def test_barter_thresholds_contraband_fence_and_legacy_trade_guards() -> None:
     actions_cpp = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
     internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
 
-    assert "const int32 MinAllowedRelation = bIsFence ? -75 : -50;" in barter_cpp
+    assert "Reg->IsRelationHostileForNPC(MerchantNPCID, Relation)" in barter_cpp
     assert "-55" not in barter_cpp
     assert "ItemSpec->Rarity == ECWItemRarity::KeyItem && !(bIsFence && bIsContraband)" in barter_cpp
     assert "(bHasShopkeeperRole && (bHasCatalog || bHasTradableStock))" in barter_cpp
@@ -128,7 +128,7 @@ def test_barter_thresholds_contraband_fence_and_legacy_trade_guards() -> None:
     assert "CanMerchantTradeWithPlayer(NPC->NPCID, BarterRejectReason)" in actions_cpp
 
     assert "inline bool IsHostileLocked(" in internal_h
-    assert "RelScore < (bIsOutlaw ? -75 : -50)" in internal_h
+    assert "Reg->IsRelationHostileForNPC(NPC->NPCID, RelScore)" in internal_h
 
 
 def test_bounty_confiscates_stolen_goods_and_requires_authority() -> None:

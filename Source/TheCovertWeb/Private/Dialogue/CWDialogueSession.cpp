@@ -153,12 +153,18 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 		&& (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
 			|| Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient);
 
+	const bool bHostileLocked = CWDialogueHelper::IsHostileLocked(StartGM ? StartGM->WorldState : nullptr, StartReg, InNPC);
 	FString OpeningLine;
 	if (bWantedAuthority)
 	{
 		OpeningLine = StartReg
 			? StartReg->GetMetadataString(FName(TEXT("Dialogue.Wanted.AuthorityRefuse")), TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！"))
 			: TEXT("你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！");
+		ActiveTopicEmotion = ECWEmotion::Hostile;
+	}
+	else if (bHostileLocked)
+	{
+		OpeningLine = ResolveDynamicOpeningText();
 		ActiveTopicEmotion = ECWEmotion::Hostile;
 	}
 	else if (bHighPriorityEvent)
@@ -226,6 +232,7 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 	}
 
 	bool bMatchedConditionalGreeting = false;
+	bool bHostileGreeting = false;
 	FString RuleGreeting;
 	UWorld* World = NPC->GetWorld();
 	ACWGameModeBase* GM = World ? World->GetAuthGameMode<ACWGameModeBase>() : nullptr;
@@ -233,11 +240,15 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 	{
 		if (!GM->TextAssembler) { GM->TextAssembler = NewObject<UCWTextAssembler>(GM); }
 		const int32 Rel = GM->WorldState ? GM->WorldState->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
-		const bool bHostileGreeting = CWDialogueHelper::IsHostileLocked(GM->WorldState, UCWContentRegistrySubsystem::Get(NPC), NPC);
+		bHostileGreeting = CWDialogueHelper::IsHostileLocked(GM->WorldState, UCWContentRegistrySubsystem::Get(NPC), NPC);
 		const FString Tag = bHostileGreeting ? TEXT("Greeting_Hostile")
 			: ((Rel <= -10) ? TEXT("Greeting_Suspicious") : TEXT("Greeting_Default"));
 		RuleGreeting = CWDialogueHelper::QueryRuleLineSafe(
 			GM, NPC->NPCID, Tag, Rel, NPC->DialogueState, FString(), true, &bMatchedConditionalGreeting, GM->WorldState);
+	}
+	if (bHostileGreeting)
+	{
+		return !RuleGreeting.IsEmpty() ? RuleGreeting : TEXT("我们已经撕破脸了，没什么好谈的！");
 	}
 
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(NPC);

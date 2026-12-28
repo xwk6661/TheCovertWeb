@@ -1819,6 +1819,16 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 		OutFailReason = TEXT("对方手头银币不足，拿不出这笔钱。");
 		return false;
 	}
+	if (RequiredPlayerDeductions.Contains(FName(TEXT("Item_PlayerCoins"))) &&
+		CWDialogueHelper::IsBarterMerchantNPC(Reg, NPC->NPCID))
+	{
+		FString TradeReject;
+		if (!Sim->CanMerchantTradeWithPlayer(NPC->NPCID, TradeReject))
+		{
+			OutFailReason = TradeReject;
+			return false;
+		}
+	}
 
 	// 2. 按五类原子原语经单写者执行，并生成面向玩家的透明结算回执
 	TArray<FString> ReceiptParts;

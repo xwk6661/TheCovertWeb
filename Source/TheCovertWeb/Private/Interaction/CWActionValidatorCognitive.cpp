@@ -479,10 +479,15 @@ FCWCognitiveVerdict UCWActionValidator::ValidateCognitiveProposal(
 				break;
 			}
 		}
-		if (RelVal > -50 && !bWitnessedHeavyCrime)
+		const UCWContentRegistrySubsystem* HostileReg = UCWContentRegistrySubsystem::Get();
+		const int32 HostileThreshold = HostileReg ? HostileReg->GetHostileRelationThreshold(Snapshot.NPCID) : -50;
+		const bool bRelHostile = HostileReg
+			? HostileReg->IsRelationHostileForNPC(Snapshot.NPCID, RelVal)
+			: (RelVal <= HostileThreshold);
+		if (!bRelHostile && !bWitnessedHeavyCrime)
 		{
 			Verdict.RejectReason = ECWCognitiveRejectReason::HardGateUnauthorized;
-			Verdict.RejectDetail = FString::Printf(TEXT("关系值 %d > -50 且无重罪直接目击，禁止 EngageHostile"), RelVal);
+			Verdict.RejectDetail = FString::Printf(TEXT("关系值 %d > %d 且无重罪直接目击，禁止 EngageHostile"), RelVal, HostileThreshold);
 			Verdict.Proposal = Proposal;
 			return Verdict;
 		}
