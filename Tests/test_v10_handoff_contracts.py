@@ -20,7 +20,7 @@ def load_pack() -> dict:
 
 def test_starting_coins_and_merchant_roster_cleanup() -> None:
     pack = load_pack()
-    assert pack["StartingCoins"] == 100
+    assert pack["StartingCoins"] == 120
 
     npcs = {npc["NPCID"]: npc for npc in pack["NPCs"]}
     assert "ItemOrServiceCoinCost" not in npcs["NPC_ClerkHale"]
@@ -58,7 +58,7 @@ def test_gate_quest_and_faction_data_updates() -> None:
                 walk(value)
 
     walk(pack)
-    assert [hook["SkillCheckDC"] for hook in hooks] == [25]
+    assert [hook["SkillCheckDC"] for hook in hooks] == [50]
 
     rules = {rule["RuleID"]: rule for rule in pack["InteractionRules"]}
     for rule_id in ("Rule_Vance_ExposeHale", "Rule_Vance_ExposeHaleSeal"):
@@ -124,7 +124,7 @@ def test_barter_thresholds_contraband_fence_and_legacy_trade_guards() -> None:
     assert '#include "Simulation/CWWorldSimulation.h"' in choices_cpp
     assert "!bHasBarterShop" in choices_cpp
     assert "&& !CWDialogueHelper::IsPlayerWanted(WS)" in choices_cpp
-    assert choices_cpp.count("CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)") == 3
+    assert choices_cpp.count("CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)") == 4
     assert "CanMerchantTradeWithPlayer(NPC->NPCID, BarterRejectReason)" in actions_cpp
 
     assert "inline bool IsHostileLocked(" in internal_h

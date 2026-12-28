@@ -526,6 +526,7 @@ bool UCWContentRegistrySubsystem::IsPropagatableEventTag(const FGameplayTag& Eve
 	}
 	return TagStr.StartsWith(TEXT("Act.Crime")) ||
 		TagStr.StartsWith(TEXT("Act.Combat.Eliminated")) ||
+		TagStr.StartsWith(TEXT("Act.Combat.Death")) ||
 		TagStr.StartsWith(TEXT("Act.Item.Planted"));
 }
 

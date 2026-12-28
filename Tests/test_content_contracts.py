@@ -282,7 +282,7 @@ def test_blackriver_core_entities_and_quests_complete() -> None:
         )
     )
     assert pack["PackID"] == "BlackRiverTrade"
-    assert pack["StartingCoins"] == 100
+    assert pack["StartingCoins"] == 120
     assert len(pack["NPCs"]) == 12
     assert len(pack["Props"]) == 10
     assert len(pack["Zones"]) == 5

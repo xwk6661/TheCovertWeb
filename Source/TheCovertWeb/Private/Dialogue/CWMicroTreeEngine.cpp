@@ -597,7 +597,8 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 		TEXT("明天再给你"), TEXT("改天再给你"), TEXT("下回请你"), TEXT("下月发饷"), TEXT("一并结清"),
 		TEXT("日后必有重谢"), TEXT("以后再来领"),
 		TEXT("这就派人去抓"), TEXT("马上派人去抓"), TEXT("立刻派人去抓"), TEXT("我这就派人"),
-		TEXT("下令拿办"), TEXT("今晚换防"), TEXT("回头派人"), TEXT("马上就去办"), TEXT("我立刻让人")
+		TEXT("下令拿办"), TEXT("今晚换防"), TEXT("回头派人"), TEXT("马上就去办"), TEXT("我立刻让人"),
+		TEXT("叫人去抓"), TEXT("叫人去拿"), TEXT("派人拿下")
 	};
 	for (const TCHAR* Phrase : ForbiddenPromises)
 	{
@@ -611,18 +612,20 @@ bool FCWMicroTreeEngine::ContainsForbiddenFuturePromise(const FString& Text)
 	// 排除明确威胁/拒绝语境（如“以后别提……否则算你同谋”“待风头过去再谈”）
 	const bool bIsRefusalOrThreat =
 		Text.Contains(TEXT("别提")) || Text.Contains(TEXT("同谋")) || Text.Contains(TEXT("否则")) ||
-		Text.Contains(TEXT("过去再谈")) || Text.Contains(TEXT("再商量封条"));
+		Text.Contains(TEXT("过去再谈")) || Text.Contains(TEXT("再商量封条")) ||
+		Text.Contains(TEXT("别来找我")) || Text.Contains(TEXT("不打折"));
 	if (!bIsRefusalOrThreat)
 	{
 		static const TCHAR* DeferredTimeMarkers[] = {
 			TEXT("日后"), TEXT("改日"), TEXT("改天"), TEXT("回头"), TEXT("下次"), TEXT("下回"),
-			TEXT("下月"), TEXT("以后"), TEXT("稍后"), TEXT("明天"), TEXT("明儿"), TEXT("来日"),
-			TEXT("过两天"), TEXT("晚些"), TEXT("有空再")
+			TEXT("下周"), TEXT("下月"), TEXT("过阵子"), TEXT("明早"), TEXT("以后"), TEXT("稍后"),
+			TEXT("明天"), TEXT("明儿"), TEXT("来日"), TEXT("过两天"), TEXT("晚些"), TEXT("有空再")
 		};
 		static const TCHAR* DeferredRewardMarkers[] = {
 			TEXT("打折"), TEXT("让利"), TEXT("优惠"), TEXT("便宜"), TEXT("报答"),
 			TEXT("重谢"), TEXT("补偿"), TEXT("厚礼"), TEXT("分你"), TEXT("补给"),
-			TEXT("奉上"), TEXT("再给你"), TEXT("再来领"), TEXT("结清")
+			TEXT("奉上"), TEXT("再给你"), TEXT("再来领"), TEXT("结清"),
+			TEXT("送过去"), TEXT("把钱给你"), TEXT("银子给你")
 		};
 		bool bHasTimeMarker = false;
 		for (const TCHAR* T : DeferredTimeMarkers)
@@ -646,7 +649,8 @@ bool FCWMicroTreeEngine::ContainsHollowMetaReply(const FString& Text)
 		TEXT("你想打听什么"), TEXT("只要我知道的都可以告诉你"), TEXT("我知道的都可以告诉你"),
 		TEXT("你想问什么我都告诉你"), TEXT("有什么想问的尽管问"), TEXT("你问吧，我都会答复"),
 		TEXT("知无不言"), TEXT("但说无妨"), TEXT("洗耳恭听"),
-		TEXT("尽可直言"), TEXT("尽管开口"), TEXT("尽管跟我讲"), TEXT("尽管说出来"), TEXT("愿闻其详")
+		TEXT("尽可直言"), TEXT("尽管开口"), TEXT("尽管跟我讲"), TEXT("尽管说出来"), TEXT("愿闻其详"),
+		TEXT("尽量告诉你"), TEXT("尽管问"), TEXT("了解哪方面"), TEXT("静听高见")
 	};
 	for (const TCHAR* Phrase : HollowPatterns)
 	{
@@ -1706,6 +1710,7 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 				RecOpt.Mood = ParseEmotion(RMood);
 				if (bInvalidReqItem ||
 					RecOpt.PlayerText.IsEmpty() ||
+					RecOpt.NPCResponse.IsEmpty() ||
 					CWDialogueHelper::ContainsInternalIdentifierToken(RecOpt.PlayerText) ||
 					CWDialogueHelper::ContainsInternalIdentifierToken(RecOpt.NPCResponse) ||
 					ContainsForbiddenFuturePromise(RecOpt.PlayerText) ||
@@ -1781,13 +1786,22 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const FName PlayerInv(TEXT("Player_Inventory"));
 
-	// 1. 事务前校验：确保所有 TransferItem 余额充足，防止双向交换中途部分失败
+	// 1. 事务前校验：确保双方所有 TransferItem（含 NPC 银币余额）充足，防止双向交换中途部分失败
 	TMap<FName, int32> RequiredPlayerDeductions;
+	bool bHasNPCCoinPayout = false;
+	int32 RequiredNPCCoinPayout = 0;
 	for (const FCWMicroTreeEffect& Eff : Effects)
 	{
 		if (Eff.Op == ECWMicroTreePrimitiveOp::TransferItem && Eff.SourceID == FName(TEXT("Player")))
 		{
 			RequiredPlayerDeductions.FindOrAdd(Eff.ItemOrKeyID) += FMath::Max(1, Eff.IntValue);
+		}
+		else if (Eff.Op == ECWMicroTreePrimitiveOp::TransferItem &&
+			Eff.TargetID == FName(TEXT("Player")) &&
+			Eff.ItemOrKeyID == FName(TEXT("Item_PlayerCoins")))
+		{
+			bHasNPCCoinPayout = true;
+			RequiredNPCCoinPayout += FMath::Max(1, Eff.IntValue);
 		}
 	}
 	for (const TPair<FName, int32>& Req : RequiredPlayerDeductions)
@@ -1798,6 +1812,12 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 			OutFailReason = FString::Printf(TEXT("手头缺少足够数量的「%s」"), *Disp);
 			return false;
 		}
+	}
+	if (bHasNPCCoinPayout &&
+		WS->GetItemCount(NPC->GetPocketContainerID(), FName(TEXT("Item_PlayerCoins"))) < RequiredNPCCoinPayout)
+	{
+		OutFailReason = TEXT("对方手头银币不足，拿不出这笔钱。");
+		return false;
 	}
 
 	// 2. 按五类原子原语经单写者执行，并生成面向玩家的透明结算回执

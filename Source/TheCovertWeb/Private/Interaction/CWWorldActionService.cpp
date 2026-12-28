@@ -762,8 +762,24 @@ bool UCWWorldActionService::ExecuteInteractionEffects(
 			Eff.EffectType == FName(TEXT("TransferItem")))
 		{
 			const int32 Qty = FMath::Max(1, Eff.IntValue);
-			GM->WorldSimulation->AddItemStack(
-				PlayerInvID, FCWItemStack(EffectTarget, Qty, false, SelfID, 0.2f, 25));
+			const bool bIsCoins = (EffectTarget == FName(TEXT("Item_PlayerCoins")));
+			if (bIsCoins && !SelfID.IsNone() && GM->WorldState)
+			{
+				const FName SrcPocket(*FString::Printf(TEXT("Pocket_%s"), *SelfID.ToString()));
+				const int32 PocketCount = GM->WorldState->GetItemCount(SrcPocket, EffectTarget);
+				const int32 DeliveredQty = FMath::Min(Qty, PocketCount);
+				if (PocketCount < Qty ||
+					!GM->WorldSimulation->MoveItem(SrcPocket, PlayerInvID, EffectTarget, DeliveredQty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true))
+				{
+					OutFailReason = TEXT("对方手头银币不足，拿不出这笔钱。");
+					return false;
+				}
+			}
+			else
+			{
+				GM->WorldSimulation->AddItemStack(
+					PlayerInvID, FCWItemStack(EffectTarget, Qty, false, SelfID, 0.2f, 25));
+			}
 		}
 		else if (Eff.EffectType == FName(TEXT("SetEntityStateFlag")))
 		{
@@ -811,7 +827,7 @@ bool UCWWorldActionService::ExecuteInteractionEffects(
 		}
 		else if (Eff.EffectType == FName(TEXT("ModifyFactionReputation")))
 		{
-			const FName FactionID = KeyOrItem.IsNone() ? DefaultFactionID : KeyOrItem;
+			const FName FactionID = !KeyOrItem.IsNone() ? KeyOrItem : (!Target.IsNone() ? Target : DefaultFactionID);
 			if (!FactionID.IsNone())
 			{
 				GM->WorldSimulation->ModifyFactionReputation(FactionID, Eff.IntValue);

@@ -21,7 +21,7 @@
       3600
     ]
   },
-  "StartingCoins": 100,
+  "StartingCoins": 120,
   "CrisisSeconds": 0,
   "WorldTruth": {
     "Truth.Herbs.Destroyed": "false",
@@ -42,6 +42,7 @@
   "PropagatableEventTags": [
     "Act.Crime",
     "Act.Combat.Eliminated",
+    "Act.Combat.Death",
     "Act.Item.Planted",
     "Act.Item.Destroyed",
     "Act.Gate.Open",
@@ -4491,7 +4492,7 @@
               "ImmediateNPCReaction": "既已立字认税并愿接受核验，本官便按规矩启闸放行。来人，拉开吊桥铁闸！",
               "bOneShot": true,
               "RequiredSkillName": "Speech",
-              "SkillCheckDC": 25,
+              "SkillCheckDC": 50,
               "RequiredItemOrFactID": "Item_MediationAccord"
             }
           ]

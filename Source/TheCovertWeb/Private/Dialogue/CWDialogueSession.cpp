@@ -233,7 +233,8 @@ FString UCWDialogueSession::ResolveDynamicOpeningText() const
 	{
 		if (!GM->TextAssembler) { GM->TextAssembler = NewObject<UCWTextAssembler>(GM); }
 		const int32 Rel = GM->WorldState ? GM->WorldState->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0) : 0;
-		const FString Tag = (Rel <= -50 || NPC->IsCombatActive()) ? TEXT("Greeting_Hostile")
+		const bool bHostileGreeting = CWDialogueHelper::IsHostileLocked(GM->WorldState, UCWContentRegistrySubsystem::Get(NPC), NPC);
+		const FString Tag = bHostileGreeting ? TEXT("Greeting_Hostile")
 			: ((Rel <= -10) ? TEXT("Greeting_Suspicious") : TEXT("Greeting_Default"));
 		RuleGreeting = CWDialogueHelper::QueryRuleLineSafe(
 			GM, NPC->NPCID, Tag, Rel, NPC->DialogueState, FString(), true, &bMatchedConditionalGreeting, GM->WorldState);

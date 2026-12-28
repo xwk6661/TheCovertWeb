@@ -793,11 +793,21 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 								if (!ResolvedHint->IsEmpty()) { OutcomeFacts.AddUnique(*ResolvedHint); }
 							}
 						}
+						FString FailedHintSummary;
+						if (!bResolved && !PrimaryNPC.IsNone())
+						{
+							if (const FString* FailedHint = QSpec->FailedNPCStakeHints.Find(PrimaryNPC))
+							{
+								FailedHintSummary = *FailedHint;
+							}
+						}
 						const FString EventSummary = bResolved
 							? (OutcomeFacts.Num() > 0
 								? FString::Printf(TEXT("「%s」已解决：%s"), *QSpec->Title, *OutcomeFacts[0])
 								: FString::Printf(TEXT("「%s」已达成解决条件"), *QSpec->Title))
-							: FString::Printf(TEXT("「%s」彻底告吹或受挫，原有途径已全部失效"), *QSpec->Title);
+							: (!FailedHintSummary.IsEmpty()
+								? FString::Printf(TEXT("「%s」已告吹：%s"), *QSpec->Title, *FailedHintSummary)
+								: FString::Printf(TEXT("「%s」彻底告吹或受挫，原有途径已全部失效"), *QSpec->Title));
 						const APawn* FailPawn = (!bResolved) ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
 						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 						{

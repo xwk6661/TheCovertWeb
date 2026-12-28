@@ -55,6 +55,20 @@ namespace CWDialogueHelper
 		return RelScore < (bIsOutlaw ? -75 : -50) || NPC->IsCombatActive();
 	}
 
+	inline bool IsBarterMerchantNPC(const UCWContentRegistrySubsystem* Reg, FName NPCID)
+	{
+		if (!Reg || NPCID.IsNone()) { return false; }
+		const FCWSceneNPCSpec* Spec = Reg->FindNPCSpec(NPCID);
+		if (!Spec || Spec->ItemOrServiceCoinCost.Num() == 0) { return false; }
+		return Spec->RoleTags.Contains(FName(TEXT("Role.Merchant"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Healer"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Innkeeper"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Trader"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Outlaw"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Fence"))) ||
+			Spec->RoleTags.Contains(FName(TEXT("Role.Smuggler")));
+	}
+
 	/**
 	 * 仅解析紧跟货币单位（银币/金币/铜币/钱/coin/coins/silver/gold）的整数金额，
 	 * 允许数字与货币单位之间存在中文量词（如 "20 枚银币" / "40 两银子"），

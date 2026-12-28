@@ -150,6 +150,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildTopicChoices(FName TopicQuest
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
 	const FName NPCID = NPC->NPCID;
+	if (CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)) { return Result; }
 
 	// 该话题下的微树打听项（抽屉 3）与拍板项（抽屉 4）
 	bool bHasLiveMicroTree = false, bUnusedHasAsk = false;
@@ -458,8 +459,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 		}
 	}
 
-	// 任务钩子（当未折叠进抽屉 2 话题目录时在根菜单展示；若实时微树拍板节点已覆盖同一交付物则去重，杜绝双按钮并排）
-	if (!bUseTopicDirectory && QuestWeb && WS)
+	// 任务钩子（当未折叠进抽屉 2 话题目录且未敌对翻脸时在根菜单展示；若实时微树拍板节点已覆盖同一交付物则去重，杜绝双按钮并排）
+	if (!bHostileLocked && !bUseTopicDirectory && QuestWeb && WS)
 	{
 		const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(NPCID, WS, Reg);
 		TSet<FString> SeenHookLabels;
@@ -587,7 +588,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 
 	FString BarterCheckReject;
 	const bool bHasBarterShop = (GM && GM->WorldSimulation && GM->WorldSimulation->CanMerchantTradeWithPlayer(NPCID, BarterCheckReject));
-	if (!bHostileLocked && !bHasBarterShop && Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
+	const bool bIsBarterMerchant = CWDialogueHelper::IsBarterMerchantNPC(Reg, NPCID);
+	if (!bHostileLocked && !bHasBarterShop && !bIsBarterMerchant && Caps.Contains(ECWNPCCapability::TradeTools) && WS && Reg)
 	{
 		if (const FCWSceneNPCSpec* TradeSpec = Reg->FindNPCSpec(NPCID))
 		{
@@ -651,7 +653,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		}
 	}
 
-	if (Caps.Contains(ECWNPCCapability::EnforceLaw) && Reg &&
+	if (!bHostileLocked && Caps.Contains(ECWNPCCapability::EnforceLaw) && Reg &&
 		(!NPC->ActionRuleSet || NPC->ActionRuleSet->IsVerbAllowed(ECWTwoBeatActionType::InspectTarget)))
 	{
 		for (const TPair<FName, FCWSceneNPCSpec>& Pair : Reg->GetNPCSpecMap())
@@ -671,7 +673,7 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		}
 	}
 
-	if (Caps.Contains(ECWNPCCapability::HostileRival) && WS && !ChoicesTaken.Contains(FName(TEXT("Dyn_Action_ProvokeRival"))))
+	if (!bHostileLocked && Caps.Contains(ECWNPCCapability::HostileRival) && WS && !ChoicesTaken.Contains(FName(TEXT("Dyn_Action_ProvokeRival"))))
 	{
 		FString LawName = TEXT("执法官");
 		if (Reg)

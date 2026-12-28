@@ -66,7 +66,7 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 
 		Detail = FString::Printf(TEXT("MissingNPCs=%d MissingProps=%d Coins=%d Quests=%d TruthClean=%d"),
 			MissingNPCs, MissingProps, Coins, QuestCount, bTruthClean ? 1 : 0);
-		return MissingNPCs == 0 && MissingProps == 0 && Coins == 100 && QuestCount == 4 && bTruthClean;
+		return MissingNPCs == 0 && MissingProps == 0 && Coins == 120 && QuestCount == 4 && bTruthClean;
 	});
 
 	OutReport.RunCase(TEXT("BR-02_Q1_LegalEvidencePath"), [&](FString& Detail) -> bool
@@ -198,7 +198,7 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 	{
 		H.GivePlayerItem(FName(TEXT("Item_SmuggledHerbs")), 1);
 
-		// 验证全部关键物品交付归属（接收方自认、非接收方引导至正确收件人、不出现错误兜底）
+		// 验证关键物品交付归属；违禁草药属于隐蔽物，任何 NPC 的开场都不得主动点破
 		ACWNPCCharacter* Sera = H.FindNPC(FName(TEXT("NPC_HerbalistSera")));
 		ACWNPCCharacter* Lina = H.FindNPC(FName(TEXT("NPC_ApprenticeLina")));
 		bool bDialogueHandoffOk = false;
@@ -221,9 +221,13 @@ bool UCWBenchmarkBlackRiverSuite::RunBlackRiverSuite(UCWBenchmarkRunner* Runner,
 			const CWDialogueHelper::FCWItemHandoffInfo TaxSeal = CWDialogueHelper::ResolveActiveItemHandoff(
 				H.WS(), H.Reg(), FName(TEXT("NPC_CaptainVance")), FName(TEXT("Faction.Lordship")), FName(TEXT("Item_TaxSealCopy")));
 
-			bDialogueHandoffOk = SeraLine.Contains(TEXT("交给我"))
-				&& !SeraLine.Contains(TEXT("若是要交付的人在这边"))
-				&& LinaLine.Contains(TEXT("塞拉"))
+			const FString HerbDisplay = H.Reg() ? H.Reg()->ResolveEntityDisplayName(FName(TEXT("Item_SmuggledHerbs"))) : FString();
+			const bool bConcealedHandoffSilent = !HerbDisplay.IsEmpty()
+				&& !SeraLine.Contains(HerbDisplay)
+				&& !LinaLine.Contains(HerbDisplay)
+				&& !SeraLine.Contains(TEXT("交给我"))
+				&& !LinaLine.Contains(TEXT("塞拉"));
+			bDialogueHandoffOk = bConcealedHandoffSilent
 				&& AltHerb.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
 				&& BribeNote.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient
 				&& TaxSeal.Role == CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient;

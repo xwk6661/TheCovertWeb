@@ -125,7 +125,7 @@ namespace CWDialogueHelper
 		}
 		if (const FCWContentItemSpec* Spec = Reg->FindItemSpec(ItemID))
 		{
-			return Spec->CausalProperties.Contains(FName(TEXT("Concealed")));
+			return Spec->bContraband || Spec->CausalProperties.Contains(FName(TEXT("Concealed")));
 		}
 		return false;
 	}
