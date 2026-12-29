@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "UI/CWUIKitMap.h"
@@ -68,8 +69,18 @@ void UCWPauseMenuController::BuildViewModel(
 		break;
 	}
 
+	OutModel.bPlayerDead = HUD->bDeathScreenMode;
+	OutModel.TitleText = OutModel.bPlayerDead
+		? FText::FromString(TEXT("你 已 阵 亡"))
+		: FText::FromString(TEXT("THE COVERT WEB // 暂停"));
+
 	if (OutModel.Page == ECWPauseMenuPage::Main)
 	{
+		if (OutModel.bPlayerDead)
+		{
+			OutModel.SummaryText = FText::FromString(TEXT("生命值已耗尽 · 请读取存档或重新开始本关"));
+			return;
+		}
 		float Health = 100.0f;
 		float MaxHealth = 100.0f;
 		float ActionPoints = 83.0f;
@@ -140,33 +151,58 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 	switch (Action)
 	{
 	case ECWPauseMenuAction::Resume:
+		if (HUD->bDeathScreenMode) { return; }
 		HUD->ClosePauseMenu();
 		break;
 	case ECWPauseMenuAction::OpenCharacterSheet:
+		if (HUD->bDeathScreenMode) { return; }
 		HUD->ClosePauseMenu();
 		HUD->OpenCharacterSheet();
 		break;
 	case ECWPauseMenuAction::OpenInventory:
+		if (HUD->bDeathScreenMode) { return; }
 		HUD->ClosePauseMenu();
 		HUD->OpenInventory();
 		break;
 	case ECWPauseMenuAction::OpenSaveBrowser:
+		if (HUD->bDeathScreenMode) { return; }
 		HUD->OpenSaveGameBrowser();
 		break;
 	case ECWPauseMenuAction::OpenLoadBrowser:
 		HUD->OpenLoadGameBrowser();
 		break;
 	case ECWPauseMenuAction::QuickSave:
+		if (HUD->bDeathScreenMode) { return; }
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD))
 		{
 			SaveManager->QuickSave();
 		}
 		break;
 	case ECWPauseMenuAction::QuickLoad:
-		HUD->ClosePauseMenu();
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD))
 		{
-			SaveManager->QuickLoad();
+			if (SaveManager->QuickLoad())
+			{
+				HUD->bDeathScreenMode = false;
+				HUD->ClosePauseMenu();
+			}
+		}
+		break;
+	case ECWPauseMenuAction::RestartLevel:
+		if (UWorld* World = HUD->GetWorld())
+		{
+			const FString LevelName = UGameplayStatics::GetCurrentLevelName(World, true);
+			if (!LevelName.IsEmpty())
+			{
+				HUD->bDeathScreenMode = false;
+				HUD->CloseAllModalStates();
+				if (APlayerController* PC = HUD->GetOwningPlayerController())
+				{
+					PC->bShowMouseCursor = false;
+					PC->SetInputMode(FInputModeGameOnly());
+				}
+				UGameplayStatics::OpenLevel(World, FName(*LevelName));
+			}
 		}
 		break;
 	case ECWPauseMenuAction::Quit:
@@ -177,6 +213,7 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 		HUD->BackToPauseMainMenu();
 		break;
 	case ECWPauseMenuAction::NewSave:
+		if (HUD->bDeathScreenMode) { return; }
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD))
 		{
 			const FString NewSlot = SaveManager->GenerateNewManualSlotName();
@@ -185,6 +222,7 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 		}
 		break;
 	case ECWPauseMenuAction::SaveSlot:
+		if (HUD->bDeathScreenMode) { return; }
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD);
 			SaveManager && HUD->CachedSaveSlots.IsValidIndex(Value))
 		{
@@ -198,8 +236,11 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 			SaveManager && HUD->CachedSaveSlots.IsValidIndex(Value))
 		{
 			const FString SlotName = HUD->CachedSaveSlots[Value].SlotName;
-			HUD->ClosePauseMenu();
-			SaveManager->LoadGame(SlotName);
+			if (SaveManager->LoadGame(SlotName))
+			{
+				HUD->bDeathScreenMode = false;
+				HUD->ClosePauseMenu();
+			}
 		}
 		break;
 	case ECWPauseMenuAction::DeleteSlot:

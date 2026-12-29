@@ -637,6 +637,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|PauseMenu")
 	bool bIsPauseMenuActive = false;
 
+	/** @brief 是否处于阵亡恢复模式（复用暂停菜单，禁止关闭回尸体或保存） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|PauseMenu")
+	bool bDeathScreenMode = false;
+
 	/** @brief 暂停菜单当前子页面模式 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|PauseMenu")
 	ECWPauseSubMenuMode PauseSubMenuMode = ECWPauseSubMenuMode::Main;
@@ -644,6 +648,10 @@ public:
 	/** @brief 打开暂停主菜单 */
 	UFUNCTION(BlueprintCallable, Category = "CW|PauseMenu")
 	void OpenPauseMenu();
+
+	/** @brief 打开阵亡恢复菜单 */
+	UFUNCTION(BlueprintCallable, Category = "CW|PauseMenu")
+	void OpenDeathMenu();
 
 	/** @brief 关闭暂停主菜单 */
 	UFUNCTION(BlueprintCallable, Category = "CW|PauseMenu")

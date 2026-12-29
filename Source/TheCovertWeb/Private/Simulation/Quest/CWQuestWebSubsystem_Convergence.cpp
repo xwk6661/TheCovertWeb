@@ -299,7 +299,12 @@ void UCWQuestWebSubsystem::SyncAnchoredPlayerKnowledge(const FCWWorldEvent& Emit
 		{
 			const bool bToPlayer = EmittedEvent.TargetID == FName(TEXT("Player_Inventory"))
 				|| EmittedEvent.PayloadJSON.Contains(TEXT("Player_Inventory"));
-			if (bToPlayer)
+			// Do NOT auto-resolve HeardFromNPC / LeadCommit.* leads solely because an item entered the bag
+			// (avoids premature checkmarks & duplicate Act.PlayerKnowledge.Updated when an NPC hands over a delivery item).
+			const FString FactKeyStr = Pair.Key.ToString();
+			const bool bIsDeliveryOrRumorLead = Entry.SourceType == ECWBeliefSource::HeardFromNPC
+				|| FactKeyStr.StartsWith(TEXT("LeadCommit."));
+			if (bToPlayer && !bIsDeliveryOrRumorLead)
 			{
 				for (const FName& AnchorID : Entry.AnchorEntityIDs)
 				{
@@ -372,13 +377,19 @@ void UCWQuestWebSubsystem::SyncAllAnchoredPlayerKnowledgeNow()
 		{
 			continue;
 		}
-		for (const FName& AnchorID : Entry.AnchorEntityIDs)
+		const FString FactKeyStr = Pair.Key.ToString();
+		const bool bIsDeliveryOrRumorLead = Entry.SourceType == ECWBeliefSource::HeardFromNPC
+			|| FactKeyStr.StartsWith(TEXT("LeadCommit."));
+		if (!bIsDeliveryOrRumorLead)
 		{
-			if (AnchorID.ToString().StartsWith(TEXT("Item_")) &&
-				WS->HasItem(FName(TEXT("Player_Inventory")), AnchorID, 1))
+			for (const FName& AnchorID : Entry.AnchorEntityIDs)
 			{
-				KeysToResolve.Add(Pair.Key);
-				break;
+				if (AnchorID.ToString().StartsWith(TEXT("Item_")) &&
+					WS->HasItem(FName(TEXT("Player_Inventory")), AnchorID, 1))
+				{
+					KeysToResolve.Add(Pair.Key);
+					break;
+				}
 			}
 		}
 	}
@@ -402,4 +413,35 @@ void UCWQuestWebSubsystem::SyncAllAnchoredPlayerKnowledgeNow()
 	{
 		OnQuestWebUpdated.Broadcast();
 	}
+}
+
+TArray<FCWQuestRuntimeState> UCWQuestWebSubsystem::GetVisibleQuestsSnapshot(const UCWWorldState* ExplicitWS) const
+{
+	TArray<FCWQuestRuntimeState> Visible;
+	for (const FCWQuestRuntimeState& Q : GetAllQuestsSnapshot(ExplicitWS))
+	{
+		if (Q.Lifecycle != ECWQuestLifecycle::Latent)
+		{
+			Visible.Add(Q);
+		}
+	}
+	return Visible;
+}
+
+FString UCWQuestWebSubsystem::GetQuestCurrentObjectiveText(const FCWQuestRuntimeState& Quest) const
+{
+	for (const FCWQuestObjectiveRecord& Obj : Quest.Objectives)
+	{
+		if ((Obj.State == ECWQuestObjectiveState::Active ||
+			Obj.State == ECWQuestObjectiveState::ActivePendingNarrativeCatchup) &&
+			!Obj.LogSummary.IsEmpty())
+		{
+			return Obj.LogSummary.ToString();
+		}
+	}
+	if (Quest.Lifecycle == ECWQuestLifecycle::Resolved)
+	{
+		return TEXT("此事已告一段落");
+	}
+	return GetQuestMainObjectiveText(Quest.QuestID);
 }

@@ -302,7 +302,11 @@ void ACWCharacter::OnParrySuccess(AActor* Attacker)
 
 void ACWCharacter::OnPoiseBreak(AActor* Attacker)
 {
-	UE_LOG(LogCW, Warning, TEXT("[Player] Poise broken by %s!"), Attacker ? *Attacker->GetName() : TEXT("None"));
+	const ACWNPCCharacter* AttackerNPC = Cast<ACWNPCCharacter>(Attacker);
+	const FString AttackerLabel = AttackerNPC
+		? FString::Printf(TEXT("%s(%s)"), *AttackerNPC->NPCID.ToString(), *AttackerNPC->DisplayName.ToString())
+		: (Attacker ? Attacker->GetName() : TEXT("None"));
+	UE_LOG(LogCW, Warning, TEXT("[Player] Poise broken by %s!"), *AttackerLabel);
 	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.45f, 0.08f), 0.30f);
 	TriggerCameraImpact(3.8f, 7.0f);
 	APlayerController* PC = Cast<APlayerController>(GetController());

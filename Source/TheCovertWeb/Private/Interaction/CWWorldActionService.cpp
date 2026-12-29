@@ -87,8 +87,20 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 		return OutResult;
 	}
 
-	OutResult.bHandled = true;
+	const ACWCharacter* PlayerChar = Cast<ACWCharacter>(Pawn);
 	const FName PlayerID(TEXT("Player"));
+	if ((PlayerChar && PlayerChar->IsDead()) || GM->WorldState->IsEntityDead(PlayerID))
+	{
+		OutResult.bHandled = false;
+		OutResult.bConsumed = false;
+		OutResult.bOpenDocument = false;
+		OutResult.NotificationMsg = TEXT("【阵亡状态】生命值已耗尽，无法使用或查阅随身物品。");
+		OutResult.NotificationColor = FLinearColor(1.0f, 0.35f, 0.28f);
+		OutResult.NotificationDuration = 3.0f;
+		return OutResult;
+	}
+
+	OutResult.bHandled = true;
 
 	// 数据驱动物品使用/阅览分流：优先从 UCWContentRegistrySubsystem 读取内容包元数据与因果属性
 	const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(World);
@@ -145,6 +157,13 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 				RefreshPlayerInventoryStats(GM->WorldState, Pawn);
 				Stats->OnSpecialStatsChanged.Broadcast();
 				UE_LOG(LogCW, Log, TEXT("[Inventory] Player consumed 1x %s. %s"), *ItemID.ToString(), *OutResult.NotificationMsg);
+			}
+			else
+			{
+				OutResult.bHandled = false;
+				OutResult.NotificationMsg = TEXT("【无法使用】当前状态无法通过该药剂恢复生命值。");
+				OutResult.NotificationColor = FLinearColor(1.0f, 0.45f, 0.25f);
+				OutResult.NotificationDuration = 3.0f;
 			}
 			return OutResult;
 		}
@@ -326,6 +345,13 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 			OutResult.NotificationMsg = FString::Printf(TEXT("【药剂使用】饮用了金创药水，恢复了 %.0f 点生命值！(当前 HP: %.0f/%.0f)"), HealAmount, NewHP, MaxHP);
 			OutResult.NotificationColor = FLinearColor(0.25f, 1.0f, 0.45f);
 			OutResult.NotificationDuration = 4.5f;
+		}
+		else
+		{
+			OutResult.bHandled = false;
+			OutResult.NotificationMsg = TEXT("【无法使用】当前状态无法通过该药剂恢复生命值。");
+			OutResult.NotificationColor = FLinearColor(1.0f, 0.45f, 0.25f);
+			OutResult.NotificationDuration = 3.0f;
 		}
 	}
 	else if (ItemID == FName(TEXT("Item_Ration")) || ItemID == FName(TEXT("item_ration")))
@@ -793,8 +819,34 @@ bool UCWWorldActionService::ExecuteInteractionEffects(
 			}
 			else
 			{
-				GM->WorldSimulation->AddItemStack(
-					PlayerInvID, FCWItemStack(EffectTarget, Qty, false, SelfID, 0.2f, 25));
+				const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+				const FCWContentItemSpec* ItemSpec = Reg ? Reg->FindItemSpec(EffectTarget) : nullptr;
+				const bool bUniqueKeyItem = ItemSpec
+					&& !bIsCoins
+					&& ItemSpec->Rarity == ECWItemRarity::KeyItem
+					&& ItemSpec->Category != ECWItemCategory::Consumable;
+				if (bUniqueKeyItem && GM->WorldState && GM->WorldState->HasItem(PlayerInvID, EffectTarget, 1))
+				{
+					UE_LOG(LogCW, Log, TEXT("[WorldActionService] 跳过重复唯一关键道具授予: %s"), *EffectTarget.ToString());
+				}
+				else
+				{
+					bool bMovedFromPocket = false;
+					if (!SelfID.IsNone() && GM->WorldState)
+					{
+						const FName SrcPocket(*FString::Printf(TEXT("Pocket_%s"), *SelfID.ToString()));
+						if (GM->WorldState->GetItemCount(SrcPocket, EffectTarget) >= Qty)
+						{
+							bMovedFromPocket = GM->WorldSimulation->MoveItem(
+								SrcPocket, PlayerInvID, EffectTarget, Qty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true);
+						}
+					}
+					if (!bMovedFromPocket)
+					{
+						GM->WorldSimulation->AddItemStack(
+							PlayerInvID, FCWItemStack(EffectTarget, Qty, false, FName(TEXT("Player")), 0.2f, 25));
+					}
+				}
 			}
 		}
 		else if (Eff.EffectType == FName(TEXT("SetEntityStateFlag")))

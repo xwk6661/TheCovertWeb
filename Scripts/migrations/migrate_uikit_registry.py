@@ -15,11 +15,12 @@
 import pathlib
 import unreal
 
-CSV_PATH = "E:/llmUsage/TheCovertWeb/Scripts/data/uikit_aliases.csv"
+PROJECT_DIR = pathlib.Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+CSV_PATH = str(PROJECT_DIR / "Scripts/data/uikit_aliases.csv")
 DEST_DIR = "/Game/Data/UI"
 TABLE_NAME = "DT_UIKitAliases"
 REGISTRY_NAME = "DA_UIKitRegistry"
-RESULT_PATH = "E:/llmUsage/TheCovertWeb/Saved/phase1_uikit_result.txt"
+RESULT_PATH = str(PROJECT_DIR / "Saved/phase1_uikit_result.txt")
 
 lines = []
 

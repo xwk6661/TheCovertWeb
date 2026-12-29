@@ -11,7 +11,9 @@
 #include "Core/CWLog.h"
 #include "Core/CWSaveManager.h"
 #include "Core/HUD/CWHUDDialogueOverlay.h"
+#include "Core/HUD/CWHUDInventoryOverlay.h"
 #include "Core/HUD/CWHUDLootingOverlay.h"
+#include "Interaction/CWInteractionFlowDispatcher.h"
 #include "Dialogue/CWDialogueSession.h"
 #include "Dialogue/CWDialogueTypes.h"
 #include "Dom/JsonObject.h"
@@ -24,6 +26,7 @@
 #include "Interaction/CWInteractableActor.h"
 #include "Interaction/CWInteractionComponent.h"
 #include "Inventory/CWItemActor.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -45,12 +48,18 @@
 namespace CWLivePlaytestConstants
 {
 	static constexpr float CommandPollIntervalSeconds = 0.08f;
-	static constexpr float MaxInteractRangeCm = 420.0f;
+	static constexpr float MaxInteractRangeCm = 280.0f;
 	static constexpr float WaypointReachRadiusCm = 75.0f;
 	static constexpr float StuckCheckIntervalSeconds = 1.20f;
 	static constexpr float StuckMinDisplacementCm = 25.0f;
 	static constexpr float ScreenshotFlushDelaySeconds = 0.28f;
 	static constexpr float FallThroughFloorZThreshold = -450.0f;
+	static constexpr float WalkScreenshotMinDistanceCm = 650.0f;
+	static constexpr float WalkScreenshotMaxDistanceCm = 1200.0f;
+	static constexpr float WalkScreenshotCooldownSeconds = 2.0f;
+	static constexpr float WalkScreenshotGoalMarginCm = 180.0f;
+	static constexpr int32 WalkScreenshotMaxPerMove = 2;
+	static constexpr int32 WalkScreenshotMaxPerSession = 20;
 }
 
 bool UCWLivePlaytestSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -178,11 +187,16 @@ bool UCWLivePlaytestSubsystem::ActivateBridge(const FString& CustomBridgeDir)
 	IFileManager::Get().MakeDirectory(*BridgeRootDir, true);
 	IFileManager::Get().MakeDirectory(*ScreenshotsDir, true);
 
-	// 清理上一轮残留的指令/状态信箱，避免误消费旧命令
+	// 清理上一轮残留的指令/结束信箱，避免误消费旧命令或旧结束态
 	const FString CommandPath = BridgeRootDir / TEXT("command.json");
 	if (IFileManager::Get().FileExists(*CommandPath))
 	{
 		IFileManager::Get().Delete(*CommandPath, false, true, true);
+	}
+	const FString EndedPath = BridgeRootDir / TEXT("session_ended.json");
+	if (IFileManager::Get().FileExists(*EndedPath))
+	{
+		IFileManager::Get().Delete(*EndedPath, false, true, true);
 	}
 
 	bBridgeActive = true;
@@ -204,6 +218,19 @@ bool UCWLivePlaytestSubsystem::ActivateBridge(const FString& CustomBridgeDir)
 	bLastTradeSettledThisStep = false;
 	bLastStepStuck = false;
 	LastStuckReason.Reset();
+	WalkScreenshotRng.Initialize(static_cast<int32>(FDateTime::UtcNow().GetTicks() & 0x7FFFFFFF));
+	bHasLastWalkSample = false;
+	WalkDistanceSinceLastShotCm = 0.0f;
+	NextWalkScreenshotThresholdCm = WalkScreenshotRng.FRandRange(
+		CWLivePlaytestConstants::WalkScreenshotMinDistanceCm,
+		CWLivePlaytestConstants::WalkScreenshotMaxDistanceCm);
+	WalkScreenshotCooldownTimer = 0.0f;
+	WalkScreenshotsThisMove = 0;
+	WalkScreenshotsThisSession = 0;
+	bDeathEndSequenceStarted = false;
+	bSessionEnded = false;
+	SessionEndReason.Reset();
+	DeathExitTimer = 0.0f;
 
 	WriteBridgeReadyFile();
 	// 延迟一小拍待玩家 Pawn 与场景装配完成后写出初始状态
@@ -262,6 +289,11 @@ void UCWLivePlaytestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
+	if (Phase != EBridgePhase::ExitingAfterDeath && Phase != EBridgePhase::FlushingScreenshot)
+	{
+		CheckAndTriggerDeathShutdown();
+	}
+
 	switch (Phase)
 	{
 	case EBridgePhase::Idle:
@@ -315,12 +347,7 @@ void UCWLivePlaytestSubsystem::Tick(float DeltaTime)
 			const bool bTimedOut = ScreenshotFlushTimer >= ScreenshotWaitMaxSeconds;
 			if (!bEngineBusy || bTimedOut)
 			{
-				if (bTimedOut && bEngineBusy)
-				{
-					UE_LOG(LogCW, Warning, TEXT("[LivePlaytest] 等待截图落盘超时 (%.2fs)"), ScreenshotFlushTimer);
-				}
-				bHasInFlightScreenshot = false;
-				ScreenshotFlushTimer = 0.0f;
+				CompleteInFlightScreenshotIfReady(bTimedOut && bEngineBusy);
 			}
 			else
 			{
@@ -333,7 +360,23 @@ void UCWLivePlaytestSubsystem::Tick(float DeltaTime)
 			break;
 		}
 		FinalizeAndWriteState();
-		Phase = EBridgePhase::Idle;
+		if (bDeathEndSequenceStarted)
+		{
+			Phase = EBridgePhase::ExitingAfterDeath;
+			DeathExitTimer = 0.45f;
+		}
+		else
+		{
+			Phase = EBridgePhase::Idle;
+		}
+		break;
+
+	case EBridgePhase::ExitingAfterDeath:
+		DeathExitTimer -= DeltaTime;
+		if (DeathExitTimer <= 0.0f)
+		{
+			ExecuteGracefulGameExit();
+		}
 		break;
 	}
 #endif
@@ -594,6 +637,7 @@ void UCWLivePlaytestSubsystem::HandleMoveToAction(const TSharedPtr<FJsonObject>&
 	MoveElapsedSeconds = 0.0f;
 	StuckCheckElapsed = 0.0f;
 	LastStuckCheckLocation = StartLoc;
+	ResetWalkScreenshotBudgetForMove(StartLoc);
 	Phase = EBridgePhase::Moving;
 }
 
@@ -680,6 +724,12 @@ void UCWLivePlaytestSubsystem::TickActiveMovement(float DeltaTime)
 
 	MoveElapsedSeconds += DeltaTime;
 	StuckCheckElapsed += DeltaTime;
+	WalkScreenshotCooldownTimer = FMath::Max(0.0f, WalkScreenshotCooldownTimer - DeltaTime);
+	if (bHasInFlightScreenshot && !FScreenshotRequest::IsScreenshotRequested())
+	{
+		CompleteInFlightScreenshotIfReady(false);
+	}
+	MaybeQueueWalkViewScreenshot(CurrentLoc, MoveDir, DistToGoal2D);
 
 	if (StuckCheckElapsed >= CWLivePlaytestConstants::StuckCheckIntervalSeconds)
 	{
@@ -689,8 +739,8 @@ void UCWLivePlaytestSubsystem::TickActiveMovement(float DeltaTime)
 
 		if (MovedDist2D < CWLivePlaytestConstants::StuckMinDisplacementCm && DistToGoal2D > MoveAcceptRadius)
 		{
-			// 若目标是带碰撞体/切洞 NavMesh 的可交互设施（如书案/长桌），在 390cm 可交互半径内视为抵达前缘
-			if (DistToGoal2D <= 390.0f && FindInteractableByQuery(MoveTargetLabel) != nullptr)
+			// 若目标是带碰撞体/切洞 NavMesh 的可交互设施（如书案/长桌），在 260cm 可交互半径内视为抵达前缘
+			if (DistToGoal2D <= 260.0f && FindInteractableByQuery(MoveTargetLabel) != nullptr)
 			{
 				ActiveMoveWaypoints.Reset();
 				const FVector LookDir = (MoveGoalLocation - CurrentLoc).GetSafeNormal2D();
@@ -836,11 +886,12 @@ void UCWLivePlaytestSubsystem::HandleInteractAction(const TSharedPtr<FJsonObject
 
 	if (ACWInteractableActor* Prop = FindInteractableByQuery(TargetQuery))
 	{
-		const float Dist = FVector::Dist(PlayerLoc, Prop->GetActorLocation());
-		if (Dist > CWLivePlaytestConstants::MaxInteractRangeCm)
+		const float Dist = FVector::Dist2D(PlayerLoc, Prop->GetActorLocation());
+		const float AllowedRange = Prop->GetMaxInteractDistanceCm();
+		if (Dist > AllowedRange)
 		{
 			FinishCommand(false, FString::Printf(TEXT("距离 %s 过远（%.0fcm > %.0fcm），请先 move_to 靠近。"),
-				*Prop->DisplayName.ToString(), Dist, CWLivePlaytestConstants::MaxInteractRangeCm), 0.05f);
+				*Prop->DisplayName.ToString(), Dist, AllowedRange), 0.05f);
 			return;
 		}
 		const FVector LookDir = (Prop->GetActorLocation() - PlayerLoc).GetSafeNormal2D();
@@ -1079,6 +1130,12 @@ void UCWLivePlaytestSubsystem::HandleTradeCloseAction()
 
 void UCWLivePlaytestSubsystem::HandleInventoryUseAction(const TSharedPtr<FJsonObject>& ArgsObj)
 {
+	ACWCharacter* PlayerChar = GetPlayerCharacter();
+	if (!PlayerChar || PlayerChar->IsDead())
+	{
+		FinishCommand(false, TEXT("玩家已阵亡，无法使用或查阅随身物品。"), 0.05f);
+		return;
+	}
 	ACWHUD* HUD = GetPlayerHUD();
 	ACWGameModeBase* GM = GetCWGameMode();
 	int32 Index = -1;
@@ -1098,12 +1155,22 @@ void UCWLivePlaytestSubsystem::HandleInventoryUseAction(const TSharedPtr<FJsonOb
 			}
 		}
 	}
-	HUD->UseInventoryItem(Index);
-	FinishCommand(true, FString::Printf(TEXT("已尝试使用背包槽位 [%d] 物品。"), Index), 0.25f);
+	FCWInventoryUseResult UseRes;
+	const bool bOk = UCWHUDInventoryOverlay::UseInventoryItemWithResult(HUD, Index, UseRes);
+	const FString Msg = !UseRes.NotificationMsg.IsEmpty()
+		? UseRes.NotificationMsg
+		: (bOk ? FString::Printf(TEXT("已使用背包槽位 [%d] 物品。"), Index) : FString::Printf(TEXT("无法使用背包槽位 [%d] 物品。"), Index));
+	FinishCommand(bOk, Msg, 0.25f);
 }
 
 void UCWLivePlaytestSubsystem::HandleInventoryDropAction(const TSharedPtr<FJsonObject>& ArgsObj)
 {
+	ACWCharacter* PlayerChar = GetPlayerCharacter();
+	if (!PlayerChar || PlayerChar->IsDead())
+	{
+		FinishCommand(false, TEXT("玩家已阵亡，无法丢弃物品。"), 0.05f);
+		return;
+	}
 	ACWHUD* HUD = GetPlayerHUD();
 	ACWGameModeBase* GM = GetCWGameMode();
 	int32 Index = -1;
@@ -1129,6 +1196,12 @@ void UCWLivePlaytestSubsystem::HandleInventoryDropAction(const TSharedPtr<FJsonO
 
 void UCWLivePlaytestSubsystem::HandleLootAction(const FString& ActionName, const TSharedPtr<FJsonObject>& ArgsObj)
 {
+	ACWCharacter* PlayerChar = GetPlayerCharacter();
+	if (!PlayerChar || PlayerChar->IsDead())
+	{
+		FinishCommand(false, TEXT("玩家已阵亡，无法搜刮物品。"), 0.05f);
+		return;
+	}
 	ACWHUD* HUD = GetPlayerHUD();
 	if (!HUD || !HUD->IsLootingOpen())
 	{
@@ -1158,6 +1231,12 @@ void UCWLivePlaytestSubsystem::HandleLootAction(const FString& ActionName, const
 
 void UCWLivePlaytestSubsystem::HandleOpenUIAction(const TSharedPtr<FJsonObject>& ArgsObj)
 {
+	ACWCharacter* PlayerChar = GetPlayerCharacter();
+	if (!PlayerChar || PlayerChar->IsDead())
+	{
+		FinishCommand(false, TEXT("玩家已阵亡，无法打开常规界面。"), 0.05f);
+		return;
+	}
 	ACWHUD* HUD = GetPlayerHUD();
 	if (!HUD)
 	{
@@ -1172,25 +1251,37 @@ void UCWLivePlaytestSubsystem::HandleOpenUIAction(const TSharedPtr<FJsonObject>&
 	}
 	Panel = Panel.TrimStartAndEnd().ToLower();
 
+	bool bOpened = false;
 	if (Panel == TEXT("inventory"))
 	{
 		HUD->OpenInventory();
+		bOpened = HUD->IsInventoryOpen();
 	}
 	else if (Panel == TEXT("quest_log") || Panel == TEXT("quests") || Panel == TEXT("questlog"))
 	{
 		HUD->OpenQuestLog();
+		bOpened = HUD->IsQuestLogOpen();
 	}
 	else if (Panel == TEXT("map"))
 	{
 		HUD->OpenMap();
+		bOpened = HUD->IsMapOpen();
 	}
 	else if (Panel == TEXT("character_sheet") || Panel == TEXT("stats") || Panel == TEXT("charactersheet"))
 	{
 		HUD->OpenCharacterSheet();
+		bOpened = HUD->IsCharacterSheetOpen();
 	}
 	else
 	{
 		FinishCommand(false, FString::Printf(TEXT("不支持的界面名: %s（支持 inventory / quest_log / map / character_sheet）"), *Panel), 0.05f);
+		return;
+	}
+
+	if (!bOpened)
+	{
+		FinishCommand(false, FString::Printf(TEXT("打开界面失败（当前状态受阻，仍停留在 %s）: %s"),
+			*ResolveActiveModalTag(HUD), *Panel), 0.15f);
 		return;
 	}
 
@@ -1464,21 +1555,85 @@ void UCWLivePlaytestSubsystem::EvaluateAutoScreenshotTriggers()
 	LastQuestLifecycles = CurrentQuestLifecycles;
 }
 
-void UCWLivePlaytestSubsystem::QueueAutoScreenshot(const FString& Trigger, const FString& Reason)
+void UCWLivePlaytestSubsystem::ResetWalkScreenshotBudgetForMove(const FVector& StartLoc)
 {
-	// 同一步骤同一触发类型去重（同时检查已完成队列与待拍队列），避免同帧覆盖丢失
-	for (const FAutoScreenshotRecord& Existing : StepScreenshots)
+	LastWalkSampleLocation = StartLoc;
+	bHasLastWalkSample = true;
+	WalkDistanceSinceLastShotCm = 0.0f;
+	WalkScreenshotsThisMove = 0;
+	NextWalkScreenshotThresholdCm = WalkScreenshotRng.FRandRange(
+		CWLivePlaytestConstants::WalkScreenshotMinDistanceCm,
+		CWLivePlaytestConstants::WalkScreenshotMaxDistanceCm);
+}
+
+void UCWLivePlaytestSubsystem::MaybeQueueWalkViewScreenshot(
+	const FVector& CurrentLoc,
+	const FVector& MoveDir,
+	float DistToGoal2D)
+{
+	if (!bHasLastWalkSample)
 	{
-		if (Existing.Trigger == Trigger)
-		{
-			return;
-		}
+		LastWalkSampleLocation = CurrentLoc;
+		bHasLastWalkSample = true;
+		return;
 	}
-	for (const FAutoScreenshotRecord& Queued : PendingScreenshots)
+
+	const float StepMoved2D = FVector::Dist2D(CurrentLoc, LastWalkSampleLocation);
+	if (StepMoved2D >= 2.0f && StepMoved2D < 250.0f)
 	{
-		if (Queued.Trigger == Trigger)
+		WalkDistanceSinceLastShotCm += StepMoved2D;
+	}
+	LastWalkSampleLocation = CurrentLoc;
+
+	if (WalkScreenshotsThisMove >= CWLivePlaytestConstants::WalkScreenshotMaxPerMove ||
+		WalkScreenshotsThisSession >= CWLivePlaytestConstants::WalkScreenshotMaxPerSession ||
+		WalkScreenshotCooldownTimer > 0.0f ||
+		WalkDistanceSinceLastShotCm < NextWalkScreenshotThresholdCm ||
+		DistToGoal2D <= MoveAcceptRadius + CWLivePlaytestConstants::WalkScreenshotGoalMarginCm ||
+		bHasInFlightScreenshot ||
+		FScreenshotRequest::IsScreenshotRequested())
+	{
+		return;
+	}
+
+	const float CamYaw = !MoveDir.IsNearlyZero() ? MoveDir.Rotation().Yaw : 0.0f;
+	const FString Reason = FString::Printf(
+		TEXT("步行途中随机视野抽检（前往 %s，距上次采样步行 %.0fcm，坐标 %.0f,%.0f，Yaw %.0f°）"),
+		*MoveTargetLabel,
+		WalkDistanceSinceLastShotCm,
+		CurrentLoc.X,
+		CurrentLoc.Y,
+		CamYaw);
+
+	WalkDistanceSinceLastShotCm = 0.0f;
+	NextWalkScreenshotThresholdCm = WalkScreenshotRng.FRandRange(
+		CWLivePlaytestConstants::WalkScreenshotMinDistanceCm,
+		CWLivePlaytestConstants::WalkScreenshotMaxDistanceCm);
+	WalkScreenshotCooldownTimer = CWLivePlaytestConstants::WalkScreenshotCooldownSeconds;
+	WalkScreenshotsThisMove++;
+	WalkScreenshotsThisSession++;
+	QueueAutoScreenshot(TEXT("walk_random_view"), Reason, true);
+}
+
+void UCWLivePlaytestSubsystem::QueueAutoScreenshot(const FString& Trigger, const FString& Reason, bool bAllowMultiplePerStep)
+{
+	// 同一步骤同一触发类型默认去重（同时检查已完成队列与待拍队列），避免同帧覆盖丢失；
+	// 步行途中随机视野抽检（walk_random_view）允许在单次长距离移动中按预算拍多张。
+	if (!bAllowMultiplePerStep)
+	{
+		for (const FAutoScreenshotRecord& Existing : StepScreenshots)
 		{
-			return;
+			if (Existing.Trigger == Trigger)
+			{
+				return;
+			}
+		}
+		for (const FAutoScreenshotRecord& Queued : PendingScreenshots)
+		{
+			if (Queued.Trigger == Trigger)
+			{
+				return;
+			}
 		}
 	}
 
@@ -1528,6 +1683,8 @@ bool UCWLivePlaytestSubsystem::DispatchNextPendingScreenshot()
 	FAutoScreenshotRecord Record = PendingScreenshots[0];
 	PendingScreenshots.RemoveAt(0);
 
+	// Ensure target directory exists before requesting screenshot (prevents silent drops on missing dirs).
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Record.FilePath), true);
 	FScreenshotRequest::RequestScreenshot(Record.FilePath, true, false);
 	FString ActualPath = FScreenshotRequest::GetFilename();
 	if (!ActualPath.IsEmpty())
@@ -1535,22 +1692,53 @@ bool UCWLivePlaytestSubsystem::DispatchNextPendingScreenshot()
 		Record.FilePath = FPaths::ConvertRelativePathToFull(ActualPath);
 	}
 
+	ActiveInFlightScreenshot = Record;
 	bHasInFlightScreenshot = true;
 	ScreenshotFlushTimer = 0.0f;
-	StepScreenshots.Add(Record);
-	AppendScreenshotManifest(Record);
-	UE_LOG(LogCW, Log, TEXT("[LivePlaytest] AutoScreenshot [%s] -> %s (%s)"), *Record.Trigger, *Record.FilePath, *Record.Reason);
 	return true;
+}
+
+void UCWLivePlaytestSubsystem::CompleteInFlightScreenshotIfReady(bool bTimedOut)
+{
+	if (!bHasInFlightScreenshot)
+	{
+		return;
+	}
+	const FAutoScreenshotRecord Record = ActiveInFlightScreenshot;
+	bHasInFlightScreenshot = false;
+	ScreenshotFlushTimer = 0.0f;
+	ActiveInFlightScreenshot = FAutoScreenshotRecord();
+
+	const int64 FileSize = FPaths::FileExists(Record.FilePath) ? IFileManager::Get().FileSize(*Record.FilePath) : -1;
+	const bool bFileValid = (FileSize > 0);
+	if (bFileValid)
+	{
+		StepScreenshots.Add(Record);
+		AppendScreenshotManifest(Record);
+		UE_LOG(LogCW, Log, TEXT("[LivePlaytest] AutoScreenshot [%s] -> %s (%lld bytes, %s)"),
+			*Record.Trigger, *Record.FilePath, FileSize, *Record.Reason);
+	}
+	else
+	{
+		UE_LOG(LogCW, Warning, TEXT("[LivePlaytest] AutoScreenshot DROPPED [%s] -> %s (timed_out=%d, file_size=%lld, %s)"),
+			*Record.Trigger, *Record.FilePath, bTimedOut ? 1 : 0, FileSize, *Record.Reason);
+		// Record failure transparently in manifest without pretending PNG exists.
+		AppendScreenshotManifest(Record);
+	}
 }
 
 void UCWLivePlaytestSubsystem::AppendScreenshotManifest(const FAutoScreenshotRecord& Record)
 {
+	const int64 FileSize = FPaths::FileExists(Record.FilePath) ? IFileManager::Get().FileSize(*Record.FilePath) : -1;
+	const bool bFileExists = (FileSize > 0);
 	TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
 	Obj->SetStringField(TEXT("session_id"), SessionID);
 	Obj->SetNumberField(TEXT("step_seq"), Record.StepSeq);
 	Obj->SetStringField(TEXT("trigger"), Record.Trigger);
 	Obj->SetStringField(TEXT("reason"), Record.Reason);
 	Obj->SetStringField(TEXT("path"), Record.FilePath);
+	Obj->SetBoolField(TEXT("file_exists"), bFileExists);
+	Obj->SetNumberField(TEXT("file_size_bytes"), bFileExists ? static_cast<double>(FileSize) : 0.0);
 	Obj->SetStringField(TEXT("zone_id"), Record.ZoneID);
 	Obj->SetStringField(TEXT("active_ui"), Record.ActiveUI);
 	Obj->SetStringField(TEXT("timestamp_utc"), Record.TimestampUtc);
@@ -1560,6 +1748,12 @@ void UCWLivePlaytestSubsystem::AppendScreenshotManifest(const FAutoScreenshotRec
 	LocArr.Add(MakeShared<FJsonValueNumber>(Record.PlayerLocation.Y));
 	LocArr.Add(MakeShared<FJsonValueNumber>(Record.PlayerLocation.Z));
 	Obj->SetArrayField(TEXT("player_location"), LocArr);
+
+	TArray<TSharedPtr<FJsonValue>> RotArr;
+	RotArr.Add(MakeShared<FJsonValueNumber>(Record.CameraRotation.Pitch));
+	RotArr.Add(MakeShared<FJsonValueNumber>(Record.CameraRotation.Yaw));
+	RotArr.Add(MakeShared<FJsonValueNumber>(Record.CameraRotation.Roll));
+	Obj->SetArrayField(TEXT("camera_rotation"), RotArr);
 
 	FString Line;
 	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
@@ -1596,6 +1790,52 @@ void UCWLivePlaytestSubsystem::FinalizeAndWriteState()
 	{
 		RootObj->SetStringField(TEXT("stuck_reason"), LastStuckReason);
 	}
+	if (bSessionEnded)
+	{
+		RootObj->SetBoolField(TEXT("session_ended"), true);
+		RootObj->SetStringField(TEXT("end_reason"), SessionEndReason);
+
+		TSharedPtr<FJsonObject> DeathObj = MakeShared<FJsonObject>();
+		if (PlayerChar)
+		{
+			FString ZoneName;
+			const FVector Loc = PlayerChar->GetActorLocation();
+			const FName ZoneID = ResolvePlayerCurrentZone(Loc, ZoneName);
+			DeathObj->SetStringField(TEXT("zone_id"), ZoneID.ToString());
+			DeathObj->SetStringField(TEXT("zone_name"), ZoneName);
+			TArray<TSharedPtr<FJsonValue>> LocArr;
+			LocArr.Add(MakeShared<FJsonValueNumber>(Loc.X));
+			LocArr.Add(MakeShared<FJsonValueNumber>(Loc.Y));
+			LocArr.Add(MakeShared<FJsonValueNumber>(Loc.Z));
+			DeathObj->SetArrayField(TEXT("location"), LocArr);
+			if (PlayerChar->SpecialStats)
+			{
+				DeathObj->SetNumberField(TEXT("hp"), PlayerChar->SpecialStats->CurrentHealth);
+				DeathObj->SetNumberField(TEXT("max_hp"), PlayerChar->SpecialStats->GetMaxHealth());
+			}
+		}
+		if (GM && GM->WorldState)
+		{
+			DeathObj->SetNumberField(TEXT("bounty"), GM->WorldState->GetBounty(FName(TEXT("Player"))));
+			DeathObj->SetNumberField(TEXT("coins"), GM->WorldState->GetItemCount(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins"))));
+			if (UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(GetWorld()))
+			{
+				int32 ResolvedCount = 0;
+				TArray<TSharedPtr<FJsonValue>> ResolvedArr;
+				for (const FCWQuestRuntimeState& Q : QuestWeb->GetAllQuestsSnapshot(GM->WorldState))
+				{
+					if (Q.Lifecycle == ECWQuestLifecycle::Resolved)
+					{
+						ResolvedCount++;
+						ResolvedArr.Add(MakeShared<FJsonValueString>(Q.QuestID.ToString()));
+					}
+				}
+				DeathObj->SetNumberField(TEXT("resolved_quest_count"), ResolvedCount);
+				DeathObj->SetArrayField(TEXT("resolved_quests"), ResolvedArr);
+			}
+		}
+		RootObj->SetObjectField(TEXT("death_summary"), DeathObj);
+	}
 
 	const FString TextFrame = BuildConciseTextFrame(PlayerChar, HUD, GM, Reg);
 	RootObj->SetStringField(TEXT("text_frame"), TextFrame);
@@ -1624,6 +1864,115 @@ void UCWLivePlaytestSubsystem::FinalizeAndWriteState()
 	}
 
 	WriteJsonFileAtomic(BridgeRootDir / TEXT("state.json"), RootObj);
+	if (bSessionEnded)
+	{
+		WriteSessionEndedFile(RootObj);
+	}
+}
+
+void UCWLivePlaytestSubsystem::CheckAndTriggerDeathShutdown()
+{
+	if (bDeathEndSequenceStarted || !bBaselineInitialized)
+	{
+		return;
+	}
+	ACWCharacter* PlayerChar = GetPlayerCharacter();
+	if (!PlayerChar || !PlayerChar->IsDead())
+	{
+		return;
+	}
+
+	bDeathEndSequenceStarted = true;
+	bSessionEnded = true;
+	SessionEndReason = TEXT("player_dead");
+	bLastPlayerDead = true;
+	ActiveMoveWaypoints.Reset();
+
+	// 确保即使玩家在 Idle 间隔期间死亡，也会递增 seq 并写出明确结束信息与死亡截图
+	if (Phase == EBridgePhase::Idle)
+	{
+		ActiveCommandSeq++;
+		ActiveActionName = TEXT("player_death_exit");
+		StepScreenshots.Reset();
+	}
+
+	FString ZoneName = TEXT("未知区域");
+	const FVector PlayerLoc = PlayerChar->GetActorLocation();
+	ResolvePlayerCurrentZone(PlayerLoc, ZoneName);
+
+	int32 Bounty = 0;
+	int32 Coins = 0;
+	int32 ResolvedCount = 0;
+	if (ACWGameModeBase* GM = GetCWGameMode())
+	{
+		if (GM->WorldState)
+		{
+			Bounty = GM->WorldState->GetBounty(FName(TEXT("Player")));
+			Coins = GM->WorldState->GetItemCount(FName(TEXT("Player_Inventory")), FName(TEXT("Item_PlayerCoins")));
+			if (UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(GetWorld()))
+			{
+				for (const FCWQuestRuntimeState& Q : QuestWeb->GetAllQuestsSnapshot(GM->WorldState))
+				{
+					if (Q.Lifecycle == ECWQuestLifecycle::Resolved)
+					{
+						ResolvedCount++;
+					}
+				}
+			}
+		}
+	}
+
+	ActiveActionOk = false;
+	ActiveResultMessage = FString::Printf(
+		TEXT("【试玩结束：玩家阵亡】位于 %s (%.0f, %.0f)，通缉=%d，银币=%d，已达成任务=%d 个；已保存死亡快照并自动退出游戏。"),
+		*ZoneName, PlayerLoc.X, PlayerLoc.Y, Bounty, Coins, ResolvedCount);
+
+	QueueAutoScreenshot(TEXT("major_state_change"), TEXT("玩家倒地阵亡，实机试玩会话自动结束"));
+	if (!bHasInFlightScreenshot && PendingScreenshots.Num() > 0)
+	{
+		DispatchNextPendingScreenshot();
+	}
+	Phase = EBridgePhase::FlushingScreenshot;
+	ScreenshotFlushTimer = 0.0f;
+	UE_LOG(LogCW, Warning, TEXT("[LivePlaytest] %s"), *ActiveResultMessage);
+}
+
+void UCWLivePlaytestSubsystem::WriteSessionEndedFile(const TSharedPtr<FJsonObject>& FinalStateObj)
+{
+	if (!FinalStateObj.IsValid())
+	{
+		return;
+	}
+	TSharedPtr<FJsonObject> EndObj = MakeShared<FJsonObject>();
+	EndObj->SetNumberField(TEXT("protocol_version"), 1);
+	EndObj->SetStringField(TEXT("session_id"), SessionID);
+	EndObj->SetNumberField(TEXT("final_seq"), ActiveCommandSeq);
+	EndObj->SetStringField(TEXT("end_reason"), SessionEndReason);
+	EndObj->SetStringField(TEXT("result_message"), ActiveResultMessage);
+	EndObj->SetStringField(TEXT("timestamp_utc"), FDateTime::UtcNow().ToIso8601());
+	const TSharedPtr<FJsonObject>* DeathPtr = nullptr;
+	if (FinalStateObj->TryGetObjectField(TEXT("death_summary"), DeathPtr) && DeathPtr && DeathPtr->IsValid())
+	{
+		EndObj->SetObjectField(TEXT("death_summary"), *DeathPtr);
+	}
+	const TArray<TSharedPtr<FJsonValue>>* ShotsPtr = nullptr;
+	if (FinalStateObj->TryGetArrayField(TEXT("auto_screenshots"), ShotsPtr) && ShotsPtr)
+	{
+		EndObj->SetArrayField(TEXT("auto_screenshots"), *ShotsPtr);
+	}
+	WriteJsonFileAtomic(BridgeRootDir / TEXT("session_ended.json"), EndObj);
+}
+
+void UCWLivePlaytestSubsystem::ExecuteGracefulGameExit()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	UE_LOG(LogCW, Warning, TEXT("[LivePlaytest] 正在自动退出游戏进程 (Session=%s, Reason=%s)"), *SessionID, *SessionEndReason);
+	DeactivateBridge();
+	if (World)
+	{
+		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, false);
+	}
 }
 
 FName UCWLivePlaytestSubsystem::ResolvePlayerCurrentZone(const FVector& PlayerLoc, FString& OutZoneDisplayName) const
@@ -1860,16 +2209,13 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 	{
 		if (UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
 		{
-			for (const FCWQuestRuntimeState& Q : QuestWeb->GetAllQuestsSnapshot(WS))
+			for (const FCWQuestRuntimeState& Q : QuestWeb->GetVisibleQuestsSnapshot(WS))
 			{
-				if (Q.Lifecycle == ECWQuestLifecycle::Latent)
-				{
-					continue;
-				}
 				TSharedPtr<FJsonObject> QObj = MakeShared<FJsonObject>();
 				QObj->SetStringField(TEXT("quest_id"), Q.QuestID.ToString());
 				QObj->SetStringField(TEXT("title"), QuestWeb->GetQuestTitle(Q.QuestID));
-				QObj->SetStringField(TEXT("objective"), QuestWeb->GetQuestMainObjectiveText(Q.QuestID));
+				QObj->SetStringField(TEXT("objective"), QuestWeb->GetQuestCurrentObjectiveText(Q));
+				QObj->SetStringField(TEXT("main_objective"), QuestWeb->GetQuestMainObjectiveText(Q.QuestID));
 				FString StateStr = TEXT("Active");
 				if (Q.Lifecycle == ECWQuestLifecycle::Resolved) { StateStr = TEXT("Resolved"); }
 				else if (Q.Lifecycle == ECWQuestLifecycle::Failed) { StateStr = TEXT("Failed"); }
@@ -1908,6 +2254,26 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 				CObj->SetStringField(TEXT("choice_id"), Choices[i].ChoiceID.ToString());
 				CObj->SetStringField(TEXT("text"), Choices[i].ChoiceText.ToString());
 				CObj->SetBoolField(TEXT("enabled"), bCanChoose);
+				if (!Choices[i].RequiredStatName.IsNone() && Choices[i].SkillCheckDC > 0)
+				{
+					const FString SkillCN = CWDialogueLocalization::ResolveSkillDisplayName(Choices[i].RequiredStatName);
+					int32 PlayerScore = 0;
+					if (PlayerChar && PlayerChar->SpecialStats)
+					{
+						const FString StatKey = Choices[i].RequiredStatName.ToString();
+						if (StatKey.Equals(TEXT("Speech"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->GetSpeech(); }
+						else if (StatKey.Equals(TEXT("Barter"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->GetBarter(); }
+						else if (StatKey.Equals(TEXT("Charisma"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Charisma * 10; }
+						else if (StatKey.Equals(TEXT("Strength"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Strength * 10; }
+						else if (StatKey.Equals(TEXT("Intelligence"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Intelligence * 10; }
+						else if (StatKey.Equals(TEXT("Perception"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Perception * 10; }
+						else if (StatKey.Equals(TEXT("Agility"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Agility * 10; }
+					}
+					CObj->SetStringField(TEXT("required_stat"), Choices[i].RequiredStatName.ToString());
+					CObj->SetNumberField(TEXT("skill_check_dc"), Choices[i].SkillCheckDC);
+					CObj->SetNumberField(TEXT("player_skill_score"), PlayerScore);
+					CObj->SetStringField(TEXT("tag_label"), FString::Printf(TEXT("%s %d/%d"), *SkillCN, PlayerScore, Choices[i].SkillCheckDC));
+				}
 				if (!bCanChoose)
 				{
 					CObj->SetStringField(TEXT("disabled_reason"), DisabledReason);
@@ -2004,6 +2370,17 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 					LObj->SetStringField(TEXT("item_id"), Stack.ItemID.ToString());
 					LObj->SetStringField(TEXT("name"), Reg ? Reg->ResolveEntityDisplayName(Stack.ItemID) : Stack.ItemID.ToString());
 					LObj->SetNumberField(TEXT("qty"), Stack.Count);
+					bool bWillSteal = false;
+					bool bWitnessed = false;
+					int32 EstBounty = 0;
+					FString OwnerName;
+					UCWHUDLootingOverlay::EvaluateStackTheftRisk(
+						World, Stack, bIsInteractable, bWillSteal, bWitnessed, EstBounty, OwnerName);
+					LObj->SetBoolField(TEXT("will_steal"), bWillSteal);
+					LObj->SetStringField(TEXT("owner_id"), Stack.OriginalOwnerID.ToString());
+					LObj->SetStringField(TEXT("owner_name"), OwnerName);
+					LObj->SetBoolField(TEXT("witnessed"), bWitnessed);
+					LObj->SetNumberField(TEXT("estimated_bounty"), EstBounty);
 					LootArr.Add(MakeShared<FJsonValueObject>(LObj));
 				}
 			}
@@ -2126,12 +2503,11 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 		if (UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
 		{
 			TArray<FString> QParts;
-			for (const FCWQuestRuntimeState& Q : QuestWeb->GetAllQuestsSnapshot(WS))
+			for (const FCWQuestRuntimeState& Q : QuestWeb->GetVisibleQuestsSnapshot(WS))
 			{
-				if (Q.Lifecycle == ECWQuestLifecycle::Latent) { continue; }
 				const FString Tag = (Q.Lifecycle == ECWQuestLifecycle::Resolved) ? TEXT("已完成")
 					: ((Q.Lifecycle == ECWQuestLifecycle::Failed) ? TEXT("已失败") : TEXT("进行中"));
-				QParts.Add(FString::Printf(TEXT("[%s]%s：%s"), *Tag, *QuestWeb->GetQuestTitle(Q.QuestID), *QuestWeb->GetQuestMainObjectiveText(Q.QuestID)));
+				QParts.Add(FString::Printf(TEXT("[%s]%s：%s"), *Tag, *QuestWeb->GetQuestTitle(Q.QuestID), *QuestWeb->GetQuestCurrentObjectiveText(Q)));
 			}
 			if (QParts.Num() > 0)
 			{
@@ -2156,7 +2532,25 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 			{
 				FString Reason;
 				const bool bOk = Session->CanChooseOption(Choices[i], Reason);
-				Lines.Add(FString::Printf(TEXT("  (%d) %s%s"), i, *Choices[i].ChoiceText.ToString(), bOk ? TEXT("") : *FString::Printf(TEXT(" [不可选:%s]"), *Reason)));
+				FString SkillSuffix;
+				if (!Choices[i].RequiredStatName.IsNone() && Choices[i].SkillCheckDC > 0)
+				{
+					const FString SkillCN = CWDialogueLocalization::ResolveSkillDisplayName(Choices[i].RequiredStatName);
+					int32 PlayerScore = 0;
+					if (PlayerChar && PlayerChar->SpecialStats)
+					{
+						const FString StatKey = Choices[i].RequiredStatName.ToString();
+						if (StatKey.Equals(TEXT("Speech"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->GetSpeech(); }
+						else if (StatKey.Equals(TEXT("Barter"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->GetBarter(); }
+						else if (StatKey.Equals(TEXT("Charisma"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Charisma * 10; }
+						else if (StatKey.Equals(TEXT("Strength"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Strength * 10; }
+						else if (StatKey.Equals(TEXT("Intelligence"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Intelligence * 10; }
+						else if (StatKey.Equals(TEXT("Perception"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Perception * 10; }
+						else if (StatKey.Equals(TEXT("Agility"), ESearchCase::IgnoreCase)) { PlayerScore = PlayerChar->SpecialStats->Agility * 10; }
+					}
+					SkillSuffix = FString::Printf(TEXT(" [%s %d/%d]"), *SkillCN, PlayerScore, Choices[i].SkillCheckDC);
+				}
+				Lines.Add(FString::Printf(TEXT("  (%d) %s%s%s"), i, *Choices[i].ChoiceText.ToString(), *SkillSuffix, bOk ? TEXT("") : *FString::Printf(TEXT(" [不可选:%s]"), *Reason)));
 			}
 		}
 		else if (HUD->CurrentDialogueInteractable)
@@ -2189,7 +2583,16 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 					const FCWItemStack& Stack = Container->Stacks[i];
 					if (Stack.Count <= 0) { continue; }
 					const FString Name = Reg ? Reg->ResolveEntityDisplayName(Stack.ItemID) : Stack.ItemID.ToString();
-					LootParts.Add(FString::Printf(TEXT("[%d]%s×%d"), i, *Name, Stack.Count));
+					bool bWillSteal = false;
+					bool bWitnessed = false;
+					int32 EstBounty = 0;
+					FString OwnerName;
+					UCWHUDLootingOverlay::EvaluateStackTheftRisk(
+						World, Stack, bIsInteractable, bWillSteal, bWitnessed, EstBounty, OwnerName);
+					const FString TheftTag = bWillSteal
+						? (bWitnessed && EstBounty > 0 ? FString::Printf(TEXT(" [窃取 +%d通缉]"), EstBounty) : TEXT(" [窃取]"))
+						: TEXT("");
+					LootParts.Add(FString::Printf(TEXT("[%d]%s×%d%s"), i, *Name, Stack.Count, *TheftTag));
 				}
 			}
 			Lines.Add(FString::Printf(TEXT("【搜刮·%s】%s"), *HeaderTitle, LootParts.Num() > 0 ? *FString::Join(LootParts, TEXT("、")) : *EmptyMsg));

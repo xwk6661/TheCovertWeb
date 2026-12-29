@@ -306,6 +306,10 @@ struct THECOVERTWEB_API FCWAIPackage
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CWAIPackage|HTN")
 	bool bAutoCompleteAfterDwell = false;
 
+	/** @brief 仅反应式封锁指令置 true，避免常规岗位哨戒首帧拉高 AlertLevel 与 Zone.Guarded */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CWAIPackage|HTN")
+	bool bEscalateZoneAlert = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CWAIPackage|HTN")
 	FName OnCompleteWorldEventTag = NAME_None;
 

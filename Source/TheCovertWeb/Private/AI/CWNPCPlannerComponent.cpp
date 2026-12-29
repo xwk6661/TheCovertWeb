@@ -679,6 +679,17 @@ bool UCWNPCPlannerComponent::DispatchCurrentStepLeaf(FCWHTNPlanFrame& TopFrame)
 		LeafPkg.WorkGestureOverride = FName(TEXT("Thinking"));
 	}
 
+	if (LeafPkg.PackageType == ECWAIPackageType::WorkStation)
+	{
+		LeafPkg.DwellTimeMin = 15.0f;
+		LeafPkg.DwellTimeMax = 25.0f;
+	}
+	else if (LeafPkg.PackageType == ECWAIPackageType::GuardZone)
+	{
+		LeafPkg.DwellTimeMin = 12.0f;
+		LeafPkg.DwellTimeMax = 20.0f;
+	}
+
 	LastDispatchedLeafPackageName = LeafPkg.PackageName;
 	AI->EnqueueDynamicPackage(LeafPkg);
 	return true;

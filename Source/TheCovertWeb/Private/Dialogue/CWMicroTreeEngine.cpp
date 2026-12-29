@@ -186,6 +186,36 @@ namespace CWMicroTreeDetail
 					break;
 				}
 			}
+
+			// 1b. 全域公开封锁/戒严态势（严格只读公开 ZoneFlags，绝不读取 WorldTruth 或 GetPlayerKnowledge）
+			TArray<FString> PublicRestrictParts;
+			for (const FCWContentZoneSpec& ZSpec : Reg->GetAllZones())
+			{
+				const TMap<FName, FString>* Flags = &ZSpec.ZoneFlags;
+				if (const FCWZoneStateRecord* ZRec = WS->FindZoneState(ZSpec.ZoneID))
+				{
+					Flags = &ZRec->ZoneFlags;
+				}
+				const FString Gate = Flags->FindRef(FName(TEXT("GateAccess")));
+				const FString Supply = Flags->FindRef(FName(TEXT("SupplyStatus")));
+				const FString ZName = ZSpec.DisplayName.IsEmpty() ? ZSpec.ZoneID.ToString() : ZSpec.DisplayName;
+				if (Gate.Equals(TEXT("Restricted"), ESearchCase::IgnoreCase) || Gate.Equals(TEXT("Locked"), ESearchCase::IgnoreCase))
+				{
+					PublicRestrictParts.Add(FString::Printf(TEXT("%s：通行受限"), *ZName));
+				}
+				else if (Supply.Equals(TEXT("Blockaded"), ESearchCase::IgnoreCase))
+				{
+					PublicRestrictParts.Add(FString::Printf(TEXT("%s：补给封锁"), *ZName));
+				}
+				else if (Supply.Equals(TEXT("CriticalLow"), ESearchCase::IgnoreCase))
+				{
+					PublicRestrictParts.Add(FString::Printf(TEXT("%s：补给紧缺"), *ZName));
+				}
+			}
+			if (PublicRestrictParts.Num() > 0)
+			{
+				Ctx->SetStringField(TEXT("GlobalPublicSituation"), FString::Join(PublicRestrictParts, TEXT("；")));
+			}
 		}
 
 		// 2. NPC 角色视角可见的当前任务诉求（NPCActiveStakes，严格零 WorldTruth）
@@ -258,6 +288,15 @@ namespace CWMicroTreeDetail
 			}
 		}
 		Ctx->SetArrayField(TEXT("NPCLocalBeliefs"), BeliefsArr);
+	}
+
+	static FString SanitizeMetaPlayerWord(FString Text)
+	{
+		Text.ReplaceInline(TEXT("委托玩家"), TEXT("委托你"));
+		Text.ReplaceInline(TEXT("向玩家"), TEXT("向你"));
+		Text.ReplaceInline(TEXT("给玩家"), TEXT("给你"));
+		Text.ReplaceInline(TEXT("玩家"), TEXT("你"));
+		return Text;
 	}
 
 	static bool IsTrivialJournalBoilerplate(const FString& Summary)
@@ -390,6 +429,35 @@ namespace CWMicroTreeDetail
 				{
 					OutReason = FString::Printf(TEXT("player_item_not_owned:%s"), *RawEff.ItemOrKeyID.ToString());
 					return false;
+				}
+				if (!bIsCoins && WS && Reg)
+				{
+					if (const FCWContentItemSpec* ItemSpec = Reg->FindItemSpec(RawEff.ItemOrKeyID);
+						ItemSpec && ItemSpec->Rarity == ECWItemRarity::KeyItem && ItemSpec->Category != ECWItemCategory::Consumable)
+					{
+						const FCWSceneNPCSpec* SelfSpec = Reg->FindNPCSpec(Allowlist.NPCID);
+						const FName SelfFaction = SelfSpec ? SelfSpec->FactionTag : FName();
+						const CWDialogueHelper::FCWItemHandoffInfo Handoff =
+							CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, Allowlist.NPCID, SelfFaction, RawEff.ItemOrKeyID);
+						const bool bExplicitPropOwner = [&]()
+						{
+							for (const TPair<FName, FCWScenePropSpec>& PP : Reg->GetPropSpecMap())
+							{
+								if (PP.Value.OwnerID == Allowlist.NPCID && PP.Value.PrimaryItem.ItemID == RawEff.ItemOrKeyID)
+								{
+									return true;
+								}
+							}
+							return false;
+						}();
+						const bool bExplicitGrant = SelfSpec && SelfSpec->NegotiableGrants.Contains(RawEff.ItemOrKeyID);
+						if (Handoff.Role == CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient ||
+							(Handoff.Role != CWDialogueHelper::ECWItemHandoffRole::SelfIsRecipient && !bExplicitPropOwner && !bExplicitGrant))
+						{
+							OutReason = FString::Printf(TEXT("keyitem_reserved_for_other_recipient:%s"), *RawEff.ItemOrKeyID.ToString());
+							return false;
+						}
+					}
 				}
 			}
 			return true;
@@ -528,6 +596,34 @@ namespace CWMicroTreeDetail
 		{
 			OutReason = TEXT("fake_shop_no_item_delivered");
 			return false;
+		}
+		// 4. 禁止无真实交割/启闸效果却写入 *.DealAgreed；禁止键名与交割关键物明显错位（如交调解书却写 ManifestChecked）
+		const bool bHasRealSettlement = bPlayerGaveNonCoinItem || bNPCGaveNonCoinItem || PlayerCoinsPaid > 0 || NPCCoinsPaid > 0 ||
+			Effects.ContainsByPredicate([](const FCWMicroTreeEffect& E) { return E.Op == ECWMicroTreePrimitiveOp::SetEntityOrGateState; });
+		bool bTransferredManifest = false;
+		bool bTransferredAnyNonCoin = false;
+		for (const FCWMicroTreeEffect& Eff : Effects)
+		{
+			if (Eff.Op == ECWMicroTreePrimitiveOp::TransferItem && Eff.ItemOrKeyID != FName(TEXT("Item_PlayerCoins")))
+			{
+				bTransferredAnyNonCoin = true;
+				if (Eff.ItemOrKeyID.ToString().Contains(TEXT("Manifest"))) { bTransferredManifest = true; }
+			}
+		}
+		for (const FCWMicroTreeEffect& Eff : Effects)
+		{
+			if (Eff.Op != ECWMicroTreePrimitiveOp::WriteBelief) { continue; }
+			const FString KeyStr = Eff.ItemOrKeyID.ToString();
+			if (KeyStr.EndsWith(TEXT(".DealAgreed")) && !bHasRealSettlement)
+			{
+				OutReason = TEXT("deal_agreed_without_settlement");
+				return false;
+			}
+			if (bTransferredAnyNonCoin && !bTransferredManifest && KeyStr.Contains(TEXT("Manifest")))
+			{
+				OutReason = TEXT("belief_key_item_mismatch");
+				return false;
+			}
 		}
 		return true;
 	}
@@ -740,6 +836,7 @@ TArray<FName> FCWMicroTreeEngine::CollectRelevantPlayerItems(
 	}
 
 	// 收集当前 NPC 关联的活跃任务关键物/作用域标签，从大背包中仅筛选 1~4 件真正相关的筹码
+	// 注意：仅凭同派系不直接赋予他人专属关键道具 +100 相关度（防止无关搬运工收走应交给万斯的调解书）
 	TSet<FName> ScopeItemIDs;
 	TSet<FName> ScopeProps;
 	if (Reg)
@@ -749,15 +846,24 @@ TArray<FName> FCWMicroTreeEngine::CollectRelevantPlayerItems(
 			const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
 			if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active) { continue; }
 			if (!CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPCID, FactionTag)) { continue; }
-			for (const FName& KeyItem : QSpec.KeyItemTags)
+			const bool bExplicitlyInvolved = QSpec.InvolvedNPCs.Contains(NPCID);
+			if (bExplicitlyInvolved)
 			{
-				ScopeItemIDs.Add(KeyItem);
+				for (const FName& KeyItem : QSpec.KeyItemTags)
+				{
+					const CWDialogueHelper::FCWItemHandoffInfo Handoff =
+						CWDialogueHelper::ResolveActiveItemHandoff(WS, Reg, NPCID, FactionTag, KeyItem);
+					if (Handoff.Role != CWDialogueHelper::ECWItemHandoffRole::OtherIsRecipient)
+					{
+						ScopeItemIDs.Add(KeyItem);
+					}
+				}
 			}
 			for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
 			{
 				for (const FCWDynamicInteractionHook& Hook : Obj.InteractionHooks)
 				{
-					if (!Hook.RequiredItemOrFactID.IsNone())
+					if (!Hook.RequiredItemOrFactID.IsNone() && Hook.TargetNPCOrPropID == NPCID)
 					{
 						ScopeItemIDs.Add(Hook.RequiredItemOrFactID);
 					}
@@ -1077,6 +1183,62 @@ FCWMicroTreeDynamicAllowlist FCWMicroTreeEngine::BuildDynamicAllowlist(
 	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.PlayerMediatedDispute"), *SelfName)));
 	List.AllowedItemOrKeyIDs.AddUnique(FName(*FString::Printf(TEXT("Belief.%s.TargetExposedToAuthority"), *SelfName)));
 
+	// 允许关联的活跃任务 ID（"" 允许未归属特定任务的常驻打听）
+	List.AllowedTopicQuestIDs.AddUnique(NAME_None);
+	if (Reg)
+	{
+		for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+		{
+			const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+			if (QState && QState->Lifecycle == ECWQuestLifecycle::Active &&
+				CWDialogueHelper::IsQuestRelatedToNPC(QSpec, NPC->NPCID, Faction))
+			{
+				List.AllowedTopicQuestIDs.AddUnique(QSpec.QuestID);
+			}
+		}
+
+		// 玩家尚未接触/获知的私密人名与暗桩词，禁止泄漏进 player_text
+		FString KnownCorpus;
+		for (const TPair<FName, FCWPlayerKnowledgeEntry>& P : WS->GetPlayerKnowledge().Entries)
+		{
+			if (P.Value.State != ECWPlayerKnowledgeState::Invalidated)
+			{
+				KnownCorpus += P.Value.Summary;
+				KnownCorpus += TEXT(" ");
+			}
+		}
+		for (const FName& ItemID : List.RelevantPlayerItems)
+		{
+			KnownCorpus += Reg->ResolveEntityDisplayName(ItemID);
+			KnownCorpus += TEXT(" ");
+			if (const FCWContentItemSpec* ISpec = Reg->FindItemSpec(ItemID))
+			{
+				KnownCorpus += ISpec->DocumentBody;
+				KnownCorpus += TEXT(" ");
+			}
+		}
+		for (const TPair<FName, FCWSceneNPCSpec>& NPCPair : Reg->GetNPCSpecMap())
+		{
+			if (NPCPair.Key == NPC->NPCID) { continue; }
+			const FName MetFact(*FString::Printf(TEXT("Fact.Met.%s"), *NPCPair.Key.ToString()));
+			if (WS->HasGlobalFact(MetFact)) { continue; }
+			const FString Disp = NPCPair.Value.DisplayName.ToString();
+			const FString ShortName = Disp.Contains(TEXT("·")) ? Disp.Mid(Disp.Find(TEXT("·")) + 1) : Disp;
+			if (ShortName.Len() >= 2 && !KnownCorpus.Contains(ShortName))
+			{
+				List.UnmetSecretNames.AddUnique(ShortName);
+			}
+		}
+		static const TCHAR* PrivateSecretTokens[] = { TEXT("暗账"), TEXT("私货"), TEXT("副印鉴"), TEXT("密信") };
+		for (const TCHAR* Tok : PrivateSecretTokens)
+		{
+			if (!KnownCorpus.Contains(Tok))
+			{
+				List.UnmetSecretNames.AddUnique(Tok);
+			}
+		}
+	}
+
 	return List;
 }
 
@@ -1158,7 +1320,7 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 			"Speak strictly from TimelessPersona, ZoneSituation, NPCActiveStakes, NPCLocalBeliefs, RelationNotes, and PlayerOvertState.\n"
 			"NPCLocalBeliefs phrases are internal cognitive hints ONLY — express their meaning naturally in Simplified Chinese, NEVER copy English words or IDs.\n"
 			"NEVER guess hidden items, unwitnessed crimes, private player secrets, or unmentioned weather (e.g. snowstorms).\n"
-			"NEVER contradict ZoneSituation (e.g. if crossing/trade is blockaded, do NOT claim shipments arrived freely or invent canal drought), and NEVER claim another NPC holds a quest item unless stated in NPCActiveStakes or NPCLocalBeliefs.\n"
+			"NEVER contradict ZoneSituation or GlobalPublicSituation (e.g. if crossing/trade is blockaded, do NOT claim shipments arrived freely or busy river traffic unless framed as illegal smuggling), and NEVER claim another NPC holds a quest item unless stated in NPCActiveStakes or NPCLocalBeliefs.\n"
 			"Output compact single-line JSON in natural Simplified Chinese (1-2 sentences, <=55 chars)."),
 		*RoleBrief);
 
@@ -1176,12 +1338,61 @@ bool FCWMicroTreeEngine::BuildChannel1OpeningRequest(
 	return true;
 }
 
+bool FCWMicroTreeEngine::HasActivePublicBlockade(const UCWWorldState* WS, const UCWContentRegistrySubsystem* Reg)
+{
+	if (!Reg) { return false; }
+	for (const FCWContentZoneSpec& Z : Reg->GetAllZones())
+	{
+		const TMap<FName, FString>* Flags = &Z.ZoneFlags;
+		if (WS)
+		{
+			if (const FCWZoneStateRecord* Rec = WS->FindZoneState(Z.ZoneID))
+			{
+				Flags = &Rec->ZoneFlags;
+			}
+		}
+		const FString Gate = Flags->FindRef(FName(TEXT("GateAccess")));
+		const FString Supply = Flags->FindRef(FName(TEXT("SupplyStatus")));
+		if (Gate.Equals(TEXT("Restricted"), ESearchCase::IgnoreCase) ||
+			Gate.Equals(TEXT("Locked"), ESearchCase::IgnoreCase) ||
+			Supply.Equals(TEXT("Blockaded"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FCWMicroTreeEngine::ContainsBlockadeContradiction(const FString& Text, bool bBlockadeActive)
+{
+	if (!bBlockadeActive || Text.IsEmpty()) { return false; }
+	static const TCHAR* FramingTokens[] = {
+		TEXT("私渡"), TEXT("暗渡"), TEXT("走私"), TEXT("偷运"), TEXT("偷偷"),
+		TEXT("封锁"), TEXT("戒严"), TEXT("停航"), TEXT("断航"), TEXT("扣押"),
+		TEXT("卡住"), TEXT("查禁"), TEXT("偷渡"), TEXT("夜船"), TEXT("绕关"), TEXT("黑市")
+	};
+	for (const TCHAR* Tok : FramingTokens)
+	{
+		if (Text.Contains(Tok)) { return false; }
+	}
+	static const TCHAR* BusyTrafficClaims[] = {
+		TEXT("南来北往"), TEXT("船只挺多"), TEXT("船只增多"), TEXT("通航顺畅"),
+		TEXT("商船络绎"), TEXT("货船照常"), TEXT("照常通行"), TEXT("自由运到"), TEXT("来往船只多")
+	};
+	for (const TCHAR* Claim : BusyTrafficClaims)
+	{
+		if (Text.Contains(Claim)) { return true; }
+	}
+	return false;
+}
+
 bool FCWMicroTreeEngine::VerifyChannel1OpeningResponse(
 	const FString& RawJson,
 	const TArray<FString>& ConcealedItemDisplayNames,
 	FString& OutOpeningLine,
 	ECWEmotion& OutOpeningMood,
-	FString& OutRejectReason)
+	FString& OutRejectReason,
+	bool bBlockadeActive)
 {
 	OutOpeningLine.Reset();
 	OutOpeningMood = ECWEmotion::Calm;
@@ -1213,6 +1424,11 @@ bool FCWMicroTreeEngine::VerifyChannel1OpeningResponse(
 	if (ContainsHollowMetaReply(Line))
 	{
 		OutRejectReason = TEXT("channel1_hollow_meta_reply");
+		return false;
+	}
+	if (ContainsBlockadeContradiction(Line, bBlockadeActive))
+	{
+		OutRejectReason = TEXT("channel1_blockade_contradiction");
 		return false;
 	}
 	for (const FString& SecretName : ConcealedItemDisplayNames)
@@ -1265,10 +1481,25 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 			{
 				NotesObj->SetStringField(Reg ? Reg->ResolveEntityDisplayName(NP.Key) : NP.Key.ToString(), NP.Value);
 			}
-			Ctx->SetObjectField(TEXT("RelationNotes"), NotesObj);
+			Ctx->SetObjectField(TEXT("NPCPrivateKnowledge_RevealOnlyInReply"), NotesObj);
 		}
 	}
 	CWMicroTreeDetail::AppendNPCGroundedPerspectiveContext(Ctx, NPC, WS, Reg, NSpec, MyFaction);
+	if (Reg)
+	{
+		TArray<TSharedPtr<FJsonValue>> KnownNamesArr;
+		KnownNamesArr.Add(MakeShared<FJsonValueString>(NPC->DisplayName.IsEmpty() ? NPC->NPCID.ToString() : NPC->DisplayName.ToString()));
+		for (const TPair<FName, FCWSceneNPCSpec>& NPCPair : Reg->GetNPCSpecMap())
+		{
+			if (NPCPair.Key == NPC->NPCID) { continue; }
+			const FName MetFact(*FString::Printf(TEXT("Fact.Met.%s"), *NPCPair.Key.ToString()));
+			if (WS->HasGlobalFact(MetFact))
+			{
+				KnownNamesArr.Add(MakeShared<FJsonValueString>(NPCPair.Value.DisplayName.IsEmpty() ? NPCPair.Key.ToString() : NPCPair.Value.DisplayName.ToString()));
+			}
+		}
+		Ctx->SetArrayField(TEXT("KnownPlayerNPCNames"), KnownNamesArr);
+	}
 	Ctx->SetNumberField(TEXT("RelationToPlayer"), WS->GetRelation(NPC->NPCID, FName(TEXT("Player")), 0));
 	Ctx->SetNumberField(TEXT("PlayerCoins"), OutAllowlist.PlayerCoins);
 	Ctx->SetStringField(TEXT("PlayerSkillScaleHint"), TEXT("Speech 25-40 (avg 32), Barter 15-30 (avg 17), Strength/Intelligence/Perception 50-80 (stat*10, avg 60). Choose meaningful DCs on this scale!"));
@@ -1331,8 +1562,10 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 		"4. Skill checks follow PlayerSkillScaleHint: Speech DC 25-40, Barter DC 15-30, Strength/Intelligence/Perception DC 50-80 (NEVER tiny 10!). At most 1 commit node may have a skill check with up to 2 short pre-baked on_fail_recovery options.\n"
 		"5. Economic integrity: if required_min_coins>0, on_success_effects MUST include TransferItem(Player->NPC, Item_PlayerCoins, >=required_min_coins). NPC->Player Item_PlayerCoins is allowed either when Player gives a real item in PlayerRelevantItems OR as blackmail hush-money (<=150 coins) when Player holds BlackmailLeverage/IncriminatingEvidence and is not buying an item. ModifyTrust target_id MUST be the NPCID with non-zero int_value in [-20, 20].\n"
 		"6. Every player_text <= 24 Chinese chars; on_success_line <= 45 Chinese chars; zero English IDs or markdown. Set journal_summary=\"\" unless a concrete actionable clue or major deal is learned.\n"
-		"7. NEVER contradict ZoneSituation (e.g. active blockade) and NEVER fabricate canal droughts, free upstream shipments, or promise items held by other NPCs unless present in NPCActiveStakes/NPCLocalBeliefs/PlayerKnowledge.\n"
-		"8. Output compact single-line JSON with no extra indentation or blank lines.");
+		"7. NEVER contradict ZoneSituation or GlobalPublicSituation (e.g. active blockade; busy river traffic must be framed as smuggling/restriction) and NEVER fabricate canal droughts, free upstream shipments, or promise items held by other NPCs unless present in NPCActiveStakes/NPCLocalBeliefs/PlayerKnowledge.\n"
+		"8. NEVER mention names or secrets from NPCPrivateKnowledge_RevealOnlyInReply or NPCLocalBeliefs inside player_text unless also present in KnownPlayerNPCNames, PlayerRelevantItems, or PlayerKnowledge; reveal secrets ONLY inside on_success_line.\n"
+		"9. NEVER use the meta word '玩家' in player_text, on_success_line, or journal_summary; write naturally as '你'. NEVER TransferItem(Player->NPC, KeyItem) unless NPCID is the explicit recipient. Always assign topic_quest_id to the matching active quest ID (or \"\" if ambient).\n"
+		"10. Output compact single-line JSON with no extra indentation or blank lines.");
 
 	// 动态组装 json_schema，在传输解码层锁死合法枚举
 	const TArray<FString> AllowedOps = {
@@ -1342,6 +1575,7 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 	const TArray<FString> AllowedTargets = CWMicroTreeDetail::NamesToStrings(OutAllowlist.AllowedTargetIDs, true);
 	const TArray<FString> AllowedItemsAndKeys = CWMicroTreeDetail::NamesToStrings(OutAllowlist.AllowedItemOrKeyIDs, true);
 	const TArray<FString> AllowedAnchors = CWMicroTreeDetail::NamesToStrings(OutAllowlist.AllowedAnchorIDs, false);
+	const TArray<FString> AllowedTopics = CWMicroTreeDetail::NamesToStrings(OutAllowlist.AllowedTopicQuestIDs, true);
 	const TArray<FString> AllowedMoods = { TEXT("Calm"), TEXT("Cooperative"), TEXT("Suspicious"), TEXT("Hostile"), TEXT("Defensive"), TEXT("Fearful") };
 
 	auto MakeEffectSchema = [&]() -> TSharedRef<FJsonObject>
@@ -1394,6 +1628,7 @@ bool FCWMicroTreeEngine::BuildChannel2MicroTreeRequest(
 
 	TSharedRef<FJsonObject> NodeProps = MakeShared<FJsonObject>();
 	NodeProps->SetObjectField(TEXT("node_id"), CWMicroTreeDetail::MakeStringField());
+	NodeProps->SetObjectField(TEXT("topic_quest_id"), UCWLLMTransportClient::MakeEnumStringSchema(AllowedTopics));
 	NodeProps->SetObjectField(TEXT("kind"), UCWLLMTransportClient::MakeEnumStringSchema({ TEXT("ask"), TEXT("commit") }));
 	NodeProps->SetObjectField(TEXT("player_text"), CWMicroTreeDetail::MakeStringField(TEXT("<=24 Chinese chars")));
 	NodeProps->SetObjectField(TEXT("required_item_id"), UCWLLMTransportClient::MakeEnumStringSchema(AllowedItemsAndKeys));
@@ -1517,11 +1752,33 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 		Node.Kind = KindStr.Equals(TEXT("commit"), ESearchCase::IgnoreCase)
 			? ECWMicroTreeNodeKind::Commit
 			: ECWMicroTreeNodeKind::Ask;
-		Node.PlayerText = ClampPlayerOptionText(PlayerText);
-		Node.OnSuccessLine = SuccessLine.TrimStartAndEnd();
+		Node.PlayerText = CWMicroTreeDetail::SanitizeMetaPlayerWord(ClampPlayerOptionText(PlayerText));
+		Node.OnSuccessLine = CWMicroTreeDetail::SanitizeMetaPlayerWord(SuccessLine.TrimStartAndEnd());
 		Node.OnSuccessMood = ParseEmotion(SuccessMoodStr);
 
-		// 第 2 关：文本洁净度、禁止空头支票与禁止空心套话校验
+		// 第 2 关：文本洁净度、禁止空头支票、禁止空心套话、封锁矛盾与未接触暗桩剧透校验
+		const bool bBlockadeActive = HasActivePublicBlockade(WS, Reg);
+		bool bPlayerSpoilerLeak = false;
+		for (const FString& SecretTok : Allowlist.UnmetSecretNames)
+		{
+			if (SecretTok.Len() >= 2 && Node.PlayerText.Contains(SecretTok))
+			{
+				bPlayerSpoilerLeak = true;
+				break;
+			}
+		}
+		if (bPlayerSpoilerLeak)
+		{
+			++Result.DegradedBadLeafCount;
+			Result.RejectReasons.Add(FString::Printf(TEXT("bad_leaf_player_spoiler:%s"), *Node.NodeID.ToString()));
+			continue;
+		}
+		if (ContainsBlockadeContradiction(Node.OnSuccessLine, bBlockadeActive))
+		{
+			++Result.DegradedBadLeafCount;
+			Result.RejectReasons.Add(FString::Printf(TEXT("bad_leaf_blockade_contradiction:%s"), *Node.NodeID.ToString()));
+			continue;
+		}
 		if (Node.PlayerText.IsEmpty() || Node.OnSuccessLine.IsEmpty() ||
 			CWDialogueHelper::ContainsInternalIdentifierToken(Node.PlayerText) ||
 			CWDialogueHelper::ContainsInternalIdentifierToken(Node.OnSuccessLine) ||
@@ -1537,7 +1794,11 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 		FString TopicStr, ReqItemStr, ReqAliveStr, SkillStr;
 		if (NObj->TryGetStringField(TEXT("topic_quest_id"), TopicStr) && !TopicStr.IsEmpty())
 		{
-			Node.TopicQuestID = FName(*TopicStr);
+			const FName TopicQ(*TopicStr);
+			if (Allowlist.AllowedTopicQuestIDs.Contains(TopicQ))
+			{
+				Node.TopicQuestID = TopicQ;
+			}
 		}
 		if (NObj->TryGetStringField(TEXT("required_item_id"), ReqItemStr) && !ReqItemStr.IsEmpty())
 		{
@@ -1626,8 +1887,9 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 		FString JournalSummary;
 		if (NObj->TryGetStringField(TEXT("journal_summary"), JournalSummary))
 		{
-			JournalSummary = JournalSummary.TrimStartAndEnd();
+			JournalSummary = CWMicroTreeDetail::SanitizeMetaPlayerWord(JournalSummary.TrimStartAndEnd());
 			if (!JournalSummary.IsEmpty() &&
+				!ContainsBlockadeContradiction(JournalSummary, bBlockadeActive) &&
 				!CWMicroTreeDetail::IsTrivialJournalBoilerplate(JournalSummary) &&
 				!CWDialogueHelper::ContainsInternalIdentifierToken(JournalSummary))
 			{
@@ -1647,11 +1909,20 @@ FCWMicroTreeVerifyResult FCWMicroTreeEngine::VerifyAndCompileMicroTree(
 						}
 					}
 				}
+				if (!Node.TopicQuestID.IsNone())
+				{
+					ValidAnchors.AddUnique(Node.TopicQuestID);
+				}
 				if (ValidAnchors.Num() > 0)
 				{
-					Node.OnSuccessJournalLead.FactKey = FName(*FString::Printf(TEXT("Lead.%s.%s"), *Allowlist.NPCID.ToString(), *Node.NodeID.ToString()));
+					const TCHAR* LeadPrefix = (Node.Kind == ECWMicroTreeNodeKind::Commit) ? TEXT("LeadCommit") : TEXT("Lead");
+					Node.OnSuccessJournalLead.FactKey = Node.TopicQuestID.IsNone()
+						? FName(*FString::Printf(TEXT("%s.%s.%s"), LeadPrefix, *Allowlist.NPCID.ToString(), *Node.NodeID.ToString()))
+						: FName(*FString::Printf(TEXT("%s.%s.%s.%s"), LeadPrefix, *Allowlist.NPCID.ToString(), *Node.TopicQuestID.ToString(), *Node.NodeID.ToString()));
 					Node.OnSuccessJournalLead.Summary = JournalSummary.Left(64);
-					Node.OnSuccessJournalLead.SourceType = ECWBeliefSource::HeardFromNPC;
+					Node.OnSuccessJournalLead.SourceType = (Node.Kind == ECWMicroTreeNodeKind::Commit)
+						? ECWBeliefSource::DirectWitness
+						: ECWBeliefSource::HeardFromNPC;
 					Node.OnSuccessJournalLead.SourceEntityID = Allowlist.NPCID;
 					Node.OnSuccessJournalLead.AnchorEntityIDs = MoveTemp(ValidAnchors);
 				}
@@ -1878,6 +2149,31 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 						OutFailReason = TEXT("银币交割未成功。");
 						return false;
 					}
+				}
+				else if (!bIsCoins && Reg && WS)
+				{
+					const FCWContentItemSpec* UniqueSpec = Reg->FindItemSpec(Eff.ItemOrKeyID);
+					const bool bUniqueKeyItem = UniqueSpec
+						&& UniqueSpec->Rarity == ECWItemRarity::KeyItem
+						&& UniqueSpec->Category != ECWItemCategory::Consumable
+						&& !UniqueSpec->CausalProperties.Contains(FName(TEXT("Currency")));
+					if (bUniqueKeyItem && WS->HasItem(PlayerInv, Eff.ItemOrKeyID, 1))
+					{
+						UE_LOG(LogCW, Log, TEXT("[MicroTree] 执行期跳过重复唯一关键道具授予: %s"), *Eff.ItemOrKeyID.ToString());
+						ReceiptParts.Add(FString::Printf(TEXT("已有 %s"), *ItemDisp));
+						break;
+					}
+					if (PocketCount >= Qty)
+					{
+						Sim->MoveItem(SrcPocket, PlayerInv, Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")), /*bAuthorizedTransfer=*/true);
+					}
+					else
+					{
+						Sim->AddItemStack(PlayerInv, FCWItemStack(Eff.ItemOrKeyID, Qty, false, FName(TEXT("Player")),
+							UniqueSpec ? UniqueSpec->UnitWeight : 0.2f, UniqueSpec ? UniqueSpec->UnitValue : 20));
+					}
+					ReceiptParts.Add(DeliveredQty > 1 ? FString::Printf(TEXT("获得 %s×%d"), *ItemDisp, DeliveredQty) : FString::Printf(TEXT("获得 %s"), *ItemDisp));
+					break;
 				}
 				else if (PocketCount >= Qty)
 				{

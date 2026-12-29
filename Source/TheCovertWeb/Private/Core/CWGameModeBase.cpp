@@ -306,7 +306,26 @@ void ACWGameModeBase::StartPlay()
 		const FString ContentPackPath = FPaths::ProjectContentDir() / TEXT("Data/ContentPacks") / (CleanMapName + TEXT(".json"));
 		if (FPaths::FileExists(ContentPackPath))
 		{
-			SetupContentPackScene(TEXT("Data/ContentPacks/") + CleanMapName + TEXT(".json"));
+			const bool bSceneReady = SetupContentPackScene(TEXT("Data/ContentPacks/") + CleanMapName + TEXT(".json"));
+			const bool bSkipInitialAutoSave = bIsAutomatedProbe
+				|| FParse::Param(StartupCmd, TEXT("cwliveplaytest_noautosave"));
+			if (bSceneReady && !bSkipInitialAutoSave && SaveManager)
+			{
+				const FString InitReason = CleanMapName.IsEmpty()
+					? TEXT("初入关卡")
+					: FString::Printf(TEXT("开局·%s"), *CleanMapName);
+				TWeakObjectPtr<ACWGameModeBase> WeakSelf(this);
+				if (UWorld* InitWorld = GetWorld())
+				{
+					InitWorld->GetTimerManager().SetTimerForNextTick([WeakSelf, InitReason]()
+					{
+						if (ACWGameModeBase* Self = WeakSelf.Get(); Self && Self->SaveManager)
+						{
+							Self->SaveManager->TriggerAutoSave(InitReason);
+						}
+					});
+				}
+			}
 #if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("cwsceneprobe")))
 			{

@@ -119,6 +119,14 @@ struct THECOVERTWEB_API FCWDialogueChoice
 	/** @brief [v2] 抽屉 3（ask）是否已被玩家问过（置灰标 [已问]，不销毁当前微树） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
 	bool bIsVisited = false;
+
+	/** @brief 当选项属于拍板交付/消耗随身非货币物品时置 true，供 UI 显示交付·消耗警示 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	bool bConsumesPlayerItem = false;
+
+	/** @brief 显式禁选原因（非空时选项以置灰软锁态展示并向玩家说明原因，如通缉拒售） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	FString ExplicitDisabledReason;
 };
 
 namespace CWDialogueLocalization

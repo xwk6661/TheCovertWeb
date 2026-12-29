@@ -173,7 +173,8 @@ private:
 	TArray<FCWDialogueChoice> BuildTopicChoices(FName TopicQuestID) const;
 	TArray<FCWDialogueChoice> BuildRecoveryChoices(FName ParentNodeID) const;
 	TArray<FCWDialogueChoice> BuildSecondaryActionChoices() const;
-	void AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID) const;
+	void AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID, bool bUnassignedOnly = false) const;
+	bool PopMenuLevelInternal(bool bRestorePrompt);
 	bool HasRelevantResolvedQuestOrVisibleItem(FString& OutFallbackGreeting) const;
 
 	/** @brief 本次打开对话框时快照冻结的交易/回馈条款（防止后台异步回包中途改写导致 UI 抽风跳变） */
@@ -195,4 +196,7 @@ private:
 
 	/** @brief 本次会话开场是否因微树尚未预热完毕而暂用了兜底文案（允许首轮无感热替换为 LLM 开场白） */
 	bool bOpeningFromColdFallback = false;
+
+	/** @brief 子菜单切换前的 NPC 台词栈（不污染 ConversationHistory） */
+	TArray<TPair<FString, ECWEmotion>> MenuPromptStack;
 };

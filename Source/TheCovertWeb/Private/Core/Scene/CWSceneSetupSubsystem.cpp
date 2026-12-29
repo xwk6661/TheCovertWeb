@@ -104,6 +104,8 @@ namespace CWSceneSetupHelper
 			}
 			Rule.RequiredTruthOrBeliefKey = Spec.TerritoryRule.RequiredTruthOrBeliefKey;
 			Rule.RequiredInventoryPassItemID = Spec.TerritoryRule.RequiredInventoryPassItemID;
+			Rule.AdditionalPassItemIDs = Spec.TerritoryRule.AdditionalPassItemIDs;
+			Rule.bAllowPeacefulArrestPrompt = Spec.TerritoryRule.bAllowPeacefulArrestPrompt;
 			Rule.WarningGraceSeconds = Spec.TerritoryRule.WarningGraceSeconds;
 			NPC->TerritoryEscalation->ConfigureTerritoryRule(Rule);
 		}

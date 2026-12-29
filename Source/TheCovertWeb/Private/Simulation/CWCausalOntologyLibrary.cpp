@@ -169,11 +169,8 @@ TArray<ECWNPCCapability> UCWCausalOntologyLibrary::GetEffectiveNPCCapabilities(
 		Caps.AddUnique(Cap);
 	};
 
-	if (RuleSet->IsVerbAllowed(ECWTwoBeatActionType::InspectTarget) ||
-		RuleSet->IsVerbAllowed(ECWTwoBeatActionType::EngageHostile))
-	{
-		AddCap(ECWNPCCapability::EnforceLaw);
-	}
+	// Do NOT auto-promote InspectTarget/EngageHostile to EnforceLaw:
+	// guards/officials declare EnforceLaw explicitly in Capabilities.
 	if (RuleSet->IsVerbAllowed(ECWTwoBeatActionType::PerformService))
 	{
 		AddCap(ECWNPCCapability::AnalyzeSubstance);

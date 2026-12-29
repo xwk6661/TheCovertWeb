@@ -30,7 +30,9 @@ struct THECOVERTWEB_API FCWMicroTreeDynamicAllowlist
 	TArray<FName> AllowedTargetIDs;
 	TArray<FName> AllowedItemOrKeyIDs;
 	TArray<FName> AllowedAnchorIDs;
+	TArray<FName> AllowedTopicQuestIDs;
 	TArray<FString> ConcealedSecretNames;
+	TArray<FString> UnmetSecretNames;
 	int32 PlayerCoins = 0;
 };
 
@@ -108,12 +110,16 @@ public:
 		FString& OutUserPrompt,
 		TSharedPtr<FJsonObject>& OutJsonSchema);
 
+	static bool HasActivePublicBlockade(const UCWWorldState* WS, const UCWContentRegistrySubsystem* Reg);
+	static bool ContainsBlockadeContradiction(const FString& Text, bool bBlockadeActive);
+
 	static bool VerifyChannel1OpeningResponse(
 		const FString& RawJson,
 		const TArray<FString>& ConcealedItemDisplayNames,
 		FString& OutOpeningLine,
 		ECWEmotion& OutOpeningMood,
-		FString& OutRejectReason);
+		FString& OutRejectReason,
+		bool bBlockadeActive = false);
 
 	// ---- 通道 2：玩家视角增量微树 + 动态 json_schema 枚举 ----
 	static bool BuildChannel2MicroTreeRequest(

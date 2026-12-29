@@ -47,6 +47,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu", meta = (BindWidget))
 	TObjectPtr<UTextBlock> SummaryText = nullptr;
 
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PauseTitleText = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RestartLevelButton = nullptr;
+
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu", meta = (BindWidget))
 	TObjectPtr<UTextBlock> SaveEmptyText = nullptr;
 
@@ -106,6 +112,7 @@ private:
 	UFUNCTION() void HandleLoadBrowserClicked();
 	UFUNCTION() void HandleQuickSaveClicked();
 	UFUNCTION() void HandleQuickLoadClicked();
+	UFUNCTION() void HandleRestartLevelClicked();
 	UFUNCTION() void HandleQuitClicked();
 	UFUNCTION() void HandleBackToMainClicked();
 	UFUNCTION() void HandleNewSaveClicked();

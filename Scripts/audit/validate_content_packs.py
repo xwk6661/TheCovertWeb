@@ -460,6 +460,8 @@ def validate_hook(hook: dict[str, Any], path: str, report: Report, ids: PackIds 
         "PlayerOptionLabel",
         "RequiredSkillName",
         "SkillCheckDC",
+        "BonusFactIDs",
+        "EvidenceBonusPerFact",
         "RequiredItemOrFactID",
         "OnSelectEffectPredicate",
         "InvalidationPredicateGroups",
@@ -475,6 +477,8 @@ def validate_hook(hook: dict[str, Any], path: str, report: Report, ids: PackIds 
     _expect(hook, "QuestID", str, path, report)
     _expect(hook, "RequiredSkillName", str, path, report)
     _expect(hook, "SkillCheckDC", int, path, report)
+    _string_array(hook, "BonusFactIDs", path, report)
+    _expect(hook, "EvidenceBonusPerFact", int, path, report)
     _expect(hook, "RequiredItemOrFactID", str, path, report)
     _expect(hook, "ImmediateNPCReaction", str, path, report)
     _expect(hook, "bOneShot", bool, path, report)
@@ -786,6 +790,8 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
         "RequiredPassFactTag",
         "RequiredTruthOrBeliefKey",
         "RequiredInventoryPassItemID",
+        "AdditionalPassItemIDs",
+        "bAllowPeacefulArrestPrompt",
         "WarningGraceSeconds",
     }
     htn_allowed = {
@@ -955,6 +961,14 @@ def _validate_npcs(data: dict[str, Any], ids: PackIds, report: Report) -> None:
             required_item = territory.get("RequiredInventoryPassItemID")
             if required_item and required_item not in ids.items:
                 report.error(f"{territory_path}.RequiredInventoryPassItemID", f"unknown item {required_item!r}")
+            extra_passes = _string_array(territory, "AdditionalPassItemIDs", territory_path, report)
+            for pass_idx, pass_id in enumerate(extra_passes):
+                if pass_id not in ids.items:
+                    report.error(
+                        f"{territory_path}.AdditionalPassItemIDs[{pass_idx}]",
+                        f"unknown item {pass_id!r}",
+                    )
+            _expect(territory, "bAllowPeacefulArrestPrompt", bool, territory_path, report)
 
         for method_index, method in enumerate(_object_array(npc, "HTNMethods", path, report)):
             method_path = f"{path}.HTNMethods[{method_index}]"

@@ -9,6 +9,7 @@
 class ACWHUD;
 class ACWNPCCharacter;
 class ACWInteractableActor;
+struct FCWItemStack;
 
 /** @brief HUD 亡者遗体与宝箱多物品容器搜刮面板 */
 UCLASS()
@@ -21,6 +22,16 @@ public:
 	static void CloseLooting(ACWHUD* HUD);
 	static void LootItem(ACWHUD* HUD, int32 ItemIndex);
 	static void LootAllItems(ACWHUD* HUD);
+
+	/** @brief 评估从当前容器取走物品是否构成窃取以及目击赏金风险 */
+	static bool EvaluateStackTheftRisk(
+		const UWorld* World,
+		const FCWItemStack& Stack,
+		bool bIsInteractable,
+		bool& bOutWillMarkStolen,
+		bool& bOutWitnessed,
+		int32& OutEstimatedBounty,
+		FString& OutOwnerDisplayName);
 
 	/** @brief 供 UMG 渲染层复用的搜刮目标解析（标题/空态/容器 ID）。 */
 	static bool GetLootingTargetInfo(ACWHUD* HUD, FName& OutContainerID, FString& OutHeaderTitle,

@@ -40,6 +40,15 @@ public:
 		FName ItemID,
 		FName OriginalOwnerID);
 
+	/** 预览当前位置盗窃该原主物品是否会被目击并触发通缉（与 CaptureTheftFact 共享规则） */
+	static void PreviewTheftWitnessRisk(
+		const UWorld* World,
+		FName OriginalOwnerID,
+		bool& bOutWitnessed,
+		int32& OutEstimatedBounty,
+		FString& OutOwnerDisplayName,
+		TArray<class ACWNPCCharacter*>* OutWitnesses = nullptr);
+
 	/** 捕获消灭事实并原子写入单写者 GlobalFacts */
 	UFUNCTION(BlueprintCallable, Category = "CW|PreemptiveFacts")
 	static FCWSemanticEntry CaptureEliminationFact(

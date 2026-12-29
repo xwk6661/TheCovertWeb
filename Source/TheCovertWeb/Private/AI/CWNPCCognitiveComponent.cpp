@@ -1,6 +1,7 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "AI/CWNPCCognitiveComponent.h"
+#include "Character/CWNPCCharacter.h"
 #include "Dialogue/CWMicroTreeEngine.h"
 #include "Core/CWLog.h"
 
@@ -15,8 +16,12 @@ int32 UCWNPCCognitiveComponent::IncrementEpoch(const FString& Reason)
 	InvalidateCachedBrief();
 	if (!Reason.IsEmpty())
 	{
+		const ACWNPCCharacter* OwnerNPC = Cast<ACWNPCCharacter>(GetOwner());
+		const FString OwnerLabel = OwnerNPC
+			? FString::Printf(TEXT("%s(%s)"), *OwnerNPC->NPCID.ToString(), *OwnerNPC->DisplayName.ToString())
+			: (GetOwner() ? GetOwner()->GetName() : TEXT("NPC"));
 		UE_LOG(LogCW, Log, TEXT("[CognitiveEpoch] %s Epoch -> %u (%s)"),
-			GetOwner() ? *GetOwner()->GetName() : TEXT("NPC"), CognitiveEpoch, *Reason);
+			*OwnerLabel, CognitiveEpoch, *Reason);
 	}
 	return static_cast<int32>(CognitiveEpoch);
 }

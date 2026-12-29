@@ -101,6 +101,7 @@ public:
 	/** @brief 获取当前世界状态下的只读任务快照 */
 	TArray<FCWQuestRuntimeState> GetAllQuestsSnapshot(const UCWWorldState* WS = nullptr) const;
 	TArray<FCWQuestRuntimeState> GetActiveQuestsSnapshot(const UCWWorldState* WS = nullptr) const;
+	TArray<FCWQuestRuntimeState> GetVisibleQuestsSnapshot(const UCWWorldState* WS = nullptr) const;
 
 	/** @brief 查询指定任务框架配置与展示文案 */
 	const FCWContentQuestFrameSpec* FindQuestFrameSpec(FName QuestID) const;
@@ -109,6 +110,9 @@ public:
 
 	/** @brief [v2] 获取任务栏稳定一句主目标（优先 MainObjectiveText，缺省回落 Summary） */
 	FString GetQuestMainObjectiveText(FName QuestID) const;
+
+	/** @brief 获取任务当前活跃子目标文本（无活跃子目标时回退主目标或结案提示） */
+	FString GetQuestCurrentObjectiveText(const FCWQuestRuntimeState& Quest) const;
 
 	/**
 	 * @brief [v2] 引擎通用不可达公理与显式失败条件检查

@@ -57,6 +57,13 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 	APlayerController* PC = World->GetFirstPlayerController();
 	ACWCharacter* PlayerChar = PC ? Cast<ACWCharacter>(PC->GetPawn()) : nullptr;
 
+	// Decision D3: block Manual/Quick/Auto saves while player is dead to prevent poisoning slots with HP=0.
+	if ((PlayerChar && PlayerChar->IsDead()) || GM->WorldState->IsEntityDead(FName(TEXT("Player"))))
+	{
+		UE_LOG(LogCW, Warning, TEXT("[SaveManager] 保存被拒绝：玩家处于阵亡状态 (Slot=%s)"), *SlotName);
+		return false;
+	}
+
 	// 1. 采集玩家核心状态与 SPECIAL 属性
 	FCWPlayerSaveRecord PlayerRec;
 	if (PlayerChar)

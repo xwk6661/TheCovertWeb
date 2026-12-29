@@ -323,6 +323,28 @@ public:
 			InteractableType == ECWInteractableType::Corpse;
 	}
 
+	/** @brief 是否属于桌案/账台类交互物（数据驱动 Prop.Desk 标签或非容器 Generic 站台） */
+	bool IsDeskOrTableInteractable() const
+	{
+		return PropTags.Contains(FName(TEXT("Prop.Desk"))) ||
+			InteractableType == ECWInteractableType::Generic;
+	}
+
+	/** @brief 获取当前交互物的最大允许交互水平距离 (cm) */
+	float GetMaxInteractDistanceCm() const
+	{
+		if (IsGateLikeType() || InteractableType == ECWInteractableType::NoticeBoard)
+		{
+			return 340.0f;
+		}
+		return 280.0f;
+	}
+
+	static constexpr float MaxLockpickDistanceCm = 220.0f;
+
+	/** @brief 校验当前玩家是否满足撬锁开箱的距离、非交战与无目击条件 */
+	bool CanLockpickContainer(const ACWCharacter* Interactor, const UCWWorldSimulation* Sim, FString& OutFailReason) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

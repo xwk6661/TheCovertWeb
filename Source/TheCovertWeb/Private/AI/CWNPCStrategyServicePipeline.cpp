@@ -550,6 +550,26 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 	bSuppressEventReentrancy = true;
 	for (const FCWBeliefUpdateProposal& BU : P.BeliefUpdates)
 	{
+		if (BU.Key.ToString().EndsWith(TEXT(".DealAgreed")))
+		{
+			bool bHasDealFact = false;
+			if (GM->WorldState)
+			{
+				for (const TPair<FName, FCWSemanticEntry>& GF : GM->WorldState->GetGlobalFacts())
+				{
+					if (GF.Key.ToString().StartsWith(TEXT("Fact.DealCompleted.")) ||
+						GF.Key.ToString().Contains(TEXT("MediationSigned")))
+					{
+						bHasDealFact = true;
+						break;
+					}
+				}
+			}
+			if (!bHasDealFact)
+			{
+				continue;
+			}
+		}
 		GM->WorldSimulation->SetIsolatedNPCBelief(
 			NPC->NPCID, BU.Key, BU.Value, BU.Confidence,
 			ECWBeliefSource::PhysicalInspection, NPC->NPCID);
@@ -820,6 +840,7 @@ void UCWNPCStrategyService::CommitApprovedVerdict(ACWNPCCharacter* NPC, const FC
 		FCWAIPackage GuardPkg;
 		GuardPkg.PackageName = FName(*FString::Printf(TEXT("Cog_GuardZone_%s"), *NPC->NPCID.ToString()));
 		GuardPkg.PackageType = ECWAIPackageType::GuardZone;
+		GuardPkg.bEscalateZoneAlert = true;
 		GuardPkg.Priority = 78;
 		GuardPkg.TargetZoneID = P.TargetID;
 		GuardPkg.TargetEntityID = P.TargetID;

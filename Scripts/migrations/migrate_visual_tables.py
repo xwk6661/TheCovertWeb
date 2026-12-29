@@ -18,8 +18,9 @@ import json
 import pathlib
 import unreal
 
-SPEC_PATH = "E:/llmUsage/TheCovertWeb/Scripts/data/visual_specs.json"
-RESULT_PATH = "E:/llmUsage/TheCovertWeb/Saved/phase1_visual_result.txt"
+PROJECT_DIR = pathlib.Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+SPEC_PATH = str(PROJECT_DIR / "Scripts/data/visual_specs.json")
+RESULT_PATH = str(PROJECT_DIR / "Saved/phase1_visual_result.txt")
 
 INTER_DIR = "/Game/Data/Interaction"
 ITEM_DIR = "/Game/Data/Inventory"
@@ -106,12 +107,14 @@ def write_datatable_json(path, rows_json):
 def recreate_table_from_json(asset_name, dest_dir, row_struct, json_path):
     path = "%s/%s" % (dest_dir, asset_name)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        unreal.EditorAssetLibrary.delete_asset(path)
-
-    factory = unreal.DataTableFactory()
-    factory.set_editor_property("struct", row_struct)
-    table = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        asset_name, dest_dir, unreal.DataTable, factory)
+        table = unreal.EditorAssetLibrary.load_asset(path)
+        if not table:
+            raise RuntimeError("加载既有数据表失败: %s" % path)
+    else:
+        factory = unreal.DataTableFactory()
+        factory.set_editor_property("struct", row_struct)
+        table = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            asset_name, dest_dir, unreal.DataTable, factory)
     if not table:
         raise RuntimeError("创建数据表失败: %s" % path)
 
@@ -119,7 +122,7 @@ def recreate_table_from_json(asset_name, dest_dir, row_struct, json_path):
     if not ok:
         raise RuntimeError("DataTable JSON 导入失败: %s -> %s" % (json_path, path))
     unreal.EditorAssetLibrary.save_loaded_asset(table, only_if_is_dirty=False)
-    log("数据表已生成：%s" % path)
+    log("数据表已更新：%s" % path)
     return table
 
 
@@ -167,7 +170,7 @@ def main():
     for type_name, spec_row in spec["interactables"].items():
         inter_json.append({"Name": type_name,
                            "Parts": [part_to_json(p) for p in spec_row["parts"]]})
-    inter_json_path = "E:/llmUsage/TheCovertWeb/Saved/DT_InteractableVisuals.json"
+    inter_json_path = str(PROJECT_DIR / "Saved/DT_InteractableVisuals.json")
     write_datatable_json(inter_json_path, inter_json)
     inter_table = recreate_table_from_json(INTER_TABLE, INTER_DIR, inter_struct, inter_json_path)
     recreate_da(INTER_DA, INTER_DIR, unreal.CWInteractableVisualDataAsset, inter_table)
@@ -183,7 +186,7 @@ def main():
             "Priority": int(spec_row.get("priority", 0)),
             "Parts": [part_to_json(p) for p in spec_row["parts"]],
         })
-    item_json_path = "E:/llmUsage/TheCovertWeb/Saved/DT_ItemVisuals.json"
+    item_json_path = str(PROJECT_DIR / "Saved/DT_ItemVisuals.json")
     write_datatable_json(item_json_path, item_json)
     item_table = recreate_table_from_json(ITEM_TABLE, ITEM_DIR, item_struct, item_json_path)
     recreate_da(ITEM_DA, ITEM_DIR, unreal.CWItemVisualDataAsset, item_table)

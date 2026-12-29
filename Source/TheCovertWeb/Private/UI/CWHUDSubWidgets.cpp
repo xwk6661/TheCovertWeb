@@ -283,12 +283,12 @@ void UCWHUDCompassWidget::ApplyViewModel(const FCWCompassSurfaceViewModel& ViewM
 		CompassTickMarks[Index]->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		CompassTickMarks[Index]->SetColorAndOpacity(TickColor);
 		CompassTickMarks[Index]->SetRenderOpacity(EdgeAlpha);
-		SetSlotPosSizeLocal(CompassTickMarks[Index], FVector2D(X, 3.0f), FVector2D(1.5f, TickH));
+		SetSlotPosSizeLocal(CompassTickMarks[Index], FVector2D(X, 38.0f - TickH), FVector2D(1.5f, TickH));
 		CompassTickLabels[Index]->SetText(Heading.Label);
 		CompassTickLabels[Index]->SetColorAndOpacity(FSlateColor(TickColor));
 		CompassTickLabels[Index]->SetRenderOpacity(EdgeAlpha);
 		CompassTickLabels[Index]->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		SetSlotPosLocal(CompassTickLabels[Index], FVector2D(X, TickH + 4.0f));
+		SetSlotPosLocal(CompassTickLabels[Index], FVector2D(X, 14.0f));
 		++LastVisibleTickCount;
 	}
 
@@ -302,18 +302,18 @@ void UCWHUDCompassWidget::ApplyViewModel(const FCWCompassSurfaceViewModel& ViewM
 			break;
 		}
 		const float ScreenX = (Marker.RelativeYaw / HalfFOV) * TrackInnerHalf;
-		const float LabelWidth = EstimateTextWidthLocal(Marker.Label.ToString(), 10.0f);
+		const float LabelWidth = EstimateTextWidthLocal(Marker.Label.ToString(), 12.0f);
 		const float LabelLeft = ScreenX - LabelWidth * 0.5f;
 		int32 TargetRow = 0;
-		if (LabelLeft < LastRow0Right + 10.0f)
+		if (LabelLeft < LastRow0Right + 18.0f)
 		{
-			if (LabelLeft < LastRow1Right + 10.0f)
+			if (LabelLeft < LastRow1Right + 18.0f)
 			{
 				continue;
 			}
 			TargetRow = 1;
 		}
-		const float LabelY = BarHeight + (TargetRow == 0 ? 28.0f : 46.0f);
+		const float LabelY = (TargetRow == 0) ? 54.0f : 72.0f;
 		UTextBlock* Label = CompassPoiLabels[UsedLabels];
 		Label->SetText(Marker.Label);
 		Label->SetColorAndOpacity(FSlateColor(Marker.Color));
@@ -879,6 +879,11 @@ void UCWHUDNotificationStackWidget::ApplyViewModel(const TArray<FCWHUDNotificati
 		const FCWHUDNotificationViewModel& Notification = Notifications[Index];
 		if (UBorder* Border = NotificationBorders[Used].Get())
 		{
+			if (Notification.Opacity <= 0.03f)
+			{
+				Border->SetVisibility(ESlateVisibility::Collapsed);
+				continue;
+			}
 			Border->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 			Border->SetRenderOpacity(Notification.Opacity);
 		}

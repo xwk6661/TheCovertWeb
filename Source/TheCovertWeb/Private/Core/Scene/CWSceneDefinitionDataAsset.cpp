@@ -288,6 +288,8 @@ namespace CWSceneDefJson
 			Spec.TerritoryRule.RequiredPassFactTag = FName(*ReadString(*TerrObj, TEXT("RequiredPassFactTag")));
 			Spec.TerritoryRule.RequiredTruthOrBeliefKey = FName(*ReadString(*TerrObj, TEXT("RequiredTruthOrBeliefKey")));
 			Spec.TerritoryRule.RequiredInventoryPassItemID = FName(*ReadString(*TerrObj, TEXT("RequiredInventoryPassItemID")));
+			Spec.TerritoryRule.AdditionalPassItemIDs = ReadNameArray(*TerrObj, TEXT("AdditionalPassItemIDs"));
+			Spec.TerritoryRule.bAllowPeacefulArrestPrompt = ReadBool(*TerrObj, TEXT("bAllowPeacefulArrestPrompt"), true);
 			Spec.TerritoryRule.WarningGraceSeconds = ReadFloat(*TerrObj, TEXT("WarningGraceSeconds"), 4.f);
 		}
 
@@ -753,6 +755,8 @@ namespace CWSceneDefJson
 								H.PlayerOptionLabel = FText::FromString(ReadString(HObj, TEXT("PlayerOptionLabel")));
 								H.RequiredSkillName = FName(*ReadString(HObj, TEXT("RequiredSkillName")));
 								H.SkillCheckDC = ReadInt(HObj, TEXT("SkillCheckDC"), 0);
+								H.BonusFactIDs = ReadNameArray(HObj, TEXT("BonusFactIDs"));
+								H.EvidenceBonusPerFact = ReadInt(HObj, TEXT("EvidenceBonusPerFact"), 5);
 								H.RequiredItemOrFactID = FName(*ReadString(HObj, TEXT("RequiredItemOrFactID")));
 								const TSharedPtr<FJsonObject>* EffObj = nullptr;
 								if (HObj->TryGetObjectField(TEXT("OnSelectEffectPredicate"), EffObj) && EffObj && (*EffObj).IsValid())

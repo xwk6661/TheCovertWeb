@@ -50,9 +50,28 @@ void UCWHUDInventoryOverlay::ToggleInventory(ACWHUD* HUD)
 	}
 }
 
+namespace
+{
+	bool IsOverlayPlayerDead(const ACWHUD* HUD)
+	{
+		if (!HUD)
+		{
+			return false;
+		}
+		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()))
+			{
+				return PlayerChar->IsDead();
+			}
+		}
+		return false;
+	}
+}
+
 void UCWHUDInventoryOverlay::OpenInventory(ACWHUD* HUD)
 {
-	if (!HUD) { return; }
+	if (!HUD || IsOverlayPlayerDead(HUD)) { return; }
 
 	if (HUD->bIsDialogueActive)
 	{
@@ -101,6 +120,11 @@ void UCWHUDInventoryOverlay::OpenInventory(ACWHUD* HUD)
 void UCWHUDInventoryOverlay::DropInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 {
 	if (!HUD) { return; }
+	if (IsOverlayPlayerDead(HUD))
+	{
+		HUD->ShowNotification(TEXT("【阵亡状态】无法丢弃物品。"), FLinearColor(1.0f, 0.35f, 0.28f), 2.5f);
+		return;
+	}
 
 	UWorld* World = HUD->GetWorld();
 	if (!World)
@@ -185,26 +209,34 @@ void UCWHUDInventoryOverlay::DropInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 
 void UCWHUDInventoryOverlay::UseInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 {
-	if (!HUD) { return; }
+	FCWInventoryUseResult Unused;
+	UseInventoryItemWithResult(HUD, ItemIndex, Unused);
+}
 
-	const FCWInventoryUseResult Result = UCWInteractionFlowDispatcher::ExecuteUseInventoryItem(HUD->GetWorld(), ItemIndex);
-	if (!Result.bHandled)
+bool UCWHUDInventoryOverlay::UseInventoryItemWithResult(ACWHUD* HUD, int32 ItemIndex, FCWInventoryUseResult& OutResult)
+{
+	OutResult = FCWInventoryUseResult();
+	if (!HUD) { return false; }
+
+	OutResult = UCWInteractionFlowDispatcher::ExecuteUseInventoryItem(HUD->GetWorld(), ItemIndex);
+	if (!OutResult.NotificationMsg.IsEmpty())
 	{
-		return;
+		HUD->ShowNotification(OutResult.NotificationMsg, OutResult.NotificationColor, OutResult.NotificationDuration);
+	}
+	if (!OutResult.bHandled)
+	{
+		return false;
 	}
 
-	if (Result.bOpenDocument)
+	if (OutResult.bOpenDocument)
 	{
-		OpenDocumentReader(HUD, Result.DocumentTitle, Result.DocumentContent);
+		OpenDocumentReader(HUD, OutResult.DocumentTitle, OutResult.DocumentContent);
 	}
-	if (Result.bShowFloatingHeal)
+	if (OutResult.bShowFloatingHeal)
 	{
-		HUD->AddFloatingDamage(Result.HealAmount, true, Result.FloatingLocation);
+		HUD->AddFloatingDamage(OutResult.HealAmount, true, OutResult.FloatingLocation);
 	}
-	if (!Result.NotificationMsg.IsEmpty())
-	{
-		HUD->ShowNotification(Result.NotificationMsg, Result.NotificationColor, Result.NotificationDuration);
-	}
+	return true;
 }
 
 void UCWHUDInventoryOverlay::CloseInventory(ACWHUD* HUD)
@@ -242,7 +274,7 @@ void UCWHUDInventoryOverlay::CloseInventory(ACWHUD* HUD)
 
 void UCWHUDInventoryOverlay::OpenDocumentReader(ACWHUD* HUD, const FText& InTitle, const FText& InBody)
 {
-	if (!HUD) { return; }
+	if (!HUD || IsOverlayPlayerDead(HUD)) { return; }
 
 	HUD->bIsReadingDocument = true;
 	HUD->ActiveDocumentTitle = InTitle;

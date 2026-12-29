@@ -210,13 +210,16 @@ button_layout = [
     (302.0, "LoadBrowserButton", "读取存档", "primary", None),
     (348.0, "QuickSaveButton", "快速保存  [F5]", "primary", None),
     (394.0, "QuickLoadButton", "快速读档  [F9]", "primary", None),
+    (394.0, "RestartLevelButton", "重新开始本关", "primary", (0.96, 0.80, 0.42, 1.0)),
     (454.0, "QuitButton", "退出游戏", "danger", (0.96, 0.72, 0.68, 1.0)),
 ]
 add_section_rule(bp, main_page.widget, "PauseRuleGroupTop", 242.0)
 add_section_rule(bp, main_page.widget, "PauseRuleGroupBottom", 440.0)
 for y, btn_name, btn_label, variant, label_color in button_layout:
-    add_menu_button(bp, main_page.widget, btn_name, btn_label, 80.0, y, variant=variant,
-                    label_color=label_color)
+    btn = add_menu_button(bp, main_page.widget, btn_name, btn_label, 80.0, y, variant=variant,
+                          label_color=label_color)
+    if btn_name == "RestartLevelButton" and btn is not None:
+        btn.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
 pause_hint = subsystem.create_and_add_widget(bp, unreal.TextBlock, "PauseFooterHint", main_page.widget)
 set_pos_size(pause_hint, 80.0, 516.0, 280.0, 18.0)

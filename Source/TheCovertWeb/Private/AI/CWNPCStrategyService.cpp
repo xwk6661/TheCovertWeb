@@ -592,6 +592,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 	}
 	const FCWMicroTreeDynamicAllowlist PreAllowlist = FCWMicroTreeEngine::BuildDynamicAllowlist(NPC, WS, Reg);
 	const TArray<FString> ConcealedNames = PreAllowlist.ConcealedSecretNames;
+	const bool bBlockadeActive = FCWMicroTreeEngine::HasActivePublicBlockade(WS, Reg);
 
 	++TotalLLMCallsThisSession;
 	FCWLLMCompletionOptions Opts1;
@@ -609,7 +610,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 		SysPrompt1,
 		UserPrompt1,
 		Opts1,
-		[WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, CurrentOpeningHash, CapturedEpoch, ConcealedNames, LaunchChannel2](
+		[WeakSvc, WeakNPC, WeakCog, DedupKey, CapturedNPCID, CurrentOpeningHash, CapturedEpoch, ConcealedNames, bBlockadeActive, LaunchChannel2](
 			const FGuid&, bool bHttpOk, int32, int32, const FString& RawContent)
 		{
 			if (!bHttpOk || !WeakSvc.IsValid() || !WeakNPC.IsValid() || !WeakCog.IsValid() || WeakCog->GetCognitiveEpochUnsigned() != CapturedEpoch)
@@ -620,7 +621,7 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 			FString CleanOpening;
 			ECWEmotion CleanMood = ECWEmotion::Calm;
 			FString RejectReason;
-			if (!FCWMicroTreeEngine::VerifyChannel1OpeningResponse(RawContent, ConcealedNames, CleanOpening, CleanMood, RejectReason))
+			if (!FCWMicroTreeEngine::VerifyChannel1OpeningResponse(RawContent, ConcealedNames, CleanOpening, CleanMood, RejectReason, bBlockadeActive))
 			{
 				UE_LOG(LogCW, Warning, TEXT("[MicroTree] 通道 1 防读心安检拦截: %s"), *RejectReason);
 				WeakSvc->InFlightDialoguePrebakes.Remove(DedupKey);

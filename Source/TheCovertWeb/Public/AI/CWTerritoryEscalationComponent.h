@@ -61,6 +61,14 @@ struct THECOVERTWEB_API FCWTerritoryZoneRule
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Territory")
 	FName RequiredInventoryPassItemID = NAME_None;
 
+	/** @brief 额外豁免通行的随身凭证物品 ID（如调解书） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Territory")
+	TArray<FName> AdditionalPassItemIDs;
+
+	/** @brief 无视禁令时是否先弹出和平缉拿/缴罚对话缓冲 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Territory")
+	bool bAllowPeacefulArrestPrompt = true;
+
 	/** @brief 无视禁令驻留多久触发最终捉拿 (秒) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Territory")
 	float WarningGraceSeconds = 6.0f;
@@ -126,4 +134,13 @@ private:
 
 	/** 上次触发擅闯悬赏的世界时间（防止在禁区边界反复进出无限叠悬赏） */
 	double LastTrespassBountyWorldTime = -1000.0;
+
+	/** 上次弹出和平缉拿对话的世界时间（防止重复弹窗） */
+	double LastArrestOfferWorldTime = -1000.0;
+
+	/** 模态界面关闭后的宽限倒计时（秒），防止反复开关面板导致瞬间被捕 */
+	float PostModalGraceSeconds = 0.0f;
+
+	/** 上一帧是否被模态界面暂停了越界计时 */
+	bool bWasModalPaused = false;
 };

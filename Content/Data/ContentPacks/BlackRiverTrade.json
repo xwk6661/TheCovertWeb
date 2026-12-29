@@ -279,7 +279,7 @@
     {
       "ItemID": "Item_PlayerCoins",
       "DisplayName": "行省银币",
-      "Description": "黑河商站通行的银铸先令。",
+      "Description": "黑河商站通行的标准行省银币。",
       "Category": "Misc",
       "Rarity": "Common",
       "CausalProperties": [
@@ -665,10 +665,10 @@
         "ZoneID": "Zone_LordCheckpoint",
         "ZoneCenter": [
           0,
-          2200,
+          2720,
           0
         ],
-        "ZoneRadius": 360,
+        "ZoneRadius": 220,
         "GuardHomeAnchor": [
           0,
           2380,
@@ -676,7 +676,11 @@
         ],
         "LeashDistance": 950,
         "RequiredInventoryPassItemID": "Item_TradeCharter",
-        "WarningGraceSeconds": 12.0
+        "AdditionalPassItemIDs": [
+          "Item_MediationAccord"
+        ],
+        "bAllowPeacefulArrestPrompt": true,
+        "WarningGraceSeconds": 18.0
       },
       "HTNMethods": [
         {
@@ -2852,7 +2856,6 @@
       ],
       "AllowedVerbs": [
         "EngageHostile",
-        "InspectTarget",
         "UpdateBelief",
         "DispatchMove"
       ],
@@ -3795,6 +3798,9 @@
       "Type": "Chest",
       "DisplayName": "货栈账台",
       "InteractVerb": "翻找",
+      "PropTags": [
+        "Prop.Desk"
+      ],
       "Location": [
         2360,
         200,
@@ -3906,6 +3912,9 @@
       "Type": "Generic",
       "DisplayName": "驿栈长桌",
       "InteractVerb": "查看",
+      "PropTags": [
+        "Prop.Desk"
+      ],
       "Location": [
         -80,
         20,
@@ -3972,6 +3981,9 @@
       "Type": "Generic",
       "DisplayName": "药师配药台",
       "InteractVerb": "查看",
+      "PropTags": [
+        "Prop.Desk"
+      ],
       "Location": [
         -2100,
         200,
@@ -4006,6 +4018,9 @@
       "Type": "Generic",
       "DisplayName": "税关书案",
       "InteractVerb": "查看",
+      "PropTags": [
+        "Prop.Desk"
+      ],
       "Location": [
         220,
         1980,
@@ -4351,6 +4366,34 @@
                       "ExpectedValue": "true"
                     }
                   ]
+                },
+                {
+                  "Predicates": [
+                    {
+                      "Op": "GlobalFactPresent",
+                      "TagOrKey": "Fact.BlackRiver.MediationSigned"
+                    }
+                  ]
+                },
+                {
+                  "Predicates": [
+                    {
+                      "Op": "ContainerHasItem",
+                      "SubjectID": "Player_Inventory",
+                      "TagOrKey": "Item_MediationAccord",
+                      "Threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "Predicates": [
+                    {
+                      "Op": "EntityStateEquals",
+                      "SubjectID": "Gate_RiverBridge",
+                      "TagOrKey": "Opened",
+                      "ExpectedValue": "true"
+                    }
+                  ]
                 }
               ],
               "OnSelectEffectPredicate": {
@@ -4477,6 +4520,11 @@
               "bOneShot": true,
               "RequiredSkillName": "Speech",
               "SkillCheckDC": 50,
+              "BonusFactIDs": [
+                "Fact.BlackRiver.LedgerExamined",
+                "Fact.BlackRiver.CrateExamined"
+              ],
+              "EvidenceBonusPerFact": 5,
               "RequiredItemOrFactID": "Item_MediationAccord"
             }
           ]
@@ -6105,9 +6153,57 @@
     },
     {
       "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_MerchantOrin",
+      "Priority": 95,
+      "Text": "这是我店里的货单，上面明明白白只记了在册三十六口箱子——别拿它乱猜西渡的货。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_CaravanPorter",
+      "Priority": 95,
+      "Text": "这、这是奥林执事收着的货单？上面写的药材数目我都搬过，可西渡那二十箱真不归我经手。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_CaravanGuard",
+      "Priority": 95,
+      "Text": "货单是我家执事的账面凭证，凭什么落在你手里？没事别拿它在这儿套话。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_CaptainVance",
+      "Priority": 95,
+      "Text": "在册三十六口，另有二十箱未入官册？这货单印证了商队账实不符，本队长记下了。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_ClerkHale",
+      "Priority": 95,
+      "Text": "哼，货单写得再工整也得和税关底册核对——少拿这些零碎纸张催我批条子。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_GuardBram",
+      "Priority": 95,
+      "Text": "我只管守卡放人，这货单上的药材缺口得呈给万斯队长过目才算数。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_HerbalistSera",
+      "Priority": 95,
+      "Text": "二十箱清热药材被卡在西渡……难怪药棚这几日怎么等都等不到新货！"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
+      "SpeakerID": "NPC_DockBossMaren",
+      "Priority": 95,
+      "Text": "奥林连货单都让人拿着四处亮？难怪北岸盯得这么紧。"
+    },
+    {
+      "RuleKey": "Present_Item_CaravanManifest",
       "SpeakerID": "",
       "Priority": 80,
-      "Text": "这份商队货单白纸黑字记着清热药材的入库明细，比空口辩解管用多了。"
+      "Text": "这份商队货单白纸黑字记着清热药材的入库明细，比空口辩解管用多了。||货单上的数儿倒是规矩，就是不知有没有少记压在暗处的箱子。"
     },
     {
       "RuleKey": "Present_Item_LockpickSet",
@@ -6129,9 +6225,39 @@
     },
     {
       "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "NPC_MerchantOrin",
+      "Priority": 95,
+      "Text": "这是我亲手签押的联名调解书，税款我都认了，快拿去交给万斯队长启闸吧。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "NPC_CaravanGuard",
+      "Priority": 95,
+      "Text": "奥林执事既已立字认税，这调解书算咱们商队的诚意——快呈给北岸哨卡吧。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "NPC_CaravanPorter",
+      "Priority": 95,
+      "Text": "执事大人真签了调解书？那太好了，快送去北岸哨卡，弟兄们就能早日启程了。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "NPC_ClerkHale",
+      "Priority": 95,
+      "Text": "调解书是递给万斯队长核准启闸的，我这书案只核税册，不敢越权拍板。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
+      "SpeakerID": "NPC_GuardBram",
+      "Priority": 95,
+      "Text": "盖着商盟印的调解书？我做不了开闸的主，你直接拿去呈给万斯队长。"
+    },
+    {
+      "RuleKey": "Present_Item_MediationAccord",
       "SpeakerID": "",
       "Priority": 80,
-      "Text": "联名调解书印鉴齐备，照理说足以作为和谈通行的凭证。"
+      "Text": "联名调解书印鉴齐备，照理说足以作为和谈通行的凭证。||白纸黑字盖了商盟印，这东西得送到能启闸放行的人手里才算数。"
     },
     {
       "RuleKey": "Present_Item_MerchantSeal",
@@ -6216,6 +6342,7 @@
     "Save.LocationName.Default": "黑河商路",
     "Save.ActiveQuestSummary.Default": "查明黑河商路封锁与暗渡风波",
     "HUD.Compass.TownTitle": "黑河商路 · 十字河湾",
+    "HUD.Compass.NorthYawDeg": "90",
     "HUD.Map.Title": "黑河镇商路图",
     "HUD.Map.Subtitle": "BLACKRIVER SURVEY · 区域态势侦测",
     "HUD.Map.Status": "N 47° · 霜降季",
@@ -6239,6 +6366,7 @@
     "HUD.Dialogue.Tag.Investigate": "现场调查",
     "HUD.Dialogue.Action.OpenContainer.Remain": "翻检随身遗物与行囊 (剩余 %d 件)",
     "HUD.Dialogue.Action.OpenContainer.Box": "打开箱子查看内部物品 (剩余 %d 件)",
+    "HUD.Dialogue.Action.OpenContainer.Desk": "翻查账台夹层与物件 (剩余 %d 件)",
     "HUD.Dialogue.Tag.OpenContainer": "打开容器",
     "HUD.Dialogue.Action.Burn": "将【%s】投入烈火彻底焚毁",
     "HUD.Dialogue.Tag.Burn": "销毁物证",
@@ -6246,10 +6374,16 @@
     "HUD.Dialogue.Badge.Corpse": "尸",
     "HUD.Dialogue.Badge.Fireplace": "炉",
     "HUD.Dialogue.Badge.Container": "箱",
+    "HUD.Dialogue.Badge.Desk": "案",
     "HUD.Dialogue.Corpse.Remain": "现场勘验  ·  可翻检 %d 件物品",
     "HUD.Dialogue.Corpse.Empty": "现场勘验  ·  随身已空",
     "HUD.Dialogue.Container.Remain": "容器查探  ·  内含 %d 件物品",
     "HUD.Dialogue.Container.Empty": "容器查探  ·  箱内已空",
+    "HUD.Dialogue.Desk.Remain": "桌案查探  ·  可查收 %d 件物件",
+    "HUD.Dialogue.Desk.Empty": "桌案查探  ·  已无遗留物件",
+    "HUD.Dialogue.Desk.NoContainer": "桌案勘验  ·  可供查探",
+    "HUD.Dialogue.Cue.Desk": "你走近仔细打量着眼前的桌案与文卷。",
+    "HUD.Dialogue.Cue.Chest": "你走近仔细打量着眼前的箱体与锁扣。",
     "Save.CharacterName.Default": "黑河行旅",
     "HUD.Dialogue.DealTerms.Label": "【当前要价/条款】",
     "HUD.Dialogue.DealTerms.Accept": "[回应条件：%s]",

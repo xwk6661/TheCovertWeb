@@ -68,7 +68,8 @@ private:
 		Moving,
 		Waiting,
 		Settling,
-		FlushingScreenshot
+		FlushingScreenshot,
+		ExitingAfterDeath
 	};
 
 	struct FAutoScreenshotRecord
@@ -112,10 +113,15 @@ private:
 	void TickActiveMovement(float DeltaTime);
 	void FinishCommand(bool bOk, const FString& ResultMessage, float SettleDelay = 0.20f);
 	void FinalizeAndWriteState();
+	void CheckAndTriggerDeathShutdown();
+	void WriteSessionEndedFile(const TSharedPtr<FJsonObject>& FinalStateObj);
+	void ExecuteGracefulGameExit();
 
-	// 4 类关键节点自动截图与清单登记
+	// 4 类关键节点自动截图 + 步行途中随机视野完备性抽检
 	void EvaluateAutoScreenshotTriggers();
-	void QueueAutoScreenshot(const FString& Trigger, const FString& Reason);
+	void QueueAutoScreenshot(const FString& Trigger, const FString& Reason, bool bAllowMultiplePerStep = false);
+	void ResetWalkScreenshotBudgetForMove(const FVector& StartLoc);
+	void MaybeQueueWalkViewScreenshot(const FVector& CurrentLoc, const FVector& MoveDir, float DistToGoal2D);
 	bool DispatchNextPendingScreenshot();
 	void AppendScreenshotManifest(const FAutoScreenshotRecord& Record);
 
@@ -169,8 +175,10 @@ private:
 	FString ActiveResultMessage;
 	TArray<FAutoScreenshotRecord> PendingScreenshots;
 	TArray<FAutoScreenshotRecord> StepScreenshots;
+	FAutoScreenshotRecord ActiveInFlightScreenshot;
 	bool bHasInFlightScreenshot = false;
 	float ScreenshotWaitMaxSeconds = 2.0f;
+	void CompleteInFlightScreenshotIfReady(bool bTimedOut);
 
 	// 真实移动寻路状态
 	TArray<FVector> ActiveMoveWaypoints;
@@ -185,6 +193,22 @@ private:
 	bool bCurrentMovePathPartial = false;
 	bool bLastStepStuck = false;
 	FString LastStuckReason;
+
+	// 步行途中随机视野抽检（验证关卡在玩家自然视野里的完备性）
+	FRandomStream WalkScreenshotRng;
+	FVector LastWalkSampleLocation = FVector::ZeroVector;
+	bool bHasLastWalkSample = false;
+	float WalkDistanceSinceLastShotCm = 0.0f;
+	float NextWalkScreenshotThresholdCm = 900.0f;
+	float WalkScreenshotCooldownTimer = 0.0f;
+	int32 WalkScreenshotsThisMove = 0;
+	int32 WalkScreenshotsThisSession = 0;
+
+	// 玩家阵亡自动结束并回传反馈状态
+	bool bDeathEndSequenceStarted = false;
+	bool bSessionEnded = false;
+	FString SessionEndReason;
+	float DeathExitTimer = 0.0f;
 
 	// 跨步骤变化追踪（用于触发 4 类关键节点自动截图）
 	FName LastObservedZoneID = NAME_None;

@@ -82,19 +82,7 @@ TArray<UCWDialogueSession::FCWDialogueTopicEntry> UCWDialogueSession::CollectAct
 		{
 			continue;
 		}
-		const bool bHasHook = ActiveHooks.ContainsByPredicate([&QSpec](const FCWDynamicInteractionHook& H)
-		{
-			return H.QuestID == QSpec.QuestID;
-		});
-		const bool bHasAnchor = Spec && Spec->KeyAnchors.ContainsByPredicate([&QSpec](const FCWContentDialogueAnchorSpec& A)
-		{
-			return A.RelatedQuestID == QSpec.QuestID;
-		});
-		const bool bHasMicroNode = Cog && Cog->GetCachedMicroTree().Nodes.ContainsByPredicate([&QSpec](const FCWMicroTreeNode& N)
-		{
-			return !N.bConsumed && N.TopicQuestID == QSpec.QuestID;
-		});
-		if (bHasHook || bHasAnchor || bHasMicroNode || QSpec.InvolvedNPCs.Contains(NPC->NPCID))
+		if (CWDialogueHelper::HasAnyVisibleTopicContent(QSpec, Spec, NPC->NPCID, WS, Reg, ActiveHooks, Cog, ChoicesTaken))
 		{
 			FCWDialogueTopicEntry Entry;
 			Entry.TopicID = QSpec.QuestID;
@@ -309,8 +297,8 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildRootChoices() const
 				TopicChoice.bIsSubmenuNavigation = true;
 				Result.Add(MoveTemp(TopicChoice));
 			}
-			// 未归属特定任务的微树选项仍直接展示
-			AppendMicroTreeChoices(Result, NAME_None);
+			// 未归属特定任务的微树选项仍直接展示（避免与 Topic_* 子菜单重复）
+			AppendMicroTreeChoices(Result, NAME_None, /*bUnassignedOnly=*/true);
 		}
 		else
 		{
@@ -659,17 +647,12 @@ TArray<FCWDialogueChoice> UCWDialogueSession::BuildSecondaryActionChoices() cons
 		for (const TPair<FName, FCWSceneNPCSpec>& Pair : Reg->GetNPCSpecMap())
 		{
 			const FCWSceneNPCSpec& OtherSpec = Pair.Value;
-			if (OtherSpec.NPCID == NPCID || (WS && WS->IsEntityDead(OtherSpec.NPCID))) { continue; }
-			const TArray<ECWNPCCapability> OtherCaps = UCWCausalOntologyLibrary::GetNPCCapabilities(OtherSpec.NPCID);
-			if (OtherCaps.Contains(ECWNPCCapability::EnforceLaw)) { continue; }
-			if (OtherCaps.Contains(ECWNPCCapability::BlackmailTarget) || OtherCaps.Contains(ECWNPCCapability::HostileRival))
-			{
-				FCWDialogueChoice InspectChoice;
-				InspectChoice.ChoiceID = FName(*FString::Printf(TEXT("Dyn_Action_InspectTarget_%s"), *OtherSpec.NPCID.ToString()));
-				const FString TargetLabel = OtherSpec.DisplayName.IsEmpty() ? OtherSpec.NPCID.ToString() : OtherSpec.DisplayName.ToString();
-				InspectChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[指证：请%s当场搜查%s]"), *NPC->DisplayName.ToString(), *TargetLabel));
-				Secondary.Add(MoveTemp(InspectChoice));
-			}
+			if (!CWDialogueHelper::ShouldShowInspectTargetChoice(NPC, OtherSpec, WS, Reg)) { continue; }
+			FCWDialogueChoice InspectChoice;
+			InspectChoice.ChoiceID = FName(*FString::Printf(TEXT("Dyn_Action_InspectTarget_%s"), *OtherSpec.NPCID.ToString()));
+			const FString TargetLabel = OtherSpec.DisplayName.IsEmpty() ? OtherSpec.NPCID.ToString() : OtherSpec.DisplayName.ToString();
+			InspectChoice.ChoiceText = FText::FromString(FString::Printf(TEXT("[指证：请%s当场搜查%s]"), *NPC->DisplayName.ToString(), *TargetLabel));
+			Secondary.Add(MoveTemp(InspectChoice));
 		}
 	}
 

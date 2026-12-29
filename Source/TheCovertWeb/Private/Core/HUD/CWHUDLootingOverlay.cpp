@@ -50,6 +50,11 @@ bool ResolveLootingTarget(ACWHUD* HUD, FName& OutContainerID, FString& OutHeader
 			OutHeaderTitle = FString::Printf(TEXT("勘验搜刮 · %s"), *NameStr);
 			OutEmptyMsg = TEXT("(遗体随身衣物与行囊已翻检一空)");
 		}
+		else if (Target->IsDeskOrTableInteractable())
+		{
+			OutHeaderTitle = FString::Printf(TEXT("账台物件 · %s"), *NameStr);
+			OutEmptyMsg = TEXT("(此处物件已全部取走)");
+		}
 		else
 		{
 			OutHeaderTitle = FString::Printf(TEXT("容器物品 · %s"), *NameStr);
@@ -68,11 +73,51 @@ bool ResolveLootingTarget(ACWHUD* HUD, FName& OutContainerID, FString& OutHeader
 	}
 	return false;
 }
+	bool IsLootingPlayerDead(const ACWHUD* HUD)
+	{
+		if (!HUD) { return false; }
+		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()))
+			{
+				return PlayerChar->IsDead();
+			}
+		}
+		return false;
+	}
+}
+
+bool UCWHUDLootingOverlay::EvaluateStackTheftRisk(
+	const UWorld* World,
+	const FCWItemStack& Stack,
+	bool bIsInteractable,
+	bool& bOutWillMarkStolen,
+	bool& bOutWitnessed,
+	int32& OutEstimatedBounty,
+	FString& OutOwnerDisplayName)
+{
+	bOutWillMarkStolen = false;
+	bOutWitnessed = false;
+	OutEstimatedBounty = 0;
+	OutOwnerDisplayName.Reset();
+
+	const bool bHasExternalOwner = !Stack.OriginalOwnerID.IsNone()
+		&& Stack.OriginalOwnerID != FName(TEXT("Player"))
+		&& Stack.OriginalOwnerID != FName(TEXT("Corpse_Messenger"));
+	bOutWillMarkStolen = bIsInteractable && (Stack.bIsStolen || bHasExternalOwner);
+	if (!bOutWillMarkStolen || !World)
+	{
+		return bOutWillMarkStolen;
+	}
+
+	UCWPreemptiveFactTracker::PreviewTheftWitnessRisk(
+		World, Stack.OriginalOwnerID, bOutWitnessed, OutEstimatedBounty, OutOwnerDisplayName);
+	return true;
 }
 
 void UCWHUDLootingOverlay::OpenLooting(ACWHUD* HUD, ACWNPCCharacter* InNPC)
 {
-	if (!HUD || !InNPC) { return; }
+	if (!HUD || !InNPC || IsLootingPlayerDead(HUD)) { return; }
 
 	HUD->CloseAllModalStates();
 	HUD->bIsLootingActive = true;
@@ -94,7 +139,7 @@ void UCWHUDLootingOverlay::OpenLooting(ACWHUD* HUD, ACWNPCCharacter* InNPC)
 
 void UCWHUDLootingOverlay::OpenInteractableLooting(ACWHUD* HUD, ACWInteractableActor* InInteractable)
 {
-	if (!HUD || !InInteractable) { return; }
+	if (!HUD || !InInteractable || IsLootingPlayerDead(HUD)) { return; }
 
 	if (UWorld* World = HUD->GetWorld())
 	{
@@ -197,8 +242,12 @@ void UCWHUDLootingOverlay::LootItem(ACWHUD* HUD, int32 ItemIndex)
 			{
 				if (PlayerChar->SpecialStats)
 				{
-					if (bIsInteractable && (TargetStack.bIsStolen ||
-						(!TargetStack.OriginalOwnerID.IsNone() && TargetStack.OriginalOwnerID != FName(TEXT("Player")) && TargetStack.OriginalOwnerID != FName(TEXT("Corpse_Messenger")))))
+					bool bWillMarkStolen = false;
+					bool bWitnessed = false;
+					int32 EstBounty = 0;
+					FString OwnerName;
+					// Pass bWitnessPresent=false to MoveItem above so MoveItem doesn't add +50 on top of CaptureTheftFact's +20.
+					if (EvaluateStackTheftRisk(World, TargetStack, bIsInteractable, bWillMarkStolen, bWitnessed, EstBounty, OwnerName))
 					{
 						UCWPreemptiveFactTracker::CaptureTheftFact(GM->WorldSimulation, TargetStack.ItemID, TargetStack.OriginalOwnerID);
 					}
@@ -273,8 +322,11 @@ void UCWHUDLootingOverlay::LootAllItems(ACWHUD* HUD)
 			if (bOk)
 			{
 				TotalTaken++;
-				if (bIsInteractable &&
-					(Stk.bIsStolen || (Stk.OriginalOwnerID != FName(TEXT("Player")) && Stk.OriginalOwnerID != FName(TEXT("Corpse_Messenger")))))
+				bool bWillMarkStolen = false;
+				bool bWitnessed = false;
+				int32 EstBounty = 0;
+				FString OwnerName;
+				if (EvaluateStackTheftRisk(World, Stk, bIsInteractable, bWillMarkStolen, bWitnessed, EstBounty, OwnerName))
 				{
 					UCWPreemptiveFactTracker::CaptureTheftFact(GM->WorldSimulation, Stk.ItemID, Stk.OriginalOwnerID);
 				}
@@ -314,7 +366,7 @@ void UCWHUDLootingOverlay::LootAllItems(ACWHUD* HUD)
 
 void UCWHUDLootingOverlay::OpenPickpocketing(ACWHUD* HUD, ACWNPCCharacter* InNPC)
 {
-	if (!HUD || !InNPC || InNPC->IsDead()) { return; }
+	if (!HUD || !InNPC || InNPC->IsDead() || IsLootingPlayerDead(HUD)) { return; }
 	HUD->CloseAllModalStates();
 	HUD->bIsPickpocketActive = true;
 	HUD->CurrentPickpocketNPC = InNPC;

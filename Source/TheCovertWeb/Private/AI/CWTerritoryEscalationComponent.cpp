@@ -13,9 +13,11 @@
 #include "GameFramework/PlayerController.h"
 #include "Interaction/CWSmartObjectComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
+#include "Simulation/Quest/CWQuestWebSubsystem.h"
 
 namespace
 {
@@ -70,6 +72,14 @@ bool UCWTerritoryEscalationComponent::DoesIntruderHoldValidPass(const ACWCharact
 		State->HasItem(FName(TEXT("Player_Inventory")), TerritoryRule.RequiredInventoryPassItemID, 1))
 	{
 		return true;
+	}
+
+	for (const FName& ExtraPassID : TerritoryRule.AdditionalPassItemIDs)
+	{
+		if (!ExtraPassID.IsNone() && State->HasItem(FName(TEXT("Player_Inventory")), ExtraPassID, 1))
+		{
+			return true;
+		}
 	}
 
 	if (!TerritoryRule.RequiredTruthOrBeliefKey.IsNone())
@@ -147,14 +157,57 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 		return;
 	}
 
-	// 玩家处于对话、货箱查验、背包、日志等模态界面时暂停越界计时，避免阅读提示时突然遭袭
+	// 玩家处于对话、货箱查验、背包、日志等模态界面时暂停越界计时；若正与本守卫合法对话则重置警戒
 	if (APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController()))
 	{
 		if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
 		{
 			if (HUD->IsAnyModalOpen())
 			{
+				bWasModalPaused = true;
+				if (HUD->CurrentDialogueNPC == OwnerNPC)
+				{
+					TrespassElapsedSeconds = 0.0f;
+					if (CurrentStage != ECWTerritoryEscalationStage::None)
+					{
+						TransitionStage(ECWTerritoryEscalationStage::None, PlayerChar);
+					}
+				}
 				return;
+			}
+			if (bWasModalPaused)
+			{
+				bWasModalPaused = false;
+				PostModalGraceSeconds = 3.0f;
+			}
+		}
+	}
+
+	if (PostModalGraceSeconds > 0.0f)
+	{
+		PostModalGraceSeconds = FMath::Max(0.0f, PostModalGraceSeconds - DeltaTime);
+		return;
+	}
+
+	// 合法玩家持有面向本守卫的活跃任务凭证/证物时，最高维持 CautionWatch 而不升级抓捕
+	bool bHasQuestAudienceItem = false;
+	if (!PlayerChar->IsInStealthMode())
+	{
+		const ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>();
+		const UCWWorldState* WS = GM ? GM->WorldState : nullptr;
+		const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
+		const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+		if (WS && QuestWeb && Reg && WS->GetBounty(FName(TEXT("Player"))) <= 0)
+		{
+			const TArray<FCWDynamicInteractionHook> Hooks = QuestWeb->CollectActiveHooksForTarget(OwnerNPC->NPCID, WS, Reg);
+			for (const FCWDynamicInteractionHook& Hook : Hooks)
+			{
+				if (!Hook.RequiredItemOrFactID.IsNone() &&
+					WS->HasItem(FName(TEXT("Player_Inventory")), Hook.RequiredItemOrFactID, 1))
+				{
+					bHasQuestAudienceItem = true;
+					break;
+				}
 			}
 		}
 	}
@@ -184,6 +237,15 @@ void UCWTerritoryEscalationComponent::EvaluateTerritory(float DeltaTime)
 	// 已踏入内部禁区且被守卫看见
 	if (!bPerceivesPlayer && PlayerChar->IsInStealthMode())
 	{
+		return;
+	}
+
+	if (bHasQuestAudienceItem)
+	{
+		if (bPerceivesPlayer && CurrentStage == ECWTerritoryEscalationStage::None)
+		{
+			TransitionStage(ECWTerritoryEscalationStage::CautionWatch, PlayerChar);
+		}
 		return;
 	}
 
@@ -324,17 +386,33 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 		}
 		if (AI)
 		{
-			AI->EmitBark(FText::FromString(TEXT("顽固分子竟敢强闯禁区！拿下了！")));
-			if (PlayerChar)
+			if (PlayerChar && !PlayerChar->IsDead())
 			{
-				if (APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController()))
+				APlayerController* PC = Cast<APlayerController>(PlayerChar->GetController());
+				ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+				const double NowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+				static constexpr double TrespassBountyCooldownSec = 30.0;
+				const bool bCanOfferPeacefulArrest = HUD
+					&& TerritoryRule.bAllowPeacefulArrestPrompt
+					&& OwnerNPC && !OwnerNPC->IsCombatActive()
+					&& (NowSec - LastArrestOfferWorldTime >= TrespassBountyCooldownSec);
+				if (bCanOfferPeacefulArrest)
 				{
-					if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+					LastArrestOfferWorldTime = NowSec;
+					TrespassElapsedSeconds = 0.0f;
+					AI->EmitBark(FText::FromString(TEXT("站住！未经许可擅闯禁区，老实接受盘查！")));
+					HUD->ShowNotification(TEXT("【禁区缉拿】守卫拦住了你！可选择退离、缴罚销案或自首。"), FLinearColor(1.0f, 0.55f, 0.20f), 4.5f);
+					HUD->OpenDialogue(OwnerNPC);
+				}
+				else
+				{
+					AI->EmitBark(FText::FromString(TEXT("顽固分子竟敢强闯禁区！拿下了！")));
+					if (HUD)
 					{
 						HUD->ShowNotification(TEXT("【强闯禁区】守卫已对你发起缉拿！"), FLinearColor(1.0f, 0.28f, 0.22f), 4.0f);
 					}
+					AI->TriggerHostileCombat(PlayerChar);
 				}
-				AI->TriggerHostileCombat(PlayerChar);
 			}
 		}
 	}

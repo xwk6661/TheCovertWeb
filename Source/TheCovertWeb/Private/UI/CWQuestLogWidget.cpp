@@ -153,7 +153,7 @@ void UCWQuestLogWidget::CollectCardWidgets()
 					VSlot->SetHorizontalAlignment(HAlign_Fill);
 					VSlot->SetVerticalAlignment(VAlign_Top);
 					VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-					VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+					VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 				}
 			}
 
@@ -170,7 +170,7 @@ void UCWQuestLogWidget::CollectCardWidgets()
 						VSlot->SetHorizontalAlignment(HAlign_Fill);
 						VSlot->SetVerticalAlignment(VAlign_Top);
 						VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-						VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+						VSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 					}
 				}
 			}

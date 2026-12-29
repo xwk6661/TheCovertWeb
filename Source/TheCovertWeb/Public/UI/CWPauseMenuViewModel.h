@@ -22,6 +22,7 @@ enum class ECWPauseMenuAction : uint8
 	OpenLoadBrowser,
 	QuickSave,
 	QuickLoad,
+	RestartLevel,
 	Quit,
 	BackToMain,
 	NewSave,
@@ -70,6 +71,12 @@ struct FCWPauseMenuViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu")
 	ECWPauseMenuPage Page = ECWPauseMenuPage::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu")
+	bool bPlayerDead = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu")
+	FText TitleText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|PauseMenu")
 	FText SummaryText;

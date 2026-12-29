@@ -156,6 +156,9 @@ public:
 	/** @brief 进入阵亡状态：停招、播倒地动画、禁用移动与碰撞、关闭模态界面 */
 	void HandleDeath();
 
+	/** @brief 玩家阵亡后延迟打开阵亡恢复菜单的定时器（为倒地动画与实机探针截图留出窗口） */
+	FTimerHandle DeathScreenTimerHandle;
+
 	/** @brief 读档复活：清除阵亡状态、恢复动画蓝图、碰撞、移动与战斗组件 */
 	void ReviveFromLoad();
 
@@ -437,6 +440,7 @@ protected:
 	void OnToggleInventory();
 	void OnToggleCharacterSheet();
 	void OnToggleJournal();
+	void OnToggleMap();
 	void OnToggleCausalTelemetry();
 
 	// 类魂战斗核心按键

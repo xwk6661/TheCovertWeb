@@ -82,6 +82,7 @@ namespace
 			{
 				const bool bIsSoftLockedGate = (C.RequiredMinCoins > 0)
 					|| (C.RequiredMinStatValue > 0 && !C.RequiredStatName.IsNone())
+					|| !C.ExplicitDisabledReason.IsEmpty()
 					|| bIsMicroPrechecked;
 				const bool bAlreadyConsumed = C.bOneShot && Session->ChoicesTaken.Contains(C.ChoiceID);
 				if (!bIsSoftLockedGate || bAlreadyConsumed)
@@ -215,6 +216,14 @@ void UCWHUDDialogueOverlay::RebuildSceneInteractableOptions(ACWHUD* HUD)
 					UCWContentRegistrySubsystem::ResolveMetadataString(
 						HUD, FName(TEXT("HUD.Dialogue.Action.OpenContainer.Remain")),
 						TEXT("Search remains and pack (%d left)")),
+					FString::FromInt(RemCount)));
+			}
+			else if (Target->IsDeskOrTableInteractable())
+			{
+				HUD->SceneDialogueActionLabels.Add(CWHUDDialogueOverlayDetail::FillTemplate(
+					UCWContentRegistrySubsystem::ResolveMetadataString(
+						HUD, FName(TEXT("HUD.Dialogue.Action.OpenContainer.Desk")),
+						TEXT("翻查账台夹层与物件 (剩余 %d 件)")),
 					FString::FromInt(RemCount)));
 			}
 			else
@@ -465,6 +474,13 @@ void UCWHUDDialogueOverlay::OpenInteractableDialogue(ACWHUD* HUD, ACWInteractabl
 	{
 		return;
 	}
+	if (const APlayerController* PC = HUD->GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 
 	HUD->CloseAllModalStates();
 	HUD->bIsDialogueActive = true;
@@ -492,9 +508,20 @@ void UCWHUDDialogueOverlay::OpenInteractableDialogue(ACWHUD* HUD, ACWInteractabl
 	{
 		HUD->SceneDialogueCueText = TEXT("炉膛内木炭噼啪作响，炽热火光映照着石壁。");
 	}
+	else if (InInteractable->IsDeskOrTableInteractable())
+	{
+		HUD->SceneDialogueCueText = UCWContentRegistrySubsystem::ResolveMetadataString(
+			HUD, FName(TEXT("HUD.Dialogue.Cue.Desk")), TEXT("你走近仔细打量着眼前的桌案与文卷。"));
+	}
+	else if (InInteractable->InteractableType == ECWInteractableType::NoticeBoard ||
+		InInteractable->IsGateLikeType())
+	{
+		HUD->SceneDialogueCueText = TEXT("你驻足仔细端详着眼前的物件。");
+	}
 	else
 	{
-		HUD->SceneDialogueCueText = TEXT("你走近仔细打量着眼前的箱体与锁扣。");
+		HUD->SceneDialogueCueText = UCWContentRegistrySubsystem::ResolveMetadataString(
+			HUD, FName(TEXT("HUD.Dialogue.Cue.Chest")), TEXT("你走近仔细打量着眼前的箱体与锁扣。"));
 	}
 	RebuildSceneInteractableOptions(HUD);
 
@@ -557,6 +584,10 @@ void UCWHUDDialogueOverlay::CloseDialogue(ACWHUD* HUD)
 	{
 		if (ACWCharacter* PlayerChar = Cast<ACWCharacter>(MyPC->GetPawn()))
 		{
+			if (USkeletalMeshComponent* PMesh = PlayerChar->GetMesh())
+			{
+				PMesh->SetOwnerNoSee(false);
+			}
 			PlayerChar->NotifyUIClosed();
 			if (bHadNPCDialogue && PlayerChar->CameraBoom)
 			{

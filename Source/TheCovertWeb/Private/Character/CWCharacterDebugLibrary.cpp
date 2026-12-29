@@ -13,6 +13,9 @@
 #include "Inventory/CWItemActor.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
+#if !UE_BUILD_SHIPPING
+#include "Core/CWLivePlaytestSubsystem.h"
+#endif
 #include "Core/CWLog.h"
 #include "Core/CWProjectSettings.h"
 #include "Simulation/CWWorldSimulation.h"
@@ -585,13 +588,52 @@ void ACWCharacter::HandleDeath()
 			{
 				HUD->CloseAllModalStates();
 			}
-			HUD->ShowNotification(TEXT("生命值已耗尽，按 [F9] 读取存档"), FLinearColor(1.0f, 0.20f, 0.18f), 8.0f);
+			HUD->ShowNotification(TEXT("生命值已耗尽 — 即将打开阵亡恢复菜单（[F9] 快速读档）"), FLinearColor(1.0f, 0.20f, 0.18f), 8.0f);
 		}
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DeathScreenTimerHandle);
+		TWeakObjectPtr<ACWCharacter> WeakSelf(this);
+		World->GetTimerManager().SetTimer(
+			DeathScreenTimerHandle,
+			[WeakSelf]()
+			{
+				ACWCharacter* Self = WeakSelf.Get();
+				if (!Self || !Self->IsDead())
+				{
+					return;
+				}
+#if !UE_BUILD_SHIPPING
+				if (UWorld* W = Self->GetWorld())
+				{
+					if (const UCWLivePlaytestSubsystem* Bridge = W->GetSubsystem<UCWLivePlaytestSubsystem>();
+						Bridge && Bridge->IsBridgeActive())
+					{
+						return;
+					}
+				}
+#endif
+				if (APlayerController* PC = Cast<APlayerController>(Self->GetController()))
+				{
+					if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+					{
+						HUD->OpenDeathMenu();
+					}
+				}
+			},
+			1.2f,
+			false);
 	}
 }
 
 void ACWCharacter::ReviveFromLoad()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DeathScreenTimerHandle);
+	}
 	USkeletalMeshComponent* SkelMesh = GetMesh();
 	const bool bNeedsAnimRestore = bIsDead || (SkelMesh && SkelMesh->GetAnimationMode() != EAnimationMode::AnimationBlueprint);
 

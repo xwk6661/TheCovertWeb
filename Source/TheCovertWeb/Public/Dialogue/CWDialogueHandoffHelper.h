@@ -32,6 +32,7 @@ namespace CWDialogueHelper
 		bool bSpeakerInSameQuest = false;
 		bool bConcealed = false;
 		bool bSpeakerIsAdverseToHandoff = false;
+		bool bSpeakerIsIssuer = false;
 	};
 
 	inline bool IsSpeakerAdverseToItemHandoff(
@@ -322,7 +323,15 @@ namespace CWDialogueHelper
 						Info.bRecipientSameFaction = bSameFaction;
 						Info.bSpeakerInSameQuest = bSpeakerRelated;
 						Info.bConcealed = IsConcealedItem(Reg, Info.ItemID);
-						Info.bSpeakerIsAdverseToHandoff = !bIsSelf && IsSpeakerAdverseToItemHandoff(WS, Reg, SpeakerNPCID, Info.ItemID, Info.RecipientNPCID);
+						bool bIsIssuer = false;
+						if (const FCWSceneNPCSpec* SpeakerSpec = Reg->FindNPCSpec(SpeakerNPCID))
+						{
+							const FName TheftFactID(*FString::Printf(TEXT("Fact_Theft_%s_%s"), *SpeakerNPCID.ToString(), *Info.ItemID.ToString()));
+							bIsIssuer = SpeakerSpec->NegotiableGrants.Contains(Info.ItemID) && !WS->HasGlobalFact(TheftFactID);
+						}
+						Info.bSpeakerIsIssuer = bIsIssuer;
+						Info.bSpeakerIsAdverseToHandoff = !bIsSelf && !bIsIssuer &&
+							IsSpeakerAdverseToItemHandoff(WS, Reg, SpeakerNPCID, Info.ItemID, Info.RecipientNPCID);
 
 						BestScoreByItem.Add(Info.ItemID, Score);
 						BestByItem.Add(Info.ItemID, MoveTemp(Info));

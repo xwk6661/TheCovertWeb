@@ -3,14 +3,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/CWNPCCognitiveComponent.h"
 #include "Character/CWNPCCharacter.h"
+#include "Core/CWHUD.h"
 #include "Core/CWTypes.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWTextAssembler.h"
+#include "GameFramework/PlayerController.h"
+#include "Simulation/CWCausalOntologyLibrary.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
 #include "Simulation/CWSpecialStatsComponent.h"
 #include "Simulation/CWWorldSimulation.h"
 #include "Simulation/CWWorldState.h"
+#include "Simulation/Quest/CWQuestWebSubsystem.h"
 #include "Core/CWGameModeBase.h"
 
 namespace CWDialogueHelper
@@ -592,5 +597,395 @@ namespace CWDialogueHelper
 				: TEXT("[交易 / 以物易物]"));
 			OutChoices.Add(MoveTemp(OpenTradeChoice));
 		}
+		else if (!TradeReject.IsEmpty() && IsBarterMerchantNPC(UCWContentRegistrySubsystem::Get(GM), NPCID))
+		{
+			const int32 Bounty = GM->WorldState ? GM->WorldState->GetBounty(FName(TEXT("Player"))) : 0;
+			FCWDialogueChoice BlockedChoice;
+			BlockedChoice.ChoiceID = FName(TEXT("Dyn_Action_OpenTrade_Blocked"));
+			BlockedChoice.ChoiceText = FText::FromString(Bounty > 0
+				? TEXT("[交易 / 以物易物]（通缉期拒售）")
+				: TEXT("[交易 / 以物易物]（暂不可用）"));
+			BlockedChoice.ExplicitDisabledReason = TradeReject;
+			OutChoices.Add(MoveTemp(BlockedChoice));
+		}
+	}
+
+	inline void ShowHookCheckToast(UWorld* World, const FString& Line, bool bSkillPassed)
+	{
+		if (!World || !Line.StartsWith(TEXT("【")))
+		{
+			return;
+		}
+		int32 EndBracket = INDEX_NONE;
+		if (!Line.FindChar(TEXT('】'), EndBracket))
+		{
+			return;
+		}
+		const FString Banner = Line.Left(EndBracket + 1);
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			{
+				HUD->ShowNotification(
+					Banner,
+					bSkillPassed ? FLinearColor(0.38f, 0.96f, 0.56f) : FLinearColor(1.0f, 0.52f, 0.25f),
+					4.0f);
+			}
+		}
+	}
+
+	inline FString FormatSelfRecipientPresentLine(
+		const UCWContentRegistrySubsystem* Reg,
+		const FCWItemHandoffInfo& Handoff,
+		FName CurrentMenuID,
+		bool bFoldedIntoTopic)
+	{
+		if (bFoldedIntoTopic)
+		{
+			FString QuestTitle = Handoff.QuestID.ToString();
+			if (Reg)
+			{
+				for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+				{
+					if (QSpec.QuestID == Handoff.QuestID && !QSpec.Title.IsEmpty())
+					{
+						QuestTitle = QSpec.Title;
+						break;
+					}
+				}
+			}
+			if (CurrentMenuID == FName(TEXT("Submenu_EvidenceAndActions")))
+			{
+				return FString::Printf(
+					TEXT("这正是我急着要的「%s」！请返回上级菜单，进入「关于：%s…」里正式交给我吧。"),
+					*Handoff.ItemDisplayName, *QuestTitle);
+			}
+			return FString::Printf(
+				TEXT("这正是我急着要的「%s」！请进入「关于：%s…」话题里正式交给我吧。"),
+				*Handoff.ItemDisplayName, *QuestTitle);
+		}
+		return FString::Printf(
+			TEXT("这正是我急着要的「%s」！若你决定好了，就在上面的选项里正式交给我吧。"),
+			*Handoff.ItemDisplayName);
+	}
+
+	inline bool ShouldNotifyPresentEvidenceToStrategy(const UCWContentRegistrySubsystem* Reg, FName ItemID)
+	{
+		if (!Reg || ItemID.IsNone())
+		{
+			return false;
+		}
+		return Reg->ItemHasCausalTag(ItemID, TEXT("IncriminatingEvidence"))
+			|| Reg->ItemHasCausalTag(ItemID, TEXT("SmugglingRecord"))
+			|| Reg->ItemHasCausalTag(ItemID, TEXT("OfficialSeal"))
+			|| Reg->ItemHasCausalTag(ItemID, TEXT("BlackmailLeverage"))
+			|| Reg->ItemHasCausalTag(ItemID, TEXT("LawfulMediation"));
+	}
+
+	inline FString BuildAskStatusMainAnswer(
+		ACWNPCCharacter* NPC,
+		const ACWGameModeBase* GM,
+		const UCWContentRegistrySubsystem* Reg,
+		const UCWQuestWebSubsystem* QuestWeb,
+		int32 RelScore,
+		FName MyFaction,
+		const FString& ActiveTopicResponseText,
+		ECWEmotion& OutMood)
+	{
+		const UCWWorldState* WS = (GM && GM->WorldState) ? GM->WorldState : nullptr;
+		if (GM && GM->TextAssembler && NPC)
+		{
+			bool bMatchedConditional = false;
+			const FString RuleStatus = GM->TextAssembler->QueryContextualRuleLine(
+				NPC->NPCID, TEXT("AskStatus"), RelScore, NPC->DialogueState, false, &bMatchedConditional, WS);
+			const bool bQuestMutated = (WS && Reg)
+				? HasAnyRelatedQuestMutatedFromInitial(WS, Reg, NPC->NPCID, MyFaction)
+				: false;
+			if (!RuleStatus.IsEmpty() && RuleStatus != ActiveTopicResponseText && (bMatchedConditional || !bQuestMutated))
+			{
+				return RuleStatus.TrimStartAndEnd();
+			}
+		}
+		if (!NPC)
+		{
+			return FString();
+		}
+
+		TArray<FString> Segments;
+		const FName ZoneID = ResolveZoneIDForLocation(NPC->GetActorLocation(), Reg);
+		FString ZoneLabel;
+		if (Reg && !ZoneID.IsNone())
+		{
+			for (const FCWContentZoneSpec& Zone : Reg->GetAllZones())
+			{
+				if (Zone.ZoneID == ZoneID)
+				{
+					ZoneLabel = Zone.DisplayName.IsEmpty() ? Zone.ZoneID.ToString() : Zone.DisplayName;
+					break;
+				}
+			}
+		}
+		if (!ZoneLabel.IsEmpty())
+		{
+			const FCWZoneStateRecord* ZoneRec = WS ? WS->FindZoneState(ZoneID) : nullptr;
+			const FName ZoneAlert = ZoneRec ? ZoneRec->AlertStateTag : NAME_None;
+			const bool bTenseZone = ZoneAlert.ToString().Contains(TEXT("Lockdown")) || ZoneAlert.ToString().Contains(TEXT("Alert"));
+			Segments.Add(bTenseZone
+				? FString::Printf(TEXT("眼下%s盘查很严，各方都绷紧了神经。"), *ZoneLabel)
+				: FString::Printf(TEXT("%s这边表面看着平静，私底下各方人马都在互相提防。"), *ZoneLabel));
+		}
+
+		if (RelScore >= 20)
+		{
+			Segments.Add(TEXT("你我算有些交情，若真查到什么眉目，尽可以拿来商量。"));
+			OutMood = ECWEmotion::Cooperative;
+		}
+		else if (RelScore <= -15)
+		{
+			Segments.Add(TEXT("我对你的底细还不放心，别指望我把什么都往外说。"));
+			OutMood = ECWEmotion::Suspicious;
+		}
+
+		if (WS && Reg)
+		{
+			bool bAddedQuestSegment = false;
+			FString ActiveRelatedSeg;
+			for (const FCWContentQuestFrameSpec& QSpec : Reg->GetQuestFrames())
+			{
+				if (!IsQuestRelatedToNPC(QSpec, NPC->NPCID, MyFaction)) { continue; }
+				const FCWQuestRuntimeState* QState = WS->FindQuestState(QSpec.QuestID);
+				if (!QState) { continue; }
+				if (QState->Lifecycle == ECWQuestLifecycle::Resolved)
+				{
+					const FString Hint = ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+					Segments.Add(!Hint.IsEmpty() ? Hint : FString::Printf(TEXT("「%s」的事已经办妥了。"), *QSpec.Title));
+					bAddedQuestSegment = true;
+				}
+				else if (QState->Lifecycle == ECWQuestLifecycle::Active && ActiveRelatedSeg.IsEmpty())
+				{
+					const FString Hint = ResolveQuestStakeHint(QSpec, *QState, NPC->NPCID, MyFaction);
+					const FString QSummary = QuestWeb ? QuestWeb->GetQuestSummary(QSpec.QuestID) : FString();
+					if (!Hint.IsEmpty())
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("眼下牵挂的还是「%s」——%s"), *QSpec.Title, *Hint);
+					}
+					else if (!QSummary.IsEmpty())
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("眼下大伙儿最关心的还是「%s」——%s"), *QSpec.Title, *QSummary);
+					}
+					else
+					{
+						ActiveRelatedSeg = FString::Printf(TEXT("近来大家都在议论「%s」，你若想插手，可得先摸清实据。"), *QSpec.Title);
+					}
+				}
+			}
+			if (!ActiveRelatedSeg.IsEmpty())
+			{
+				Segments.Add(ActiveRelatedSeg);
+				bAddedQuestSegment = true;
+			}
+			if (!bAddedQuestSegment && QuestWeb)
+			{
+				const TArray<FCWQuestRuntimeState> ActiveQuests = QuestWeb->GetActiveQuestsSnapshot(WS);
+				if (ActiveQuests.Num() > 0)
+				{
+					const FName PickedQuestID = ActiveQuests[0].QuestID;
+					const FString QTitle = QuestWeb->GetQuestTitle(PickedQuestID);
+					const FString QSummary = QuestWeb->GetQuestSummary(PickedQuestID);
+					if (!QTitle.IsEmpty() && !QSummary.IsEmpty())
+					{
+						Segments.Add(FString::Printf(TEXT("眼下大伙儿最关心的还是「%s」——%s"), *QTitle, *QSummary));
+					}
+					else if (!QTitle.IsEmpty())
+					{
+						Segments.Add(FString::Printf(TEXT("近来大家都在议论「%s」，你若想插手，可得先摸清实据。"), *QTitle));
+					}
+				}
+			}
+		}
+
+		if (Segments.Num() > 0)
+		{
+			return FString::Printf(TEXT("「%s」"), *FString::Join(Segments, TEXT(" ")));
+		}
+		return TEXT("「这一带近来风声不算太平，各方都在互相提防，有实据再细谈吧。」");
+	}
+
+	inline bool ShouldShowInspectTargetChoice(
+		const ACWNPCCharacter* SpeakerNPC,
+		const FCWSceneNPCSpec& OtherSpec,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg)
+	{
+		if (!SpeakerNPC || !Reg || OtherSpec.NPCID == SpeakerNPC->NPCID || (WS && WS->IsEntityDead(OtherSpec.NPCID)))
+		{
+			return false;
+		}
+		const TArray<ECWNPCCapability> OtherCaps = UCWCausalOntologyLibrary::GetNPCCapabilities(OtherSpec.NPCID);
+		if (OtherCaps.Contains(ECWNPCCapability::EnforceLaw) ||
+			(!OtherCaps.Contains(ECWNPCCapability::BlackmailTarget) && !OtherCaps.Contains(ECWNPCCapability::HostileRival)))
+		{
+			return false;
+		}
+		const FCWSceneNPCSpec* SelfSpec = Reg->FindNPCSpec(SpeakerNPC->NPCID);
+		const FName SelfFaction = SelfSpec ? SelfSpec->FactionTag : FName();
+		if (!SelfFaction.IsNone() && OtherSpec.FactionTag == SelfFaction &&
+			(!WS || WS->GetRelation(SpeakerNPC->NPCID, OtherSpec.NPCID, 0) >= 0))
+		{
+			return false;
+		}
+		if (SelfSpec && !OtherSpec.Location.IsNearlyZero() &&
+			FVector::DistSquared2D(SpeakerNPC->GetActorLocation(), OtherSpec.Location) <= FMath::Square(2500.0f))
+		{
+			return true;
+		}
+		if (!WS)
+		{
+			return false;
+		}
+		const FName MetFact(*FString::Printf(TEXT("Fact.Met.%s"), *OtherSpec.NPCID.ToString()));
+		if (WS->HasGlobalFact(MetFact))
+		{
+			return true;
+		}
+		for (const TPair<FName, FCWPlayerKnowledgeEntry>& P : WS->GetPlayerKnowledge().Entries)
+		{
+			if (P.Value.State != ECWPlayerKnowledgeState::Invalidated &&
+				(P.Value.SourceEntityID == OtherSpec.NPCID || P.Value.AnchorEntityIDs.Contains(OtherSpec.NPCID)))
+			{
+				return true;
+			}
+		}
+		if (const FCWItemStackContainer* Bag = WS->FindContainer(FName(TEXT("Player_Inventory"))))
+		{
+			const FString OtherDisp = OtherSpec.DisplayName.ToString();
+			const FString OtherShort = OtherDisp.Contains(TEXT("·"))
+				? OtherDisp.Mid(OtherDisp.Find(TEXT("·")) + 1)
+				: OtherDisp;
+			for (const FCWItemStack& Stk : Bag->Stacks)
+			{
+				if (Stk.Count <= 0) { continue; }
+				if (Stk.OriginalOwnerID == OtherSpec.NPCID) { return true; }
+				if (const FCWContentItemSpec* ISpec = Reg->FindItemSpec(Stk.ItemID))
+				{
+					if (!OtherShort.IsEmpty() && (ISpec->DocumentBody.Contains(OtherShort) || ISpec->Description.Contains(OtherShort)))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	inline bool HasAnyVisibleTopicContent(
+		const FCWContentQuestFrameSpec& QSpec,
+		const FCWSceneNPCSpec* Spec,
+		FName NPCID,
+		const UCWWorldState* WS,
+		const UCWContentRegistrySubsystem* Reg,
+		const TArray<FCWDynamicInteractionHook>& ActiveHooks,
+		const UCWNPCCognitiveComponent* Cog,
+		const TSet<FName>& ChoicesTaken)
+	{
+		for (const FCWDynamicInteractionHook& H : ActiveHooks)
+		{
+			if (H.QuestID == QSpec.QuestID) { return true; }
+		}
+		const bool bHasLiveMicroTree = (Cog && Cog->GetCachedMicroTree().HasNodes());
+		if (bHasLiveMicroTree)
+		{
+			for (const FCWMicroTreeNode& N : Cog->GetCachedMicroTree().Nodes)
+			{
+				if (!N.bConsumed && N.TopicQuestID == QSpec.QuestID) { return true; }
+			}
+			return false;
+		}
+		if (Spec)
+		{
+			for (const FCWContentDialogueAnchorSpec& A : Spec->KeyAnchors)
+			{
+				if (A.RelatedQuestID != QSpec.QuestID) { continue; }
+				const FName AnchorChoiceID(*FString::Printf(TEXT("Anchor_%s"), *A.AnchorID.ToString()));
+				if (A.bOneShot && ChoicesTaken.Contains(AnchorChoiceID)) { continue; }
+				if (A.ConditionGroups.Num() == 0 ||
+					UCWQuestWebSubsystem::EvaluatePredicateGroups(A.ConditionGroups, WS, NPCID, Reg))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	inline void RecordMetNPCFact(const ACWNPCCharacter* NPC, ACWGameModeBase* GM)
+	{
+		if (!NPC || NPC->NPCID.IsNone() || !GM || !GM->WorldSimulation || !GM->WorldState) { return; }
+		const FName MetFact(*FString::Printf(TEXT("Fact.Met.%s"), *NPC->NPCID.ToString()));
+		if (!GM->WorldState->HasGlobalFact(MetFact))
+		{
+			GM->WorldSimulation->AddGlobalFact(FCWSemanticEntry::MakeClue(
+				MetFact,
+				FText::FromString(FString::Printf(TEXT("曾与%s交谈"), *NPC->DisplayName.ToString())),
+				FGameplayTag::RequestGameplayTag(FName(TEXT("Cat.Clue")), false),
+				FName(TEXT("Player")),
+				FGameplayTag(),
+				NPC->NPCID,
+				FGameplayTag(),
+				0));
+		}
+	}
+
+	inline bool PushMenuPromptAndRefresh(
+		FName MenuID,
+		FName SubmenuEvidenceID,
+		const ACWNPCCharacter* NPC,
+		TArray<TPair<FString, ECWEmotion>>& InOutPromptStack,
+		FString& InOutResponseText,
+		ECWEmotion& InOutEmotion)
+	{
+		const FString MenuStr = MenuID.ToString();
+		if (MenuID != SubmenuEvidenceID && !MenuStr.StartsWith(TEXT("Topic_")))
+		{
+			InOutPromptStack.Emplace(FString(), InOutEmotion);
+			return false;
+		}
+		InOutPromptStack.Emplace(InOutResponseText, InOutEmotion);
+		if (MenuID == SubmenuEvidenceID)
+		{
+			InOutResponseText = TEXT("要出示什么物证，还是谈些别的事务？");
+			return true;
+		}
+		const FName TopicQID(*MenuStr.RightChop(6));
+		FString Title = TopicQID.ToString();
+		if (NPC)
+		{
+			if (const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(NPC->GetWorld()))
+			{
+				for (const FCWContentQuestFrameSpec& Q : Reg->GetQuestFrames())
+				{
+					if (Q.QuestID == TopicQID && !Q.Title.IsEmpty()) { Title = Q.Title; break; }
+				}
+			}
+		}
+		InOutResponseText = FString::Printf(TEXT("你想了解「%s」的哪一环？"), *Title);
+		return true;
+	}
+
+	inline bool PopMenuPrompt(
+		TArray<TPair<FString, ECWEmotion>>& InOutPromptStack,
+		bool bRestorePrompt,
+		FString& InOutResponseText,
+		ECWEmotion& InOutEmotion)
+	{
+		if (InOutPromptStack.Num() == 0) { return false; }
+		const TPair<FString, ECWEmotion> Prev = InOutPromptStack.Pop();
+		if (bRestorePrompt && !Prev.Key.IsEmpty())
+		{
+			InOutResponseText = Prev.Key;
+			InOutEmotion = Prev.Value;
+			return true;
+		}
+		return false;
 	}
 }

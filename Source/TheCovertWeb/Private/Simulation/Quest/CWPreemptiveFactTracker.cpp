@@ -43,6 +43,66 @@ FCWSemanticEntry UCWPreemptiveFactTracker::SynthesizeFact(
 	return Fact;
 }
 
+void UCWPreemptiveFactTracker::PreviewTheftWitnessRisk(
+	const UWorld* World,
+	FName OriginalOwnerID,
+	bool& bOutWitnessed,
+	int32& OutEstimatedBounty,
+	FString& OutOwnerDisplayName,
+	TArray<ACWNPCCharacter*>* OutWitnesses)
+{
+	bOutWitnessed = false;
+	OutEstimatedBounty = 0;
+	OutOwnerDisplayName.Reset();
+	if (OutWitnesses)
+	{
+		OutWitnesses->Reset();
+	}
+	if (!World || OriginalOwnerID.IsNone() || OriginalOwnerID == FName(TEXT("Player")) || OriginalOwnerID == FName(TEXT("Corpse_Messenger")))
+	{
+		return;
+	}
+
+	const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World);
+	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
+	if (Reg)
+	{
+		OutOwnerDisplayName = Reg->ResolveEntityDisplayName(OriginalOwnerID);
+	}
+	if (OutOwnerDisplayName.IsEmpty())
+	{
+		OutOwnerDisplayName = OriginalOwnerID.ToString();
+	}
+
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Spatial || !PlayerPawn)
+	{
+		return;
+	}
+
+	TArray<ACWNPCCharacter*> Nearby;
+	Spatial->QueryNPCsInRadius(PlayerPawn->GetActorLocation(), 1200.0f, Nearby, true);
+	const FCWContentFactionSpec* VictimFaction = Reg ? Reg->FindFactionOfEntity(OriginalOwnerID) : nullptr;
+	const bool bVictimProtected = VictimFaction && VictimFaction->bProtectedClass;
+	for (ACWNPCCharacter* W : Nearby)
+	{
+		if (!W || W->IsDead()) { continue; }
+		const bool bIsOwner = (W->NPCID == OriginalOwnerID);
+		const bool bSameFaction = Reg && VictimFaction && Reg->FindFactionOfEntity(W->NPCID) == VictimFaction;
+		const bool bIsAuth = UCWContentRegistrySubsystem::IsAuthorityNPC(W);
+		if (!bIsOwner && !bSameFaction && !bIsAuth) { continue; }
+		if (OutWitnesses)
+		{
+			OutWitnesses->Add(W);
+		}
+		if (bIsAuth || bVictimProtected)
+		{
+			bOutWitnessed = true;
+			OutEstimatedBounty = 20;
+		}
+	}
+}
+
 FCWSemanticEntry UCWPreemptiveFactTracker::CaptureTheftFact(
 	UCWWorldSimulation* WorldSimulation,
 	FName ItemID,
@@ -69,37 +129,25 @@ FCWSemanticEntry UCWPreemptiveFactTracker::CaptureTheftFact(
 			*FactID.ToString(), *OriginalOwnerID.ToString());
 
 		// 若存在实体世界且失主/同派系/权威角色在场目击（12m 内），立即产生关系恶化、感知记录与保护阶层盗窃赏金
-		UWorld* World = WorldSimulation->GetWorld();
-		if (World && !OriginalOwnerID.IsNone() && OriginalOwnerID != FName(TEXT("Player")) && OriginalOwnerID != FName(TEXT("Corpse_Messenger")))
+		if (UWorld* World = WorldSimulation->GetWorld())
 		{
-			const UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World);
-			const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
-			const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
-			if (Spatial && PlayerPawn)
+			bool bWitnessedBounty = false;
+			int32 EstimatedBounty = 0;
+			FString OwnerDisplayName;
+			TArray<ACWNPCCharacter*> Witnesses;
+			PreviewTheftWitnessRisk(World, OriginalOwnerID, bWitnessedBounty, EstimatedBounty, OwnerDisplayName, &Witnesses);
+			for (ACWNPCCharacter* W : Witnesses)
 			{
-				TArray<ACWNPCCharacter*> Nearby;
-				Spatial->QueryNPCsInRadius(PlayerPawn->GetActorLocation(), 1200.0f, Nearby, true);
-				const FCWContentFactionSpec* VictimFaction = Reg ? Reg->FindFactionOfEntity(OriginalOwnerID) : nullptr;
-				const bool bVictimProtected = VictimFaction && VictimFaction->bProtectedClass;
-				bool bAddedTheftBounty = false;
-				for (ACWNPCCharacter* W : Nearby)
+				if (!W || W->IsDead()) { continue; }
+				WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), -15, false);
+				if (UCWNPCCognitiveComponent* Cog = W->GetCognitiveComponent())
 				{
-					if (!W || W->IsDead()) { continue; }
-					const bool bIsOwner = (W->NPCID == OriginalOwnerID);
-					const bool bSameFaction = Reg && VictimFaction && Reg->FindFactionOfEntity(W->NPCID) == VictimFaction;
-					const bool bIsAuth = UCWContentRegistrySubsystem::IsAuthorityNPC(W);
-					if (!bIsOwner && !bSameFaction && !bIsAuth) { continue; }
-					WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), -15, false);
-					if (UCWNPCCognitiveComponent* Cog = W->GetCognitiveComponent())
-					{
-						Cog->PushRecentPerceivedEvent(TEXT("亲眼目击玩家当面擅自取走他人财物"));
-					}
-					if (!bAddedTheftBounty && (bIsAuth || bVictimProtected))
-					{
-						WorldSimulation->AddBounty(FName(TEXT("Player")), 20);
-						bAddedTheftBounty = true;
-					}
+					Cog->PushRecentPerceivedEvent(TEXT("亲眼目击玩家当面擅自取走他人财物"));
 				}
+			}
+			if (bWitnessedBounty && EstimatedBounty > 0)
+			{
+				WorldSimulation->AddBounty(FName(TEXT("Player")), EstimatedBounty);
 			}
 		}
 	}

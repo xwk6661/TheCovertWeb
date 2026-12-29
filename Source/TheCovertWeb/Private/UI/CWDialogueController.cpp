@@ -33,14 +33,15 @@ namespace
 			|| Ch == TEXT('—') || Ch == TEXT(',') || Ch == TEXT(';') || Ch == TEXT(':');
 	}
 
+	static TAutoConsoleVariable<float> CVarCWUITypewriterSpeed(
+		TEXT("cw.UI.TypewriterSpeed"),
+		1.0f,
+		TEXT("Dialogue typewriter speed multiplier (0 = instant complete)."),
+		ECVF_Default);
+
 	float GetTypewriterSpeedMultiplier()
 	{
-		if (const TConsoleVariableData<float>* CVar =
-			IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("cw.UI.TypewriterSpeed")))
-		{
-			return FMath::Max(0.0f, CVar->GetValueOnGameThread());
-		}
-		return 1.0f;
+		return FMath::Max(0.0f, CVarCWUITypewriterSpeed.GetValueOnGameThread());
 	}
 
 	struct FChoiceTheme
@@ -288,14 +289,28 @@ namespace
 		else if (ChoiceStr.StartsWith(TEXT("MicroCommit_")))
 		{
 			Theme.bShowAccent = true;
-			Theme.AccentColor = FLinearColor(0.26f, 0.90f, 0.74f, 1.0f);
-			Theme.ButtonBgTint = FLinearColor(0.90f, 1.05f, 1.00f, 1.0f);
-			Theme.HotkeyBgTint = FLinearColor(0.06f, 0.22f, 0.18f, 1.0f);
-			Theme.HotkeyTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
-			Theme.BodyTextColor = FLinearColor(0.98f, 0.96f, 0.86f, 1.0f);
-			Theme.TagLabel = TEXT("拍板");
-			Theme.TagBgColor = FLinearColor(0.06f, 0.22f, 0.18f, 0.95f);
-			Theme.TagTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
+			if (Choice.bConsumesPlayerItem)
+			{
+				Theme.AccentColor = FLinearColor(0.98f, 0.56f, 0.24f, 1.0f);
+				Theme.ButtonBgTint = FLinearColor(1.06f, 0.94f, 0.86f, 1.0f);
+				Theme.HotkeyBgTint = FLinearColor(0.28f, 0.13f, 0.05f, 1.0f);
+				Theme.HotkeyTextColor = FLinearColor(1.0f, 0.72f, 0.36f, 1.0f);
+				Theme.BodyTextColor = FLinearColor(0.99f, 0.95f, 0.86f, 1.0f);
+				Theme.TagLabel = TEXT("交付·消耗");
+				Theme.TagBgColor = FLinearColor(0.28f, 0.13f, 0.05f, 0.95f);
+				Theme.TagTextColor = FLinearColor(1.0f, 0.68f, 0.36f, 1.0f);
+			}
+			else
+			{
+				Theme.AccentColor = FLinearColor(0.26f, 0.90f, 0.74f, 1.0f);
+				Theme.ButtonBgTint = FLinearColor(0.90f, 1.05f, 1.00f, 1.0f);
+				Theme.HotkeyBgTint = FLinearColor(0.06f, 0.22f, 0.18f, 1.0f);
+				Theme.HotkeyTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
+				Theme.BodyTextColor = FLinearColor(0.98f, 0.96f, 0.86f, 1.0f);
+				Theme.TagLabel = TEXT("拍板");
+				Theme.TagBgColor = FLinearColor(0.06f, 0.22f, 0.18f, 0.95f);
+				Theme.TagTextColor = FLinearColor(0.46f, 0.98f, 0.84f, 1.0f);
+			}
 		}
 		else if (ChoiceStr.StartsWith(TEXT("MicroAsk_")))
 		{
@@ -453,6 +468,25 @@ void UCWDialogueController::BuildPresentationModel(
 				HUD, FName(TEXT("HUD.Dialogue.Badge.Fireplace")), TEXT("F"));
 			SubtitleStr = UCWContentRegistrySubsystem::ResolveMetadataString(
 				HUD, FName(TEXT("HUD.Dialogue.FireplaceSubtitle")), TEXT("Facility · Evidence may be burned"));
+		}
+		else if (SceneTarget->IsDeskOrTableInteractable())
+		{
+			BadgeChar = UCWContentRegistrySubsystem::ResolveMetadataString(
+				HUD, FName(TEXT("HUD.Dialogue.Badge.Desk")), TEXT("案"));
+			if (!SceneTarget->IsContainerLikeType())
+			{
+				SubtitleStr = UCWContentRegistrySubsystem::ResolveMetadataString(
+					HUD, FName(TEXT("HUD.Dialogue.Desk.NoContainer")), TEXT("桌案勘验  ·  可供查探"));
+			}
+			else
+			{
+				SubtitleStr = RemItems > 0
+					? FillTemplate(UCWContentRegistrySubsystem::ResolveMetadataString(
+						HUD, FName(TEXT("HUD.Dialogue.Desk.Remain")),
+						TEXT("桌案查探  ·  可查收 %d 件物件")), FString::FromInt(RemItems))
+					: UCWContentRegistrySubsystem::ResolveMetadataString(
+						HUD, FName(TEXT("HUD.Dialogue.Desk.Empty")), TEXT("桌案查探  ·  已无遗留物件"));
+			}
 		}
 		else
 		{

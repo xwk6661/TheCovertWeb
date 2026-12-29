@@ -121,6 +121,7 @@ bool ACWCharacter::TryBindEnhancedInput(UInputComponent* PlayerInputComponent)
 	BindTriggered(Config->IA_ToggleInventory, &ACWCharacter::OnToggleInventory);
 	BindTriggered(Config->IA_ToggleCharacterSheet, &ACWCharacter::OnToggleCharacterSheet);
 	BindTriggered(Config->IA_ToggleJournal, &ACWCharacter::OnToggleJournal);
+	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ACWCharacter::OnToggleMap).bExecuteWhenPaused = true;
 	BindTriggered(Config->IA_CloseMenu, &ACWCharacter::OnKeyEscape);
 	BindTriggered(Config->IA_DialogueChoice1, &ACWCharacter::OnKeyOne);
 	BindTriggered(Config->IA_DialogueChoice2, &ACWCharacter::OnKeyTwo);
@@ -203,6 +204,7 @@ void ACWCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ACWCharacter::OnToggleInventory).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::K, IE_Pressed, this, &ACWCharacter::OnToggleCharacterSheet).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::J, IE_Pressed, this, &ACWCharacter::OnToggleJournal).bExecuteWhenPaused = true;
+	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ACWCharacter::OnToggleMap).bExecuteWhenPaused = true;
 	PlayerInputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ACWCharacter::OnToggleInventory).bExecuteWhenPaused = true;
 
 	// 对话通道数字键快速选择 (1~6，匹配 WBP_CWDialoguePanel 6 槽位)
@@ -579,6 +581,14 @@ void ACWCharacter::OnKeyEscape()
 		}
 		else if (AIHUD->IsPauseMenuOpen())
 		{
+			if (AIHUD->bDeathScreenMode)
+			{
+				if (AIHUD->PauseSubMenuMode != ECWPauseSubMenuMode::Main)
+				{
+					AIHUD->BackToPauseMainMenu();
+				}
+				return;
+			}
 			AIHUD->ClosePauseMenu();
 			UE_LOG(LogCW, Log, TEXT("[Player] Key [Escape] closed pause menu."));
 		}
@@ -645,6 +655,17 @@ void ACWCharacter::OnToggleJournal()
 	}
 }
 
+void ACWCharacter::OnToggleMap()
+{
+	if (IsDead()) return;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	ACWHUD* AIHUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+	if (AIHUD)
+	{
+		AIHUD->ToggleMap();
+	}
+}
+
 void ACWCharacter::OnToggleCausalTelemetry()
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
@@ -658,6 +679,17 @@ void ACWCharacter::OnToggleCausalTelemetry()
 
 void ACWCharacter::QuickSaveGame()
 {
+	if (IsDead())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			{
+				HUD->ShowNotification(TEXT("阵亡状态下无法保存进度。"), FLinearColor(1.0f, 0.45f, 0.25f), 2.5f);
+			}
+		}
+		return;
+	}
 	if (UCWSaveManager* SaveMgr = UCWSaveManager::Get(this))
 	{
 		SaveMgr->QuickSave();

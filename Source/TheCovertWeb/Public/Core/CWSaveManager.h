@@ -329,6 +329,9 @@ public:
 	/** @brief 快速读取指定文件的 Header 元数据块 */
 	bool ReadSaveHeader(const FString& FilePath, FCWSaveSlotMetadata& OutMeta);
 
+	/** @brief 检查存档槽位是否与当前激活内容包兼容且未损坏 */
+	bool IsSlotCompatibleWithCurrentWorld(const FCWSaveSlotMetadata& Meta) const;
+
 	/**
 	 * @brief 保存游戏到指定槽位（包含原子写入保护与校验和）
 	 * @param SlotName 槽位代号

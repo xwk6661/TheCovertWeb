@@ -568,10 +568,6 @@ void UCWAICombatTactics::TriggerSuspiciousInvestigation(ACWAIController* AI, con
 	{
 		AI->EmitBark(OptionalBark);
 	}
-	else if (AI->AIDataAsset)
-	{
-		AI->EmitBark(AI->AIDataAsset->GetRandomSuspiciousBark());
-	}
 
 	AI->EvaluateActivePackage();
 }

@@ -36,10 +36,17 @@ void UCWHUDCharacterSheetOverlay::ToggleCharacterSheet(ACWHUD* HUD)
 
 void UCWHUDCharacterSheetOverlay::OpenCharacterSheet(ACWHUD* HUD)
 {
-	// 对话交涉期间禁止切换至角色档案，避免打断当前对话上下文
+	// 对话交涉或阵亡期间禁止切换至角色档案，避免打断当前对话上下文
 	if (!HUD || HUD->bIsDialogueActive)
 	{
 		return;
+	}
+	if (const APlayerController* PC = HUD->GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
 	}
 
 	// 互斥收口：先关闭其它所有已打开模态，再激活角色档案标志

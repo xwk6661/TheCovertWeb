@@ -55,6 +55,10 @@ namespace
 
 	FString FormatLeadSourceTag(const FCWPlayerKnowledgeEntry& Entry, const UCWContentRegistrySubsystem* Reg)
 	{
+		if (Entry.FactKey.ToString().StartsWith(TEXT("LeadCommit.")))
+		{
+			return TEXT("[交涉] ");
+		}
 		if (Entry.SourceType == ECWBeliefSource::HeardFromNPC && !Entry.SourceEntityID.IsNone())
 		{
 			const FString Speaker = Reg
@@ -69,46 +73,101 @@ namespace
 		return TEXT("[线索] ");
 	}
 
-	bool IsKnowledgeRelevantToQuest(
+	FString SanitizeMetaPlayerWord(FString Text)
+	{
+		Text.ReplaceInline(TEXT("委托玩家"), TEXT("委托你"));
+		Text.ReplaceInline(TEXT("向玩家"), TEXT("向你"));
+		Text.ReplaceInline(TEXT("给玩家"), TEXT("给你"));
+		Text.ReplaceInline(TEXT("玩家"), TEXT("你"));
+		return Text;
+	}
+
+	int32 ScoreUnscopedKnowledgeForQuest(
 		const FCWPlayerKnowledgeEntry& Entry,
-		FName QuestID,
 		const FCWContentQuestFrameSpec* Frame,
 		const UCWContentRegistrySubsystem* Reg)
 	{
-		if (Entry.FactKey.ToString().Contains(QuestID.ToString()))
-		{
-			return true;
-		}
-		if (Entry.AnchorEntityIDs.Contains(QuestID))
-		{
-			return true;
-		}
 		if (!Frame)
 		{
-			return false;
+			return 0;
 		}
+		int32 Score = 0;
 		for (const FName& AnchorID : Entry.AnchorEntityIDs)
 		{
-			if (Frame->InvolvedNPCs.Contains(AnchorID) ||
-				Frame->RequiredBeneficiaryNPCs.Contains(AnchorID) ||
-				Frame->KeyItemTags.Contains(AnchorID) ||
-				Frame->KeyZones.Contains(AnchorID))
+			if (Frame->KeyItemTags.Contains(AnchorID))
 			{
-				return true;
+				Score += 50;
 			}
-			if (Reg && AnchorID.ToString().StartsWith(TEXT("Item_")))
+			else if (Reg && AnchorID.ToString().StartsWith(TEXT("Item_")))
 			{
 				for (const FName& KeyTag : Frame->KeyItemTags)
 				{
 					if (!KeyTag.ToString().StartsWith(TEXT("Item_")) &&
 						Reg->ItemHasCausalTag(AnchorID, KeyTag.ToString()))
 					{
-						return true;
+						Score += 40;
+						break;
 					}
 				}
 			}
+			if (Frame->RequiredBeneficiaryNPCs.Contains(AnchorID))
+			{
+				Score += 20;
+			}
+			if (Frame->KeyZones.Contains(AnchorID))
+			{
+				Score += 15;
+			}
+			if (Frame->InvolvedNPCs.Contains(AnchorID))
+			{
+				Score += 10;
+			}
 		}
-		return false;
+		return Score;
+	}
+
+	bool IsKnowledgeRelevantToQuest(
+		const FCWPlayerKnowledgeEntry& Entry,
+		FName QuestID,
+		const TArray<FCWQuestRuntimeState>& VisibleQuests,
+		const UCWQuestWebSubsystem* QuestWeb,
+		const UCWContentRegistrySubsystem* Reg)
+	{
+		// 1. Explicit quest ID anchor / FactKey prefix takes strict priority (zero cross-quest bleed).
+		const FString FactKeyStr = Entry.FactKey.ToString();
+		bool bHasAnyExplicitQuest = false;
+		bool bMatchesThisQuest = false;
+		for (const FCWQuestRuntimeState& Q : VisibleQuests)
+		{
+			const FString QStr = Q.QuestID.ToString();
+			if (Entry.AnchorEntityIDs.Contains(Q.QuestID) || FactKeyStr.Contains(QStr))
+			{
+				bHasAnyExplicitQuest = true;
+				if (Q.QuestID == QuestID)
+				{
+					bMatchesThisQuest = true;
+				}
+			}
+		}
+		if (bHasAnyExplicitQuest)
+		{
+			return bMatchesThisQuest;
+		}
+
+		// 2. Legacy unscoped leads: assign strictly to the single highest-scoring visible quest.
+		FName BestQuestID = NAME_None;
+		int32 BestScore = 0;
+		for (const FCWQuestRuntimeState& Q : VisibleQuests)
+		{
+			const FCWContentQuestFrameSpec* QFrame = QuestWeb ? QuestWeb->FindQuestFrameSpec(Q.QuestID) : nullptr;
+			const int32 Score = ScoreUnscopedKnowledgeForQuest(Entry, QFrame, Reg);
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				BestQuestID = Q.QuestID;
+			}
+		}
+		return BestScore > 0 && BestQuestID == QuestID;
 	}
 }
 
@@ -182,7 +241,7 @@ void UCWQuestLogController::BuildViewModel(
 	const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(World);
 	const UCWWorldState* WS = GameMode->WorldState;
 
-	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetAllQuestsSnapshot(WS);
+	const TArray<FCWQuestRuntimeState> Quests = QuestWeb->GetVisibleQuestsSnapshot(WS);
 	OutModel.bShowEmpty = Quests.Num() == 0;
 	OutModel.StatusText = FText::FromString(FString::Printf(TEXT("共 %d 项任务"), Quests.Num()));
 
@@ -231,7 +290,7 @@ void UCWQuestLogController::BuildViewModel(
 		TArray<const FCWPlayerKnowledgeEntry*> SortedLeads;
 		for (const TPair<FName, FCWPlayerKnowledgeEntry>& KVP : WS->GetPlayerKnowledge().Entries)
 		{
-			if (IsKnowledgeRelevantToQuest(KVP.Value, Quest.QuestID, Frame, Reg))
+			if (IsKnowledgeRelevantToQuest(KVP.Value, Quest.QuestID, Quests, QuestWeb, Reg))
 			{
 				SortedLeads.Add(&KVP.Value);
 			}
@@ -245,16 +304,17 @@ void UCWQuestLogController::BuildViewModel(
 		{
 			if (!Lead || Lead->Summary.IsEmpty()) { continue; }
 			const FString SrcTag = FormatLeadSourceTag(*Lead, Reg);
+			const FString CleanSummary = SanitizeMetaPlayerWord(Lead->Summary);
 			switch (Lead->State)
 			{
 			case ECWPlayerKnowledgeState::Active:
-				AddUniqueLine(ActiveLines, FString::Printf(TEXT("• %s%s"), *SrcTag, *Lead->Summary));
+				AddUniqueLine(ActiveLines, FString::Printf(TEXT("• %s%s"), *SrcTag, *CleanSummary));
 				break;
 			case ECWPlayerKnowledgeState::Resolved:
-				AddUniqueLine(ResolvedLines, FString::Printf(TEXT("✓ %s%s"), *SrcTag, *Lead->Summary));
+				AddUniqueLine(ResolvedLines, FString::Printf(TEXT("✓ %s%s"), *SrcTag, *CleanSummary));
 				break;
 			case ECWPlayerKnowledgeState::Invalidated:
-				AddUniqueLine(InvalidatedLines, FString::Printf(TEXT("✕ %s%s（已失效）"), *SrcTag, *Lead->Summary));
+				AddUniqueLine(InvalidatedLines, FString::Printf(TEXT("✕ %s%s（已失效）"), *SrcTag, *CleanSummary));
 				break;
 			}
 		}

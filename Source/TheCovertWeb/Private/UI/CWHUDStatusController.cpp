@@ -130,7 +130,9 @@ void UCWHUDStatusController::BuildCompass(
 	static const TCHAR* HeadingFallbacks[] = {
 		TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW")
 	};
-	static const float HeadingAngles[] = { 0.0f, 45.0f, 90.0f, 135.0f, 180.0f, -135.0f, -90.0f, -45.0f };
+	// World convention for L_BlackRiverTrade: +Y = North, -Y = South, +X = East, -X = West
+	// (Note: UE left-handed frame mirrors E/W turns relative to +X=North; HeadingAngles use NorthYawDeg - Offset per D2 Option A.)
+	static const float BaseHeadingOffsets[] = { 0.0f, 45.0f, 90.0f, 135.0f, 180.0f, -135.0f, -90.0f, -45.0f };
 	static const bool HeadingMajor[] = { true, false, true, false, true, false, true, false };
 
 	const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(HUD);
@@ -140,13 +142,18 @@ void UCWHUDStatusController::BuildCompass(
 	const FName CurrentPackID = Registry ? Registry->GetActivePackID() : NAME_None;
 	if (CachedHeadings.Num() != 8 || CachedRegistry.Get() != Registry || CachedPackID != CurrentPackID)
 	{
+		const float NorthYawDeg = FCString::Atof(*UCWContentRegistrySubsystem::ResolveMetadataString(
+			HUD, FName(TEXT("HUD.Compass.NorthYawDeg")), TEXT("0")));
+		const bool bClockwiseMirror = !FMath::IsNearlyZero(NorthYawDeg);
 		CachedHeadings.Reset(8);
 		for (int32 Index = 0; Index < 8; ++Index)
 		{
 			FHeadingDef Def;
 			Def.Label = FText::FromString(UCWContentRegistrySubsystem::ResolveMetadataString(
 				HUD, FName(HeadingKeys[Index]), HeadingFallbacks[Index]));
-			Def.Angle = HeadingAngles[Index];
+			Def.Angle = FRotator::NormalizeAxis(bClockwiseMirror
+				? (NorthYawDeg - BaseHeadingOffsets[Index])
+				: (NorthYawDeg + BaseHeadingOffsets[Index]));
 			Def.bMajor = HeadingMajor[Index];
 			Def.bIsNorth = Index == 0;
 			CachedHeadings.Add(Def);
@@ -241,7 +248,8 @@ void UCWHUDStatusController::BuildPrompt(
 	UCWInteractionComponent* InteractComp = Pawn
 		? Pawn->FindComponentByClass<UCWInteractionComponent>()
 		: nullptr;
-	if (!InteractComp)
+	const ACWCharacter* PlayerChar = Cast<ACWCharacter>(Pawn);
+	if (!InteractComp || !PlayerChar || PlayerChar->IsDead())
 	{
 		return;
 	}
@@ -301,8 +309,7 @@ void UCWHUDStatusController::BuildPrompt(
 		}
 		else
 		{
-			ACWCharacter* PlayerChar = Cast<ACWCharacter>(Pawn);
-			const bool bStealthBehind = PlayerChar && PlayerChar->IsInStealthMode()
+			const bool bStealthBehind = PlayerChar->IsInStealthMode()
 				&& InteractComp->IsBehindActor(NPC);
 			if (bStealthBehind)
 			{
@@ -620,7 +627,7 @@ void UCWHUDStatusController::BuildSituation(
 
 	if (bUseQuestStrip && QuestWeb && GameMode && GameMode->WorldState)
 	{
-		const TArray<FCWQuestRuntimeState> AllQuests = QuestWeb->GetAllQuestsSnapshot(GameMode->WorldState);
+		const TArray<FCWQuestRuntimeState> AllQuests = QuestWeb->GetVisibleQuestsSnapshot(GameMode->WorldState);
 		int32 ShownCount = 0;
 		for (const FCWQuestRuntimeState& Quest : AllQuests)
 		{
@@ -634,9 +641,7 @@ void UCWHUDStatusController::BuildSituation(
 				? CWUITheme::VitalAP : CWUITheme::GoldTitle;
 			AddLine(FString::Printf(TEXT("◆ %s · %s"), *Title, *LifeLabel), HeaderCol);
 
-			FString BestObj = Quest.Lifecycle == ECWQuestLifecycle::Resolved
-				? TEXT("此事已告一段落")
-				: TEXT("四处打听，寻找新的线索");
+			FString BestObj = QuestWeb->GetQuestCurrentObjectiveText(Quest);
 			FString BestPrefix = Quest.Lifecycle == ECWQuestLifecycle::Resolved ? TEXT("✓ ") : TEXT("• ");
 			FLinearColor ObjCol = Quest.Lifecycle == ECWQuestLifecycle::Resolved
 				? CWUITheme::VitalAP : CWUITheme::CyanAccent;

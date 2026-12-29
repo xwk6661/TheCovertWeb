@@ -44,10 +44,12 @@ void UCWInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 void UCWInteractionComponent::UpdateFocusedTargets()
 {
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	if (!OwnerPawn)
+	const ACWCharacter* OwnerChar = Cast<ACWCharacter>(OwnerPawn);
+	if (!OwnerPawn || (OwnerChar && OwnerChar->IsDead()))
 	{
 		FocusedItem = nullptr;
 		FocusedNPC = nullptr;
+		FocusedInteractable = nullptr;
 		return;
 	}
 
@@ -399,6 +401,10 @@ ACWInteractableActor* UCWInteractionComponent::FindBestInteractableActor(
 
 bool UCWInteractionComponent::TryInteract()
 {
+	if (const ACWCharacter* OwnerChar = Cast<ACWCharacter>(GetOwner()); OwnerChar && OwnerChar->IsDead())
+	{
+		return false;
+	}
 	if (FocusedInteractable)
 	{
 		return InteractWithInteractable(FocusedInteractable);
@@ -422,8 +428,18 @@ bool UCWInteractionComponent::InteractWithInteractable(ACWInteractableActor* Int
 	}
 
 	ACWCharacter* Interactor = Cast<ACWCharacter>(GetOwner());
-	if (!Interactor)
+	if (!Interactor || Interactor->IsDead())
 	{
+		return false;
+	}
+
+	const float MaxDist = InteractableActor->GetMaxInteractDistanceCm();
+	if (FVector::Dist2D(Interactor->GetActorLocation(), InteractableActor->GetActorLocation()) > MaxDist)
+	{
+		UE_LOG(LogCW, Log, TEXT("[Interaction] 拒绝远距离交互 %s (%.0fcm > %.0fcm)"),
+			*InteractableActor->InteractableID.ToString(),
+			FVector::Dist2D(Interactor->GetActorLocation(), InteractableActor->GetActorLocation()),
+			MaxDist);
 		return false;
 	}
 
@@ -433,6 +449,10 @@ bool UCWInteractionComponent::InteractWithInteractable(ACWInteractableActor* Int
 bool UCWInteractionComponent::InteractWithItem(ACWItemActor* ItemActor)
 {
 	if (!ItemActor)
+	{
+		return false;
+	}
+	if (const ACWCharacter* OwnerChar = Cast<ACWCharacter>(GetOwner()); OwnerChar && OwnerChar->IsDead())
 	{
 		return false;
 	}
@@ -562,7 +582,8 @@ bool UCWInteractionComponent::InteractWithNPC(ACWNPCCharacter* NPCActor)
 	}
 
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	if (!OwnerPawn)
+	const ACWCharacter* OwnerChar = Cast<ACWCharacter>(OwnerPawn);
+	if (!OwnerPawn || (OwnerChar && OwnerChar->IsDead()))
 	{
 		return false;
 	}

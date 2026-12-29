@@ -217,6 +217,12 @@ struct THECOVERTWEB_API FCWDynamicInteractionHook
 	int32 SkillCheckDC = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quest|Hook")
+	TArray<FName> BonusFactIDs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quest|Hook")
+	int32 EvidenceBonusPerFact = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quest|Hook")
 	FName RequiredItemOrFactID = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quest|Hook")

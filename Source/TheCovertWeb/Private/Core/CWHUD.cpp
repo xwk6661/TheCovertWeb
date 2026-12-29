@@ -119,6 +119,7 @@ void ACWHUD::CloseAllModalStates()
 	bIsTradeActive = false;
 	bIsPickpocketActive = false;
 	bIsPauseMenuActive = false;
+	bDeathScreenMode = false;
 	bIsReadingDocument = false;
 	CurrentDialogueNPC = nullptr;
 	CurrentDialogueInteractable = nullptr;
@@ -511,6 +512,13 @@ void ACWHUD::CloseCharacterSheet()
 
 void ACWHUD::OpenDocumentReader(const FText& InTitle, const FText& InBody)
 {
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return;
+		}
+	}
 	UCWHUDInventoryOverlay::OpenDocumentReader(this, InTitle, InBody);
 }
 
@@ -539,6 +547,13 @@ bool ACWHUD::OpenTrade(ACWNPCCharacter* InMerchantNPC)
 	if (!InMerchantNPC)
 	{
 		return false;
+	}
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()); PlayerChar && PlayerChar->IsDead())
+		{
+			return false;
+		}
 	}
 	const UCWProjectSettings* Settings = UCWProjectSettings::Get();
 	if (!Settings || !Settings->ResolveTradeWidgetClass())
@@ -611,6 +626,11 @@ void ACWHUD::LootAllItems()
 void ACWHUD::OpenPauseMenu()
 {
 	UCWHUDPauseOverlay::OpenPauseMenu(this);
+}
+
+void ACWHUD::OpenDeathMenu()
+{
+	UCWHUDPauseOverlay::OpenDeathMenu(this);
 }
 
 void ACWHUD::ClosePauseMenu()

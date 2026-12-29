@@ -369,6 +369,12 @@ struct THECOVERTWEB_API FCWContentTerritoryRuleSpec
 	FName RequiredInventoryPassItemID = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|AI")
+	TArray<FName> AdditionalPassItemIDs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|AI")
+	bool bAllowPeacefulArrestPrompt = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentPack|AI")
 	float WarningGraceSeconds = 4.0f;
 };
 

@@ -16,6 +16,7 @@ class THECOVERTWEB_API UCWHUDPauseOverlay : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 public:
 	static void OpenPauseMenu(ACWHUD* HUD);
+	static void OpenDeathMenu(ACWHUD* HUD);
 	static void ClosePauseMenu(ACWHUD* HUD);
 	static void TogglePauseMenu(ACWHUD* HUD);
 	static void OpenSaveGameBrowser(ACWHUD* HUD);

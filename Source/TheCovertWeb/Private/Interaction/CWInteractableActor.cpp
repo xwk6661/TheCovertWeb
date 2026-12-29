@@ -392,12 +392,79 @@ bool ACWInteractableActor::CanStealthBypass(const ACWCharacter* Interactor, cons
 	return true;
 }
 
+bool ACWInteractableActor::CanLockpickContainer(const ACWCharacter* Interactor, const UCWWorldSimulation* Sim, FString& OutFailReason) const
+{
+	if (!bAllowLockpickItem || !Sim || !HasPlayerLockpickTool(Sim->AuthoritativeState))
+	{
+		OutFailReason = FString::Printf(TEXT("宝箱上锁，需要【%s】或开锁工具！"),
+			*FCWItemUtils::GetItemDisplayName(RequiredKeyID).ToString());
+		return false;
+	}
+	if (!Interactor)
+	{
+		return true;
+	}
+	if (Interactor->IsDead())
+	{
+		OutFailReason = TEXT("阵亡状态下无法撬锁。");
+		return false;
+	}
+	const float Dist2D = FVector::Dist2D(Interactor->GetActorLocation(), GetActorLocation());
+	if (Dist2D > MaxLockpickDistanceCm)
+	{
+		OutFailReason = FString::Printf(TEXT("距离过远（%.0fcm > %.0fcm），请先靠近再撬锁。"), Dist2D, MaxLockpickDistanceCm);
+		return false;
+	}
+	if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		const UCWContentRegistrySubsystem* Reg = UCWContentRegistrySubsystem::Get(this);
+		const FCWContentFactionSpec* OwnerFaction = (Reg && !ContainedItemOwnerID.IsNone())
+			? Reg->FindFactionOfEntity(ContainedItemOwnerID)
+			: nullptr;
+		TArray<ACWNPCCharacter*> NearbyNPCs;
+		Spatial->QueryNPCsInRadius(GetActorLocation(), 1200.0f, NearbyNPCs, true);
+		for (const ACWNPCCharacter* NPC : NearbyNPCs)
+		{
+			if (!NPC || NPC->IsDead()) { continue; }
+			if (NPC->IsCombatActive())
+			{
+				OutFailReason = TEXT("正处于交战状态，无法撬锁！");
+				return false;
+			}
+			const bool bIsOwner = (!ContainedItemOwnerID.IsNone() && NPC->NPCID == ContainedItemOwnerID);
+			const bool bSameFaction = (OwnerFaction && Reg && Reg->FindFactionOfEntity(NPC->NPCID) == OwnerFaction);
+			const bool bIsAuth = UCWContentRegistrySubsystem::IsAuthorityNPC(NPC);
+			if ((bIsOwner || bSameFaction || bIsAuth) && NPC->CanSeeActor(Interactor))
+			{
+				OutFailReason = TEXT("对方正盯着你（已暴露），无法当众撬锁！请潜行避开视线或引开守卫。");
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool ACWInteractableActor::CanInteract(ACWCharacter* Interactor, FString& OutFailReason) const
 {
 	if (!bIsActive)
 	{
 		OutFailReason = TEXT("当前对象不可交互");
 		return false;
+	}
+	if (Interactor && Interactor->IsDead())
+	{
+		OutFailReason = TEXT("阵亡状态下无法交互");
+		return false;
+	}
+	if (Interactor)
+	{
+		const float Dist2D = FVector::Dist2D(Interactor->GetActorLocation(), GetActorLocation());
+		const float MaxDist = GetMaxInteractDistanceCm();
+		if (Dist2D > MaxDist)
+		{
+			OutFailReason = FString::Printf(TEXT("距离过远（%.0fcm > %.0fcm），请先靠近。"), Dist2D, MaxDist);
+			return false;
+		}
 	}
 
 	if (IsContainerLikeType())
@@ -446,13 +513,12 @@ bool ACWInteractableActor::CanInteract(ACWCharacter* Interactor, FString& OutFai
 	{
 		if (const UCWWorldSimulation* Sim = ResolveWorldSimulation())
 		{
-			const bool bHasLockpick = bAllowLockpickItem && HasPlayerLockpickTool(Sim->AuthoritativeState);
-			if (!HasRequiredKey(Sim) && !bHasLockpick)
+			const bool bKeyIsLockpickTool = (bAllowLockpickItem && RequiredKeyID == FName(TEXT("Item_LockpickSet")));
+			if (!bKeyIsLockpickTool && HasRequiredKey(Sim))
 			{
-				OutFailReason = FString::Printf(TEXT("宝箱上锁，需要【%s】或开锁工具！"),
-					*FCWItemUtils::GetItemDisplayName(RequiredKeyID).ToString());
-				return false;
+				return true;
 			}
+			return CanLockpickContainer(Interactor, Sim, OutFailReason);
 		}
 	}
 
@@ -683,6 +749,15 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 			}
 			else if (bAllowLockpickItem && HasPlayerLockpickTool(Sim->AuthoritativeState))
 			{
+				FString LockpickFailReason;
+				if (!CanLockpickContainer(Interactor, Sim, LockpickFailReason))
+				{
+					if (AIHUD)
+					{
+						AIHUD->ShowNotification(LockpickFailReason, FLinearColor(1.0f, 0.45f, 0.25f), 3.2f);
+					}
+					return false;
+				}
 				bIsLocked = false;
 				UCWPreemptiveFactTracker::CaptureBreakInFact(Sim, InteractableID, DisplayName);
 				if (Interactor->SpecialStats)

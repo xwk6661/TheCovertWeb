@@ -69,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_act.add_argument("--text-only", action="store_true", help="仅输出简短文字局势以进一步省上下文")
 
     p_shots = sub.add_parser("screenshots", help="列出本轮留存的关键节点截图清单")
-    p_shots.add_argument("--trigger", default="", help="按触发类型过滤（zone_or_landmark / stuck_or_path_anomaly / ui_panel_opened / major_state_change）")
+    p_shots.add_argument("--trigger", default="", help="按触发类型过滤（zone_or_landmark / stuck_or_path_anomaly / ui_panel_opened / major_state_change / walk_random_view）")
 
     p_rec = sub.add_parser("record-issue", help="记录一条确认的 P0/P1 玩法或地编问题")
     p_rec.add_argument("--severity", choices=("P0", "P1"), default="P1")
@@ -93,13 +93,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "status":
         ready = bridge.get_ready_info() if hasattr(bridge, "get_ready_info") else bridge.wait_until_ready(1.0)
         latest = bridge.read_latest_state()
+        ended = None
+        if hasattr(bridge, "ended_path") and bridge.ended_path.exists():
+            try:
+                ended = json.loads(bridge.ended_path.read_text(encoding="utf-8-sig"))
+            except (OSError, json.JSONDecodeError):
+                ended = None
         same_session = bool(ready and latest and ready.get("session_id") == latest.get("session_id"))
         pid_alive = True if args.mock else is_pid_alive((ready or {}).get("pid"))
-        connected = bool(same_session and pid_alive)
+        connected = bool(same_session and pid_alive and not (latest and latest.get("session_ended")))
         _print_json(
             {
                 "connected": connected,
                 "pid_alive": pid_alive,
+                "session_ended": bool((latest and latest.get("session_ended")) or ended),
+                "ended_info": ended,
                 "bridge_dir": str(bridge_dir),
                 "ready_info": ready,
                 "latest_seq": latest.get("seq") if latest else None,

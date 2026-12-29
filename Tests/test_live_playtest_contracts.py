@@ -55,14 +55,21 @@ def test_live_playtest_cpp_contracts() -> None:
     ):
         assert required_symbol in impl, f"missing real gameplay integration: {required_symbol}"
 
-    # All 4 key screenshot triggers
+    # All 5 screenshot triggers (4 key nodes + random mid-walk viewpoint sampling)
     for trigger in (
         "zone_or_landmark",
         "stuck_or_path_anomaly",
         "ui_panel_opened",
         "major_state_change",
+        "walk_random_view",
     ):
         assert trigger in impl, f"missing screenshot trigger: {trigger}"
+    assert "WalkScreenshotRng" in header and "MaybeQueueWalkViewScreenshot" in impl
+    assert "bAllowMultiplePerStep" in header and "camera_rotation" in impl
+    assert "walk_random_view" in _read("Scripts/playtest/visual_inspector.py")
+    assert "walk_random_view" in _read("Scripts/playtest/AGENT_PROMPT.md")
+    assert "ExitingAfterDeath" in header and "CheckAndTriggerDeathShutdown" in impl
+    assert "session_ended.json" in impl and "player_dead" in impl and "UKismetSystemLibrary::QuitGame" in impl
 
     # Strict 1:1 parity between C++ handled actions and Python FIXED_PLAYER_ACTIONS
     cpp_actions = set(re.findall(r'Action == TEXT\("([^"]+)"\)', impl))
@@ -175,6 +182,43 @@ def test_bridge_atomic_file_ipc_roundtrip(tmp_path: Path) -> None:
     assert result["seq"] == 1
     assert result["status"] == "ok"
     assert "河湾中转驿集" in result["text_frame"]
+
+
+def test_bridge_returns_immediately_on_player_death_session_end(tmp_path: Path) -> None:
+    bridge_dir = tmp_path / "LivePlaytest"
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+    session_id = "test_death_001"
+    bridge_client.atomic_write_json(
+        bridge_dir / "state.json",
+        {
+            "seq": 4,
+            "session_id": session_id,
+            "ok": False,
+            "session_ended": True,
+            "end_reason": "player_dead",
+            "result_message": "【试玩结束：玩家阵亡】位于 北岸领主哨卡 (0, 2100)",
+            "death_summary": {"zone_name": "北岸领主哨卡", "hp": 0, "bounty": 25},
+        },
+    )
+    bridge_client.atomic_write_json(
+        bridge_dir / "session_ended.json",
+        {
+            "protocol_version": 1,
+            "session_id": session_id,
+            "final_seq": 4,
+            "end_reason": "player_dead",
+            "result_message": "【试玩结束：玩家阵亡】位于 北岸领主哨卡 (0, 2100)",
+            "death_summary": {"zone_name": "北岸领主哨卡", "hp": 0, "bounty": 25},
+        },
+    )
+    bridge = bridge_client.LivePlaytestBridge(bridge_dir=bridge_dir, poll_interval=0.02)
+    bridge._session_id = session_id
+    res = bridge.send_action("observe", {}, timeout_seconds=1.0)
+    assert res["session_ended"] is True
+    assert res["end_reason"] == "player_dead"
+    assert res["ok"] is False
+    assert "玩家阵亡" in res["result_message"]
+    assert res["death_summary"]["bounty"] == 25
 
 
 def test_mock_playtest_end_to_end_and_outputs(tmp_path: Path) -> None:

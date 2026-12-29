@@ -157,19 +157,33 @@ if bp is None:
 root = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "TradeRoot")
 
 # --- Dual-Column FNV/Skyrim Trade Panel (1040 x 620 centered) ---
-trade_panel = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "TradePanelContainer", root.widget)
-set_center_size(trade_panel, 1040.0, 620.0)
+trade_scale = subsystem.create_and_add_widget(bp, unreal.ScaleBox, "TradeScaleBox", root.widget)
+set_fill(trade_scale)
+trade_scale.widget.set_stretch(unreal.Stretch.SCALE_TO_FIT)
+trade_scale.widget.set_stretch_direction(unreal.StretchDirection.DOWN_ONLY)
+trade_size = subsystem.create_and_add_widget(bp, unreal.SizeBox, "TradeSizeBox", trade_scale.widget)
+trade_size.widget.set_width_override(1040.0)
+trade_size.widget.set_height_override(620.0)
+trade_size.slot.set_horizontal_alignment(unreal.HorizontalAlignment.H_ALIGN_CENTER)
+trade_size.slot.set_vertical_alignment(unreal.VerticalAlignment.V_ALIGN_CENTER)
+trade_panel = subsystem.create_and_add_widget(bp, unreal.CanvasPanel, "TradePanelContainer", trade_size.widget)
+trade_panel.slot.set_horizontal_alignment(unreal.HorizontalAlignment.H_ALIGN_FILL)
+trade_panel.slot.set_vertical_alignment(unreal.VerticalAlignment.V_ALIGN_FILL)
+trade_panel.widget.set_editor_property("clipping", unreal.WidgetClipping.CLIP_TO_BOUNDS)
 trade_bg = subsystem.create_and_add_widget(bp, unreal.Image, "TradeBg", trade_panel.widget)
 set_fill(trade_bg)
 trade_bg.widget.set_brush(make_texture_brush("/Game/UI/Common/Chrome/UI_Panel_ModalGold", box=True, margin=0.25))
 
 # Header
 title_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "TradeTitleText", trade_panel.widget)
-set_pos_size(title_txt, 32.0, 22.0, 600.0, 32.0)
-style_text(title_txt.widget, "商铺交易 / 以物易物", 20, (0.96, 0.86, 0.56, 1.0))
+set_pos_size(title_txt, 32.0, 22.0, 520.0, 32.0)
+style_text(title_txt.widget, "商铺交易 / 以物易物", 19, (0.96, 0.86, 0.56, 1.0))
+title_txt.widget.set_auto_wrap_text(False)
 
 rates_txt = subsystem.create_and_add_widget(bp, unreal.TextBlock, "BarterRatesText", trade_panel.widget)
-set_pos_size(rates_txt, 640.0, 28.0, 368.0, 24.0)
+set_pos_size(rates_txt, 560.0, 29.0, 444.0, 24.0)
+rates_txt.widget.set_editor_property("clipping", unreal.WidgetClipping.CLIP_TO_BOUNDS)
+rates_txt.widget.set_auto_wrap_text(False)
 style_text(rates_txt.widget, "议价 20 · 买入倍率 1.22x · 收购倍率 0.52x", 11, (0.78, 0.80, 0.84, 1.0), justify=unreal.TextJustify.RIGHT)
 
 # Left Column: Merchant Inventory

@@ -153,7 +153,11 @@ FVector ACWNPCCharacter::GetLockOnTargetLocation() const
 
 void ACWNPCCharacter::OnPoiseBreak(AActor* Attacker)
 {
-	UE_LOG(LogCW, Log, TEXT("[NPC %s] Poise broken by %s!"), *NPCID.ToString(), Attacker ? *Attacker->GetName() : TEXT("None"));
+	const ACWNPCCharacter* AttackerNPC = Cast<ACWNPCCharacter>(Attacker);
+	const FString AttackerLabel = AttackerNPC
+		? FString::Printf(TEXT("%s(%s)"), *AttackerNPC->NPCID.ToString(), *AttackerNPC->DisplayName.ToString())
+		: (Attacker ? Attacker->GetName() : TEXT("None"));
+	UE_LOG(LogCW, Log, TEXT("[NPC %s(%s)] Poise broken by %s!"), *NPCID.ToString(), *DisplayName.ToString(), *AttackerLabel);
 	SetBodyTelegraphTint(FLinearColor::White, false);
 	TriggerBodyVisualFlash(FLinearColor(1.0f, 0.76f, 0.08f), 0.30f);
 }

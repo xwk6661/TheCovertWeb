@@ -318,16 +318,53 @@ bool UCWQuestWebSubsystem::ExecuteHookSelection(
 
 	const FName Who = InstigatorID.IsNone() ? FName(TEXT("Player")) : InstigatorID;
 
-	// 1. 可选 SPECIAL 技能检定
+	// 1. 可选 SPECIAL 技能检定（含证据加成与明确数值反馈）
 	if (!MatchedHook.RequiredSkillName.IsNone() && MatchedHook.SkillCheckDC > 0)
 	{
-		const int32 Score = CWQuestWebHelper::EvaluateSkillScore(InstigatorStats, MatchedHook.RequiredSkillName);
-		bOutSkillCheckPassed = (Score >= MatchedHook.SkillCheckDC);
+		const int32 BaseScore = CWQuestWebHelper::EvaluateSkillScore(InstigatorStats, MatchedHook.RequiredSkillName);
+		int32 EvidenceBonus = 0;
+		for (const FName& FactID : MatchedHook.BonusFactIDs)
+		{
+			if (!FactID.IsNone() && WS->HasGlobalFact(FactID))
+			{
+				EvidenceBonus += FMath::Max(0, MatchedHook.EvidenceBonusPerFact);
+			}
+		}
+		const int32 EffectiveScore = BaseScore + EvidenceBonus;
+		const FString SkillStr = MatchedHook.RequiredSkillName.ToString();
+		FString SkillCN = SkillStr;
+		if (SkillStr.Equals(TEXT("Speech"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("口才"); }
+		else if (SkillStr.Equals(TEXT("Barter"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("议价"); }
+		else if (SkillStr.Equals(TEXT("Charisma"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("魅力"); }
+		else if (SkillStr.Equals(TEXT("Strength"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("力量"); }
+		else if (SkillStr.Equals(TEXT("Intelligence"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("智力"); }
+		else if (SkillStr.Equals(TEXT("Perception"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("感知"); }
+		else if (SkillStr.Equals(TEXT("Agility"), ESearchCase::IgnoreCase)) { SkillCN = TEXT("敏捷"); }
+
+		bOutSkillCheckPassed = (EffectiveScore >= MatchedHook.SkillCheckDC);
 		EffectiveSim->RecordSkillCheckResult(HookID, Who, bOutSkillCheckPassed);
 		if (!bOutSkillCheckPassed)
 		{
-			OutReactionText = TEXT("你的说辞尚未能打动对方，或许还需要更有分量的依据或更高话术。");
+			const int32 ShortBy = MatchedHook.SkillCheckDC - EffectiveScore;
+			const FString BonusHint = (MatchedHook.BonusFactIDs.Num() > 0 && EvidenceBonus == 0)
+				? TEXT("，搜集更多账货实据可提升说服力")
+				: TEXT("");
+			OutReactionText = FString::Printf(
+				TEXT("【%s检定失败 %d/%d】你的说辞尚未能打动对方，还差 %d 点%s；或许需要更有分量的依据或提升该项能力后再试。"),
+				*SkillCN, EffectiveScore, MatchedHook.SkillCheckDC, ShortBy, *BonusHint);
 			return true;
+		}
+		if (EvidenceBonus > 0)
+		{
+			OutReactionText = FString::Printf(
+				TEXT("【%s检定成功 %d/%d（基础 %d + 证据加成 %d）】\n"),
+				*SkillCN, EffectiveScore, MatchedHook.SkillCheckDC, BaseScore, EvidenceBonus);
+		}
+		else
+		{
+			OutReactionText = FString::Printf(
+				TEXT("【%s检定成功 %d/%d】\n"),
+				*SkillCN, EffectiveScore, MatchedHook.SkillCheckDC);
 		}
 	}
 

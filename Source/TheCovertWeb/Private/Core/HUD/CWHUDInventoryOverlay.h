@@ -8,6 +8,7 @@
 
 class ACWHUD;
 class ACWNPCCharacter;
+struct FCWInventoryUseResult;
 
 /** @brief HUD 角色属性/行囊面板与文书阅读模态 */
 UCLASS()
@@ -19,6 +20,7 @@ public:
 	static void OpenInventory(ACWHUD* HUD);
 	static void DropInventoryItem(ACWHUD* HUD, int32 ItemIndex);
 	static void UseInventoryItem(ACWHUD* HUD, int32 ItemIndex);
+	static bool UseInventoryItemWithResult(ACWHUD* HUD, int32 ItemIndex, FCWInventoryUseResult& OutResult);
 	static void CloseInventory(ACWHUD* HUD);
 	static void OpenDocumentReader(ACWHUD* HUD, const FText& InTitle, const FText& InBody);
 	static void CloseDocumentReader(ACWHUD* HUD);

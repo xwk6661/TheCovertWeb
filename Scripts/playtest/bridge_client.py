@@ -113,6 +113,7 @@ class LivePlaytestBridge:
         self.ready_path = self.bridge_dir / "bridge_ready.json"
         self.command_path = self.bridge_dir / "command.json"
         self.state_path = self.bridge_dir / "state.json"
+        self.ended_path = self.bridge_dir / "session_ended.json"
         self.manifest_path = self.bridge_dir / "screenshots_manifest.jsonl"
 
     def get_ready_info(self) -> dict[str, Any] | None:
@@ -159,6 +160,33 @@ class LivePlaytestBridge:
         current = self.read_latest_state()
         if current:
             self._seq = max(self._seq, int(current.get("seq", 0)))
+            if current.get("session_ended") and (
+                not self._session_id or current.get("session_id") == self._session_id
+            ):
+                return current
+        ended = read_json_safe(self.ended_path)
+        if ended and (not self._session_id or ended.get("session_id") == self._session_id):
+            if current and current.get("session_id") == ended.get("session_id"):
+                merged = dict(current)
+                merged["session_ended"] = True
+                merged["end_reason"] = ended.get("end_reason", "player_dead")
+                if ended.get("result_message"):
+                    merged["result_message"] = ended["result_message"]
+                if ended.get("death_summary"):
+                    merged["death_summary"] = ended["death_summary"]
+                return merged
+            return {
+                "protocol_version": PROTOCOL_VERSION,
+                "session_id": ended.get("session_id", self._session_id),
+                "seq": int(ended.get("final_seq", self._seq)),
+                "action": action_name,
+                "ok": False,
+                "session_ended": True,
+                "end_reason": ended.get("end_reason", "player_dead"),
+                "result_message": ended.get("result_message", "游戏会话已结束。"),
+                "death_summary": ended.get("death_summary"),
+                "auto_screenshots": ended.get("auto_screenshots", []),
+            }
         next_seq = self._seq + 1
 
         payload = {
@@ -172,9 +200,29 @@ class LivePlaytestBridge:
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             state = read_json_safe(self.state_path)
-            if state and int(state.get("seq", -1)) >= next_seq:
-                self._seq = int(state["seq"])
+            if state and (
+                int(state.get("seq", -1)) >= next_seq
+                or (
+                    state.get("session_ended")
+                    and (not self._session_id or state.get("session_id") == self._session_id)
+                )
+            ):
+                self._seq = int(state.get("seq", self._seq))
                 return state
+            ended = read_json_safe(self.ended_path)
+            if ended and (not self._session_id or ended.get("session_id") == self._session_id):
+                return {
+                    "protocol_version": PROTOCOL_VERSION,
+                    "session_id": ended.get("session_id", self._session_id),
+                    "seq": int(ended.get("final_seq", self._seq)),
+                    "action": action_name,
+                    "ok": False,
+                    "session_ended": True,
+                    "end_reason": ended.get("end_reason", "player_dead"),
+                    "result_message": ended.get("result_message", "游戏会话已结束。"),
+                    "death_summary": ended.get("death_summary"),
+                    "auto_screenshots": ended.get("auto_screenshots", []),
+                }
             time.sleep(self.poll_interval)
 
         raise TimeoutError(

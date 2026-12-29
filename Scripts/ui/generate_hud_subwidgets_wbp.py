@@ -30,15 +30,15 @@ def generate_compass():
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
     scrim_top = sub.create_and_add_widget(bp, unreal.Image, "CompassTopBackdrop", root.widget)
-    st.set_canvas_slot(scrim_top, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 12.0), (640.0, 68.0))
+    st.set_canvas_slot(scrim_top, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 8.0), (680.0, 88.0))
     scrim_top.widget.set_brush(st.make_solid_brush((0.008, 0.011, 0.018, 0.42)))
 
     track = sub.create_and_add_widget(bp, unreal.Image, "CompassTrack", root.widget)
-    st.set_canvas_slot(track, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 32.0), (560.0, 2.0))
-    track.widget.set_brush(st.make_solid_brush((0.85, 0.78, 0.62, 0.55), (560.0, 2.0)))
+    st.set_canvas_slot(track, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 38.0), (600.0, 2.0))
+    track.widget.set_brush(st.make_solid_brush((0.85, 0.78, 0.62, 0.55), (600.0, 2.0)))
 
     ptr = sub.create_and_add_widget(bp, unreal.Image, "CompassPointer", root.widget)
-    st.set_canvas_slot(ptr, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 44.0), (18.0, 12.0))
+    st.set_canvas_slot(ptr, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 42.0), (16.0, 10.0))
     ptr.widget.set_brush(st.make_catalog_brush("UI_Compass_Pointer", tint=st.COL_GOLD))
 
     sample_ticks = [("N", -90.0, st.COL_VITAL_DANGER), ("NE", 0.0, st.COL_TEXT_PRIMARY), ("E", 90.0, st.COL_TEXT_PRIMARY)]
@@ -87,7 +87,7 @@ def generate_center_reticle():
         line.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     stealth_border = sub.create_and_add_widget(bp, unreal.Border, "StealthBorder", root.widget)
-    st.set_canvas_slot(stealth_border, (0.5, 0.5), (0.5, 0.5), (0.5, 0.0), (0.0, 42.0), auto_size=True)
+    st.set_canvas_slot(stealth_border, (0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.0, -76.0), auto_size=True)
     st.set_border_style(stealth_border.widget, None, (0.0, 0.0, 0.0, 0.0))
 
     stealth_col = sub.create_and_add_widget(bp, unreal.VerticalBox, "StealthRow", stealth_border.widget)
@@ -283,7 +283,7 @@ def generate_combat_overlay():
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
     enemy_canvas = sub.create_and_add_widget(bp, unreal.CanvasPanel, "EnemyBarCanvas", root.widget)
-    st.set_canvas_slot(enemy_canvas, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 96.0), (280.0, 40.0))
+    st.set_canvas_slot(enemy_canvas, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 126.0), (280.0, 40.0))
     enemy_canvas.widget.set_visibility(unreal.SlateVisibility.COLLAPSED)
 
     enemy_hp_bg = sub.create_and_add_widget(bp, unreal.Image, "EnemyHpBg", enemy_canvas.widget)
@@ -296,7 +296,7 @@ def generate_combat_overlay():
     enemy_hp_fill.widget.set_color_and_opacity(unreal.LinearColor(0.82, 0.22, 0.20, 0.95))
 
     enemy_text = sub.create_and_add_widget(bp, unreal.TextBlock, "EnemyText", enemy_canvas.widget)
-    st.set_canvas_slot(enemy_text, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (6.0, -16.0), (268.0, 16.0))
+    st.set_canvas_slot(enemy_text, (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (6.0, -18.0), (268.0, 16.0))
     st.style_text(enemy_text.widget, "敌对目标", 12, st.COL_TEXT_PRIMARY, outline=1)
 
     enemy_poise_bg = sub.create_and_add_widget(bp, unreal.Image, "EnemyPoiseBg", enemy_canvas.widget)
@@ -337,7 +337,7 @@ def generate_notification_stack():
     root.widget.set_visibility(unreal.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
     notify_vbox = sub.create_and_add_widget(bp, unreal.VerticalBox, "NotificationVBox", root.widget)
-    st.set_canvas_slot(notify_vbox, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 148.0), auto_size=True)
+    st.set_canvas_slot(notify_vbox, (0.5, 0.0), (0.5, 0.0), (0.5, 0.0), (0.0, 176.0), auto_size=True)
 
     for i in range(4):
         nb = sub.create_and_add_widget(bp, unreal.Border, f"NotificationBorder_{i}", notify_vbox.widget)

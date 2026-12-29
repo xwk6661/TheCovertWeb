@@ -30,7 +30,7 @@ namespace CWMicroTreeSessionDetail
 	}
 }
 
-void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID) const
+void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutChoices, FName FilterTopicID, bool bUnassignedOnly) const
 {
 	ACWNPCCharacter* NPC = CachedNPC.Get();
 	const UCWNPCCognitiveComponent* Cog = NPC ? NPC->GetCognitiveComponent() : nullptr;
@@ -46,7 +46,11 @@ void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutCh
 		{
 			continue;
 		}
-		if (!FilterTopicID.IsNone() && !Node.TopicQuestID.IsNone() && Node.TopicQuestID != FilterTopicID)
+		if (!FilterTopicID.IsNone())
+		{
+			if (Node.TopicQuestID != FilterTopicID) { continue; }
+		}
+		else if (bUnassignedOnly && !Node.TopicQuestID.IsNone())
 		{
 			continue;
 		}
@@ -65,6 +69,20 @@ void UCWDialogueSession::AppendMicroTreeChoices(TArray<FCWDialogueChoice>& OutCh
 		Opt.RequiredMinStatValue = 0; // 检定允许点击并触发成功或 0ms 预烘焙失败挽回分支
 		Opt.SkillCheckDC = Node.SkillCheckDC;
 		Opt.bIsVisited = (!bIsCommit && Node.bVisited);
+		if (bIsCommit)
+		{
+			for (const FCWMicroTreeEffect& Eff : Node.OnSuccessEffects)
+			{
+				if (Eff.Op == ECWMicroTreePrimitiveOp::TransferItem &&
+					Eff.SourceID == FName(TEXT("Player")) &&
+					!Eff.ItemOrKeyID.IsNone() &&
+					Eff.ItemOrKeyID != FName(TEXT("Item_PlayerCoins")))
+				{
+					Opt.bConsumesPlayerItem = true;
+					break;
+				}
+			}
+		}
 		Opt.Channel = (Node.SkillCheckDC > 0)
 			? ECWInteractionChannel::Channel2_AttributeCheck
 			: (bIsCommit ? ECWInteractionChannel::Channel3_EvidenceLeverage : ECWInteractionChannel::Channel1_NativeDirect);
@@ -122,9 +140,13 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 				NodeCopy.OnSuccessJournalLead.SourceEntityID.IsNone() ? NPC->NPCID : NodeCopy.OnSuccessJournalLead.SourceEntityID,
 				NodeCopy.OnSuccessJournalLead.AnchorEntityIDs,
 				ECWPlayerKnowledgeState::Active);
+			const bool bIsRumor = (NodeCopy.OnSuccessJournalLead.SourceType == ECWBeliefSource::HeardFromNPC);
+			const FString LeadToast = bIsRumor
+				? FString::Printf(TEXT("【记下传闻】%s"), *NodeCopy.OnSuccessJournalLead.Summary)
+				: FString::Printf(TEXT("【记下新线索】%s"), *NodeCopy.OnSuccessJournalLead.Summary);
 			CWMicroTreeSessionDetail::ShowSettlementToast(
 				World,
-				FString::Printf(TEXT("【记下新线索】%s"), *NodeCopy.OnSuccessJournalLead.Summary),
+				LeadToast,
 				FLinearColor(0.42f, 0.80f, 1.0f));
 		}
 		Cog->MarkMicroTreeNodeVisited(NodeCopy.NodeID);

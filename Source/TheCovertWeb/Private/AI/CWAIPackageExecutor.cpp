@@ -475,9 +475,16 @@ void UCWAIPackageExecutor::ExecuteWorkStationPackage(ACWAIController* AI, float 
 
 		if (AI->CurrentDwellTimer >= AI->CurrentDwellDuration)
 		{
-			AI->bIsDwelling = false;
 			AI->CurrentDwellTimer = 0.0f;
-			AI->ReleaseActiveSmartObjectSlot();
+			if (AI->CurrentPackage.bAutoCompleteAfterDwell)
+			{
+				AI->bIsDwelling = false;
+				AI->ReleaseActiveSmartObjectSlot();
+			}
+			else if (Registry && AI->ActiveSmartObjectReservation.IsValid())
+			{
+				Registry->RenewReservation(AI->ActiveSmartObjectReservation, 22.0f);
+			}
 		}
 	}
 }
@@ -753,7 +760,7 @@ void UCWAIPackageExecutor::TickPerceptionFeedback(ACWAIController* AI, float Del
 				bModalOpen = HUD->IsAnyModalOpen();
 			}
 		}
-		if (!bModalOpen)
+		if (!bModalOpen && !NPC->RoleTags.Contains(FName(TEXT("Role.Official"))))
 		{
 			const float NormalHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->HearingRadius : 350.0f;
 			const float StealthHearingRadius = AI->AIDataAsset ? AI->AIDataAsset->StealthHearingRadius : 75.0f;
@@ -766,7 +773,7 @@ void UCWAIPackageExecutor::TickPerceptionFeedback(ACWAIController* AI, float Del
 					bSoundHeard = true;
 				}
 			}
-			else if (DistToPlayer <= NormalHearingRadius && Player->GetVelocity().SizeSquared2D() > FMath::Square(380.0f))
+			else if (DistToPlayer <= NormalHearingRadius && Player->GetVelocity().SizeSquared2D() > FMath::Square(520.0f))
 			{
 				bSoundHeard = true;
 			}
@@ -852,17 +859,20 @@ void UCWAIPackageExecutor::ExecuteGuardZonePackage(ACWAIController* AI, float De
 	if (!AI->bReportDelivered)
 	{
 		AI->bReportDelivered = true;
-		if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+		if (AI->CurrentPackage.bEscalateZoneAlert)
 		{
-			if (GM->WorldSimulation && !AI->CurrentPackage.TargetZoneID.IsNone())
+			if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
 			{
-				GM->WorldSimulation->SetZoneFlag(AI->CurrentPackage.TargetZoneID, FName(TEXT("GateAccess")), TEXT("Locked"));
-				GM->WorldSimulation->SetZoneAlertState(AI->CurrentPackage.TargetZoneID, FName(TEXT("Zone.Guarded")));
+				if (GM->WorldSimulation && !AI->CurrentPackage.TargetZoneID.IsNone())
+				{
+					GM->WorldSimulation->SetZoneFlag(AI->CurrentPackage.TargetZoneID, FName(TEXT("GateAccess")), TEXT("Locked"));
+					GM->WorldSimulation->SetZoneAlertState(AI->CurrentPackage.TargetZoneID, FName(TEXT("Zone.Guarded")));
+				}
 			}
-		}
-		if (AI->AlertLevel == ECWAlertLevel::Normal)
-		{
-			AI->SetAlertLevel(ECWAlertLevel::Suspicious);
+			if (AI->AlertLevel == ECWAlertLevel::Normal)
+			{
+				AI->SetAlertLevel(ECWAlertLevel::Suspicious);
+			}
 		}
 		const FName GuardGesture = !AI->CurrentPackage.WorkGestureOverride.IsNone()
 			? AI->CurrentPackage.WorkGestureOverride
@@ -938,18 +948,25 @@ void UCWAIPackageExecutor::EmitBark(ACWAIController* AI, const FText& BarkText)
 	ACWNPCCharacter* NPC = AI->GetControlledNPC();
 	const FString NPCName = NPC ? NPC->DisplayName.ToString() : TEXT("NPC");
 
-	UE_LOG(LogCW, Display, TEXT("[NPC 对白台词] 【%s】: \"%s\""), *NPCName, *BarkText.ToString());
-
 	if (UWorld* World = AI->GetWorld())
 	{
-		if (APlayerController* PC = World->GetFirstPlayerController())
+		const float WorldTime = World->GetTimeSeconds();
+		APlayerController* PC = World->GetFirstPlayerController();
+		APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
+		const float DistToPlayer = (PlayerPawn && NPC) ? FVector::Dist(PlayerPawn->GetActorLocation(), NPC->GetActorLocation()) : 99999.0f;
+		if (WorldTime > 1.5f && DistToPlayer <= 1400.0f)
+		{
+			UE_LOG(LogCW, Display, TEXT("[NPC 对白台词] 【%s】: \"%s\""), *NPCName, *BarkText.ToString());
+		}
+		else
+		{
+			UE_LOG(LogCW, Log, TEXT("[NPC 对白台词] 【%s】: \"%s\""), *NPCName, *BarkText.ToString());
+		}
+
+		if (PC)
 		{
 			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
 			{
-				APawn* PlayerPawn = PC->GetPawn();
-				const float DistToPlayer = (PlayerPawn && NPC) ? FVector::Dist(PlayerPawn->GetActorLocation(), NPC->GetActorLocation()) : 99999.0f;
-				const float WorldTime = World->GetTimeSeconds();
-
 				// 在玩家可听可视范围内 (1400cm) 且非开局首帧瞬间 (t > 1.5s)，直接投射至 NPC 头顶气泡（不占用屏幕顶部通知栏）
 				if (NPC && DistToPlayer <= 1400.0f && WorldTime > 1.5f)
 				{

@@ -112,17 +112,21 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 		}
 	}
 
-	// 镜头保持在玩家身前且略高于视线，焦点放在下巴到颈肩处，让头部和肩膀完整落在底部对白栏上方
+	// 镜头保持在玩家身前且略高于视线，焦点落在颈胸处使完整头盔/头部落在底部对白栏上方
 	const float Dist2D = FVector::Dist2D(NPCLoc, PlayerLoc);
-	const float MaxBeforePlayer = FMath::Max(105.0f, Dist2D - 35.0f);
-	const float CamDist = FMath::Min(175.0f, (Dist2D > 210.0f) ? 175.0f : MaxBeforePlayer);
+	const float MaxBeforePlayer = FMath::Max(125.0f, Dist2D - 25.0f);
+	const float CamDist = FMath::Min(180.0f, (Dist2D > 210.0f) ? 180.0f : MaxBeforePlayer);
 	const float SideOffset = (Dist2D < 140.0f) ? 38.0f : 26.0f;
-	const FVector FocalPoint = HeadLoc + FVector(0.0f, 0.0f, -8.0f);
-	const FVector RightCand = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) + (PlayerRight * SideOffset);
-	const FVector LeftCand = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 6.0f) + (ToPlayer * CamDist) - (PlayerRight * SideOffset);
+	const FVector FocalPoint = HeadLoc + FVector(0.0f, 0.0f, -24.0f);
+	const FVector ElevatedOrigin = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 12.0f);
+	const FVector RightCand = ElevatedOrigin + (ToPlayer * CamDist) + (PlayerRight * SideOffset);
+	const FVector LeftCand = ElevatedOrigin + (ToPlayer * CamDist) - (PlayerRight * SideOffset);
+	const FVector NarrowRightCand = ElevatedOrigin + (ToPlayer.RotateAngleAxis(12.0f, FVector::UpVector) * CamDist);
+	const FVector ElevatedFrontCand = FVector(HeadLoc.X, HeadLoc.Y, HeadLoc.Z + 44.0f) + (ToPlayer * CamDist);
 	FVector CamWorldLoc = RightCand;
+	float ChosenFOV = 58.0f;
 
-	// 墙体与木柱球体扫掠遮挡检测（替代零半径射线），右肩被挡时自动回退左肩镜像机位
+	// 4 候选机位球体扫掠遮挡检测：优先选择距离 >= 145cm 的无遮挡机位，避免贴脸截头
 	if (UWorld* World = GetWorld())
 	{
 		FCollisionQueryParams TraceParams(TEXT("DialogueCamTrace"), false);
@@ -143,10 +147,31 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 			return FVector::Dist(FocalPoint, Candidate);
 		};
 
-		FVector SafeRight, SafeLeft;
-		const float ClearRight = EvalCandidate(RightCand, SafeRight);
-		const float ClearLeft = EvalCandidate(LeftCand, SafeLeft);
-		CamWorldLoc = (ClearLeft > ClearRight + 15.0f) ? SafeLeft : SafeRight;
+		const FVector Candidates[4] = { RightCand, LeftCand, NarrowRightCand, ElevatedFrontCand };
+		float BestDist = -1.0f;
+		FVector BestSafe = RightCand;
+		for (int32 Idx = 0; Idx < 4; ++Idx)
+		{
+			FVector SafeLoc;
+			const float ClearDist = EvalCandidate(Candidates[Idx], SafeLoc);
+			if (ClearDist >= 145.0f)
+			{
+				BestDist = ClearDist;
+				BestSafe = SafeLoc;
+				break;
+			}
+			if (ClearDist > BestDist)
+			{
+				BestDist = ClearDist;
+				BestSafe = SafeLoc;
+			}
+		}
+		if (BestDist < 145.0f)
+		{
+			BestSafe = ElevatedOrigin + (ToPlayer * 165.0f);
+			ChosenFOV = 62.0f;
+		}
+		CamWorldLoc = BestSafe;
 	}
 
 	const FRotator CamWorldRot = (FocalPoint - CamWorldLoc).Rotation();
@@ -158,16 +183,23 @@ void ACWNPCCharacter::SetupDialogueCameraForPlayer(APawn* PlayerPawn)
 		DialogueCameraComponent->SetUsingAbsoluteLocation(true);
 		DialogueCameraComponent->SetUsingAbsoluteRotation(true);
 		DialogueCameraComponent->SetWorldLocationAndRotation(CamWorldLoc, CamWorldRot);
-		DialogueCameraComponent->FieldOfView = 55.0f;
+		DialogueCameraComponent->FieldOfView = ChosenFOV;
 	}
 
 	if (APlayerController* PC = Cast<APlayerController>(PlayerPawn->GetController()))
 	{
 		PC->SetControlRotation(CamWorldRot);
 	}
+	if (ACharacter* PlayerCharBase = Cast<ACharacter>(PlayerPawn))
+	{
+		if (USkeletalMeshComponent* PMesh = PlayerCharBase->GetMesh())
+		{
+			PMesh->SetOwnerNoSee(true);
+		}
+	}
 
-	UE_LOG(LogCW, Warning, TEXT("[SetupDialogueCam] NPC=%s CamLoc=%s CamRot=%s Focal=%s"),
-		*NPCID.ToString(), *CamWorldLoc.ToString(), *CamWorldRot.ToString(), *FocalPoint.ToString());
+	UE_LOG(LogCW, Warning, TEXT("[SetupDialogueCam] NPC=%s(%s) CamLoc=%s CamRot=%s Focal=%s"),
+		*NPCID.ToString(), *DisplayName.ToString(), *CamWorldLoc.ToString(), *CamWorldRot.ToString(), *FocalPoint.ToString());
 }
 
 void ACWNPCCharacter::DispatchBehaviorPackage(ECWNPCBehaviorPackage NewPackage)
@@ -303,8 +335,8 @@ void ACWNPCCharacter::UpdateLocomotionAnimInstance()
 	{
 		MeshComp->SetAnimInstanceClass(TargetClass);
 		CurrentAppliedAnimBPClass = TargetClass;
-		UE_LOG(LogCW, Log, TEXT("[NPCCombat] NPC [%s] 移动动画蓝图已切换: %s"),
-			*GetName(), *TargetClass->GetName());
+		UE_LOG(LogCW, Log, TEXT("[NPCCombat] NPC [%s(%s)] 移动动画蓝图已切换: %s"),
+			*NPCID.ToString(), *DisplayName.ToString(), *TargetClass->GetName());
 	}
 }
 

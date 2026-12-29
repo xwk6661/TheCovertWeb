@@ -93,6 +93,7 @@ void UCWLootingController::BuildLootingViewModel(
 	OutModel.bShowEmpty = ValidIndices.Num() == 0;
 	OutModel.Rows.SetNum(FMath::Min(ValidIndices.Num(), MaxLootRows));
 
+	bool bAnyTheftRisk = false;
 	for (int32 RowIndex = 0; RowIndex < OutModel.Rows.Num(); ++RowIndex)
 	{
 		const int32 SourceIndex = ValidIndices[RowIndex];
@@ -101,14 +102,54 @@ void UCWLootingController::BuildLootingViewModel(
 		Row.bVisible = true;
 		Row.SourceIndex = SourceIndex;
 		Row.IconAssetId = CWUIKitMap::ItemIcon(Stack.ItemID);
+
+		bool bWillSteal = false;
+		bool bWitnessed = false;
+		int32 EstBounty = 0;
+		FString OwnerName;
+		UCWHUDLootingOverlay::EvaluateStackTheftRisk(
+			World, Stack, bIsInteractable, bWillSteal, bWitnessed, EstBounty, OwnerName);
+		Row.bWillSteal = bWillSteal;
+		Row.bWitnessedBountyRisk = bWitnessed;
+		Row.EstimatedBounty = EstBounty;
+		Row.OwnerID = Stack.OriginalOwnerID;
+		if (bWillSteal)
+		{
+			bAnyTheftRisk = true;
+		}
+
+		FString Suffix;
+		if (bWillSteal && !OwnerName.IsEmpty() && !Stack.OriginalOwnerID.IsNone())
+		{
+			Suffix = FString::Printf(TEXT("  [窃取·%s所有]"), *OwnerName);
+		}
+		else if (bWillSteal || Stack.bIsStolen)
+		{
+			Suffix = TEXT("  [敏感/赃物]");
+		}
+
 		Row.NameText = FText::FromString(FString::Printf(TEXT("%s  x%d%s"),
-			*FCWItemUtils::GetItemDisplayName(Stack.ItemID).ToString(), Stack.Count,
-			Stack.bIsStolen ? TEXT("  [敏感/赃物]") : TEXT("")));
+			*FCWItemUtils::GetItemDisplayName(Stack.ItemID).ToString(), Stack.Count, *Suffix));
 		Row.DetailText = FText::FromString(FString::Printf(TEXT("%.1f kg  ·  %d 币"),
 			Stack.UnitWeight * Stack.Count, Stack.UnitValue * Stack.Count));
-		Row.ActionText = FText::FromString(TEXT("拾取"));
-		Row.NameColor = Stack.bIsStolen ? CWUITheme::VitalDanger : CWUITheme::TextPrimary;
-		Row.ActionColor = CWUITheme::TextPrimary;
+		if (bWillSteal)
+		{
+			Row.ActionText = (bWitnessed && EstBounty > 0)
+				? FText::FromString(FString::Printf(TEXT("窃取 (+%d通缉)"), EstBounty))
+				: FText::FromString(TEXT("窃取 (无人目击)"));
+			Row.NameColor = CWUITheme::VitalDanger;
+			Row.ActionColor = bWitnessed ? CWUITheme::VitalDanger : CWUITheme::GoldTitle;
+		}
+		else
+		{
+			Row.ActionText = FText::FromString(TEXT("拾取"));
+			Row.NameColor = Stack.bIsStolen ? CWUITheme::VitalDanger : CWUITheme::TextPrimary;
+			Row.ActionColor = CWUITheme::TextPrimary;
+		}
+	}
+	if (bAnyTheftRisk)
+	{
+		OutModel.TitleText = FText::FromString(HeaderTitle + TEXT(" · 含他人财物"));
 	}
 }
 

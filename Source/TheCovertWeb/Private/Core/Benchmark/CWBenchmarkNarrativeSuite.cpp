@@ -164,11 +164,19 @@ bool UCWBenchmarkNarrativeSuite::RunCoreFrameworkMechanics(UCWBenchmarkRunner* R
 		return false;
 	}
 
-	FString BenchSavePath = FPaths::ProjectSavedDir() / TEXT("SaveGames/Benchmark_P1_Save.json");
-	IFileManager::Get().MakeDirectory(*(FPaths::ProjectSavedDir() / TEXT("SaveGames")), true);
+	const FString BenchSaveDir = FPaths::ProjectSavedDir() / TEXT("Benchmarks");
+	const FString BenchSavePath = BenchSaveDir / TEXT("Benchmark_P1_Save.json");
+	IFileManager::Get().MakeDirectory(*BenchSaveDir, true);
+	auto CleanupBenchSave = [&BenchSavePath]()
+	{
+		IFileManager::Get().Delete(*BenchSavePath, false, true, true);
+		IFileManager::Get().Delete(*(BenchSavePath + TEXT(".bak")), false, true, true);
+		IFileManager::Get().Delete(*(BenchSavePath + TEXT(".tmp")), false, true, true);
+	};
 	bool bFileWritten = FFileHelper::SaveStringToFile(DeltaJson, *BenchSavePath);
 	if (!bFileWritten || !FPaths::FileExists(BenchSavePath))
 	{
+		CleanupBenchSave();
 		UE_LOG(LogCW, Error, TEXT("[Suite 11] Failed: Writing DeltaSave to disk failed (%s)!"), *BenchSavePath);
 		return false;
 	}
@@ -177,6 +185,7 @@ bool UCWBenchmarkNarrativeSuite::RunCoreFrameworkMechanics(UCWBenchmarkRunner* R
 	TestSim->ResetWorldState();
 	if (TestState->GetItemCount(ContainerID, ItemID) != 0 || TestState->GetBounty(FName(TEXT("Player"))) != 0)
 	{
+		CleanupBenchSave();
 		UE_LOG(LogCW, Error, TEXT("[Suite 11] Failed: TestState ResetState failed!"));
 		return false;
 	}
@@ -185,9 +194,11 @@ bool UCWBenchmarkNarrativeSuite::RunCoreFrameworkMechanics(UCWBenchmarkRunner* R
 	bool bLoadedFile = FFileHelper::LoadFileToString(LoadedDiskJson, *BenchSavePath);
 	if (!bLoadedFile || !TestSim->ImportDeltaSave(LoadedDiskJson))
 	{
+		CleanupBenchSave();
 		UE_LOG(LogCW, Error, TEXT("[Suite 11] Failed: ImportDeltaSave from disk file failed!"));
 		return false;
 	}
+	CleanupBenchSave();
 
 	if (TestState->GetItemCount(ContainerID, ItemID) != 3 || TestState->GetBounty(FName(TEXT("Player"))) != 50)
 	{

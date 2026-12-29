@@ -167,7 +167,7 @@ bool UCWSmartObjectRegistrySubsystem::TryAcquireBestSlot(
 	OutReservation.GestureName = Chosen.GestureName;
 	OutReservation.bUseUpperBodySlot = Chosen.bUseUpperBodySlot;
 
-	UE_LOG(LogCW, Log, TEXT("[SmartObjectRegistry] %s 预约工位 %s[%s] (Tag=%s, Gesture=%s)"),
+	UE_LOG(LogCW, Verbose, TEXT("[SmartObjectRegistry] %s 预约工位 %s[%s] (Tag=%s, Gesture=%s)"),
 		*NPCID.ToString(),
 		*BestComp->SmartObjectID.ToString(),
 		*Chosen.SlotID.ToString(),

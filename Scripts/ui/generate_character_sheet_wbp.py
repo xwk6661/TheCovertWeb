@@ -116,6 +116,9 @@ def generate():
 
     attr_box = sub.create_and_add_widget(bp, unreal.VerticalBox, "AttributeListBox", left_col.widget)
     st.set_stretch(attr_box, (0.0, 0.0), (1.0, 1.0), (0.0, 392.0, 0.0, 0.0))
+    attr_pts = sub.create_and_add_widget(bp, unreal.TextBlock, "AttributePointsText", left_col.widget)
+    st.set_canvas_slot(attr_pts, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 366.0), (220.0, 22.0))
+    st.style_text(attr_pts.widget, "剩余属性点：0", 12, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
     for row_idx in range(7):
         row = sub.create_and_add_widget(bp, attr_row_cls, f"StatRow{row_idx}", attr_box.widget)
         st.set_box_slot(row.slot, padding=(0.0, 0.0, 0.0, 4.0), halign=unreal.HorizontalAlignment.H_ALIGN_FILL)
@@ -127,6 +130,9 @@ def generate():
     skill_title = sub.create_and_add_widget(bp, unreal.TextBlock, "SkillsSectionTitle", mid_col.widget)
     st.set_anchors(skill_title.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 8.0, 0.0, 26.0))
     st.style_text(skill_title.widget, "核心技能 // CORE SKILLS", 14, st.COL_TEXT_PRIMARY)
+    skill_pts = sub.create_and_add_widget(bp, unreal.TextBlock, "SkillPointsText", mid_col.widget)
+    st.set_canvas_slot(skill_pts, (1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 8.0), (220.0, 24.0))
+    st.style_text(skill_pts.widget, "剩余技能点：0", 12, st.COL_TEXT_SECONDARY, justify=unreal.TextJustify.RIGHT)
 
     skill_line = sub.create_and_add_widget(bp, unreal.Image, "SkillsHairline", mid_col.widget)
     st.set_anchors(skill_line.slot, (0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 40.0, 0.0, 1.0))

@@ -44,6 +44,10 @@ void UCWPauseMenuWidget::NativeOnInitialized()
 	{
 		QuickLoadButton->OnClicked.AddUniqueDynamic(this, &UCWPauseMenuWidget::HandleQuickLoadClicked);
 	}
+	if (RestartLevelButton)
+	{
+		RestartLevelButton->OnClicked.AddUniqueDynamic(this, &UCWPauseMenuWidget::HandleRestartLevelClicked);
+	}
 	if (QuitButton)
 	{
 		QuitButton->OnClicked.AddUniqueDynamic(this, &UCWPauseMenuWidget::HandleQuitClicked);
@@ -172,9 +176,49 @@ void UCWPauseMenuWidget::ApplyViewModel(const FCWPauseMenuViewModel& ViewModel)
 		LoadPageContainer->SetVisibility(bLoad ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
+	if (PauseTitleText && !ViewModel.TitleText.IsEmpty())
+	{
+		PauseTitleText->SetText(ViewModel.TitleText);
+		PauseTitleText->SetColorAndOpacity(FSlateColor(ViewModel.bPlayerDead
+			? FLinearColor(0.95f, 0.25f, 0.22f, 1.0f)
+			: FLinearColor(0.92f, 0.78f, 0.45f, 1.0f)));
+	}
 	if (SummaryText)
 	{
 		SummaryText->SetText(ViewModel.SummaryText);
+	}
+	const ESlateVisibility LivingBtnVis = ViewModel.bPlayerDead
+		? ESlateVisibility::Collapsed
+		: ESlateVisibility::Visible;
+	if (ResumeButton)
+	{
+		ResumeButton->SetVisibility(LivingBtnVis);
+		ResumeButton->SetIsEnabled(!ViewModel.bPlayerDead);
+	}
+	if (CharacterSheetButton)
+	{
+		CharacterSheetButton->SetVisibility(LivingBtnVis);
+		CharacterSheetButton->SetIsEnabled(!ViewModel.bPlayerDead);
+	}
+	if (InventoryButton)
+	{
+		InventoryButton->SetVisibility(LivingBtnVis);
+		InventoryButton->SetIsEnabled(!ViewModel.bPlayerDead);
+	}
+	if (SaveBrowserButton)
+	{
+		SaveBrowserButton->SetVisibility(LivingBtnVis);
+		SaveBrowserButton->SetIsEnabled(!ViewModel.bPlayerDead);
+	}
+	if (QuickSaveButton)
+	{
+		QuickSaveButton->SetVisibility(LivingBtnVis);
+		QuickSaveButton->SetIsEnabled(!ViewModel.bPlayerDead);
+	}
+	if (RestartLevelButton)
+	{
+		RestartLevelButton->SetVisibility(ViewModel.bPlayerDead ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		RestartLevelButton->SetIsEnabled(ViewModel.bPlayerDead);
 	}
 	if (SaveEmptyText)
 	{
@@ -315,6 +359,7 @@ void UCWPauseMenuWidget::HandleSaveBrowserClicked() { OnPauseMenuAction.Broadcas
 void UCWPauseMenuWidget::HandleLoadBrowserClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::OpenLoadBrowser, 0); }
 void UCWPauseMenuWidget::HandleQuickSaveClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::QuickSave, 0); }
 void UCWPauseMenuWidget::HandleQuickLoadClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::QuickLoad, 0); }
+void UCWPauseMenuWidget::HandleRestartLevelClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::RestartLevel, 0); }
 void UCWPauseMenuWidget::HandleQuitClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::Quit, 0); }
 void UCWPauseMenuWidget::HandleBackToMainClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::BackToMain, 0); }
 void UCWPauseMenuWidget::HandleNewSaveClicked() { OnPauseMenuAction.Broadcast(ECWPauseMenuAction::NewSave, 0); }

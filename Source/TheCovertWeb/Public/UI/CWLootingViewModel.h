@@ -43,6 +43,18 @@ struct FCWLootRowViewModel
 
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Looting")
 	FName IconAssetId = NAME_None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Looting")
+	bool bWillSteal = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Looting")
+	bool bWitnessedBountyRisk = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Looting")
+	int32 EstimatedBounty = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|Looting")
+	FName OwnerID = NAME_None;
 };
 
 USTRUCT(BlueprintType)

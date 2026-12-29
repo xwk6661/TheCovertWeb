@@ -27,6 +27,7 @@ void UCWHUDPauseOverlay::OpenPauseMenu(ACWHUD* HUD)
 	// 互斥关闭其他模态并重置到暂停主菜单根页
 	HUD->CloseAllModalStates();
 	HUD->bIsPauseMenuActive = true;
+	HUD->bDeathScreenMode = false;
 	HUD->PauseSubMenuMode = ECWPauseSubMenuMode::Main;
 	HUD->HoveredPauseMenuItem = -1;
 
@@ -43,9 +44,36 @@ void UCWHUDPauseOverlay::OpenPauseMenu(ACWHUD* HUD)
 	}
 }
 
-void UCWHUDPauseOverlay::ClosePauseMenu(ACWHUD* HUD)
+void UCWHUDPauseOverlay::OpenDeathMenu(ACWHUD* HUD)
 {
 	if (!HUD)
+	{
+		return;
+	}
+
+	HUD->CloseAllModalStates();
+	HUD->bIsPauseMenuActive = true;
+	HUD->bDeathScreenMode = true;
+	HUD->PauseSubMenuMode = ECWPauseSubMenuMode::Main;
+	HUD->HoveredPauseMenuItem = -1;
+	HUD->RefreshSaveSlotList();
+
+	if (APlayerController* PC = HUD->GetOwningPlayerController())
+	{
+		PC->bShowMouseCursor = true;
+		PC->bEnableClickEvents = true;
+		PC->bEnableMouseOverEvents = true;
+
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(InputMode);
+	}
+}
+
+void UCWHUDPauseOverlay::ClosePauseMenu(ACWHUD* HUD)
+{
+	if (!HUD || HUD->bDeathScreenMode)
 	{
 		return;
 	}
@@ -82,7 +110,7 @@ void UCWHUDPauseOverlay::TogglePauseMenu(ACWHUD* HUD)
 		{
 			HUD->BackToPauseMainMenu();
 		}
-		else
+		else if (!HUD->bDeathScreenMode)
 		{
 			HUD->ClosePauseMenu();
 		}
@@ -95,7 +123,7 @@ void UCWHUDPauseOverlay::TogglePauseMenu(ACWHUD* HUD)
 
 void UCWHUDPauseOverlay::OpenSaveGameBrowser(ACWHUD* HUD)
 {
-	if (!HUD)
+	if (!HUD || HUD->bDeathScreenMode)
 	{
 		return;
 	}

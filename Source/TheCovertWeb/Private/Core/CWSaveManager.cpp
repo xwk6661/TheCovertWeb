@@ -222,36 +222,72 @@ bool UCWSaveManager::ReadSaveHeader(const FString& FilePath, FCWSaveSlotMetadata
 		(*HeaderObj)->TryGetStringField(TEXT("ActiveQuestSummary"), OutMeta.ActiveQuestSummary);
 		(*HeaderObj)->TryGetStringField(TEXT("MapName"), OutMeta.MapName);
 		(*HeaderObj)->TryGetStringField(TEXT("PackID"), OutMeta.PackID);
+
+		double StoredChecksumVal = 0.0;
+		const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+		const bool bHasChecksum = (*HeaderObj)->TryGetNumberField(TEXT("Checksum"), StoredChecksumVal);
+		const bool bHasPayload = RootObject->TryGetObjectField(TEXT("Payload"), PayloadObj) && PayloadObj && (*PayloadObj).IsValid();
+		if (!bHasChecksum || !bHasPayload)
+		{
+			OutMeta.bIsCorrupted = true;
+			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 存档缺少 Checksum 或 Payload 字段: %s"), *FilePath);
+			return false;
+		}
+		FString SerializedPayload;
+		TSharedRef<TJsonWriter<>> PayloadWriter = TJsonWriterFactory<>::Create(&SerializedPayload);
+		FJsonSerializer::Serialize((*PayloadObj).ToSharedRef(), PayloadWriter);
+		const uint32 ExpectedChecksum = ComputePayloadChecksum(SerializedPayload);
+		if (ExpectedChecksum != static_cast<uint32>(StoredChecksumVal))
+		{
+			// Primary corrupt: still surface the slot if its .bak copy passes validation so LoadGame can recover it.
+			const FString BakPath = FilePath + TEXT(".bak");
+			if (!FilePath.EndsWith(TEXT(".bak")) && FPaths::FileExists(BakPath))
+			{
+				FCWSaveSlotMetadata BakMeta;
+				if (ReadSaveHeader(BakPath, BakMeta))
+				{
+					OutMeta = BakMeta;
+					OutMeta.SlotName = FPaths::GetBaseFilename(FilePath);
+					OutMeta.bIsCorrupted = false;
+					UE_LOG(LogCW, Warning, TEXT("[SaveManager] 主存档校验失败，已由有效 .bak 备份预检接管: %s"), *FilePath);
+					return true;
+				}
+			}
+			OutMeta.bIsCorrupted = true;
+			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 存档校验和不匹配 (Stored=%u Computed=%u): %s"),
+				static_cast<uint32>(StoredChecksumVal), ExpectedChecksum, *FilePath);
+			return false;
+		}
 		OutMeta.bIsCorrupted = false;
 		return true;
 	}
 
-	// 情况 B: 扁平化老版本兼容回退
+	// 情况 B: 缺少 Header/Checksum/Payload 的旧扁平文件或外部/基准残留文件；
+	// LoadGame 已强制拒绝无头/无校验和存档，此处保持契约一致。
 	OutMeta.SaveVersion = 1;
 	OutMeta.DisplayName = OutMeta.SlotName;
-	OutMeta.SaveType = OutMeta.SlotName.Contains(TEXT("Quick")) ? ECWSaveSlotType::Quick :
-		(OutMeta.SlotName.Contains(TEXT("Auto")) ? ECWSaveSlotType::Auto : ECWSaveSlotType::Manual);
+	OutMeta.bIsCorrupted = true;
+	UE_LOG(LogCW, Warning, TEXT("[SaveManager] 跳过缺少 Header/Checksum/Payload 的损坏或非标准存档: %s"), *FilePath);
+	return false;
+}
 
-	if (RootObject->HasField(TEXT("SaveTimestamp")))
+bool UCWSaveManager::IsSlotCompatibleWithCurrentWorld(const FCWSaveSlotMetadata& Meta) const
+{
+	if (Meta.bIsCorrupted)
 	{
-		OutMeta.RealTimestamp = static_cast<int64>(RootObject->GetNumberField(TEXT("SaveTimestamp")));
-		OutMeta.DateFormatted = FormatTimestamp(OutMeta.RealTimestamp);
+		return false;
 	}
-	else
+	if (!Meta.PackID.IsEmpty())
 	{
-		FDateTime ModTime = IFileManager::Get().GetTimeStamp(*FilePath);
-		OutMeta.RealTimestamp = ModTime.ToUnixTimestamp();
-		OutMeta.DateFormatted = ModTime.ToString(TEXT("%Y-%m-%d %H:%M:%S"));
+		if (const UCWContentRegistrySubsystem* Registry = UCWContentRegistrySubsystem::Get(this))
+		{
+			const FName ActivePack = Registry->GetActivePackID();
+			if (!ActivePack.IsNone() && !Meta.PackID.Equals(ActivePack.ToString(), ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
 	}
-	OutMeta.LocationName = UCWContentRegistrySubsystem::ResolveMetadataString(
-		this, FName(TEXT("Save.LocationName.Default")), TEXT("TownArea"));
-	// [R4] 角色默认名由内容包提供（各场景可差异化），缺省为 locale 中性兜底
-	OutMeta.CharacterName = UCWContentRegistrySubsystem::ResolveMetadataString(
-		this, FName(TEXT("Save.CharacterName.Default")), TEXT("Wanderer"));
-	OutMeta.CharacterLevel = 1;
-	OutMeta.Health = 100.f;
-	OutMeta.MaxHealth = 100.f;
-	OutMeta.bIsCorrupted = false;
 	return true;
 }
 
@@ -346,19 +382,45 @@ bool UCWSaveManager::QuickLoad()
 	TArray<FCWSaveSlotMetadata> Slots;
 	EnumerateSaveSlots(Slots, true);
 
-	if (Slots.Num() > 0)
+	TSet<FString> AttemptedSlots;
+	for (const FCWSaveSlotMetadata& Slot : Slots)
 	{
-		// 自动寻找并恢复时间戳最新的存档
-		return LoadGame(Slots[0].SlotName);
+		if (Slot.bIsCorrupted || !IsSlotCompatibleWithCurrentWorld(Slot))
+		{
+			continue;
+		}
+		AttemptedSlots.Add(Slot.SlotName);
+		if (LoadGame(Slot.SlotName))
+		{
+			return true;
+		}
+		UE_LOG(LogCW, Warning, TEXT("[SaveManager] QuickLoad 跳过不可用槽位: %s，继续尝试次新存档"), *Slot.SlotName);
 	}
 
-	// 保底寻找 QuickSave 槽位
-	if (FPaths::FileExists(GetSaveFilePath(TEXT("QuickSave"))))
+	if (!AttemptedSlots.Contains(TEXT("QuickSave")))
 	{
-		return LoadGame(TEXT("QuickSave"));
+		const FString QuickPath = GetSaveFilePath(TEXT("QuickSave"));
+		if (FPaths::FileExists(QuickPath) || FPaths::FileExists(QuickPath + TEXT(".bak")))
+		{
+			if (LoadGame(TEXT("QuickSave")))
+			{
+				return true;
+			}
+		}
 	}
 
 	UE_LOG(LogCW, Warning, TEXT("[SaveManager] QuickLoad 失败：未检索到任何有效可用存档"));
+	if (UWorld* World = CachedWorld.Get())
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (ACWHUD* HUD = Cast<ACWHUD>(PC->GetHUD()))
+			{
+				HUD->ShowNotification(TEXT("【系统读取】未找到可用的有效存档，可在暂停/阵亡界面重新开始本关。"),
+					FLinearColor(1.0f, 0.40f, 0.25f), 4.5f);
+			}
+		}
+	}
 	return false;
 }
 

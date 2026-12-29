@@ -71,6 +71,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|CharacterSheet", meta = (BindWidgetOptional))
 	TObjectPtr<UImage> FactionIcon = nullptr;
 
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|CharacterSheet", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> AttributePointsText = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "CW|UI|CharacterSheet", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SkillPointsText = nullptr;
+
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "CW|UI|CharacterSheet", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> Anim_OpenFade = nullptr;
 

@@ -124,6 +124,18 @@ void UCWCharacterSheetPanelWidget::ApplyViewModel(const FCWCharacterSheetViewMod
 		TraitText->SetColorAndOpacity(FSlateColor(ViewModel.TraitColor));
 	}
 	if (FooterText) { FooterText->SetText(ViewModel.FooterText); }
+	if (AttributePointsText)
+	{
+		const int32 Pts = ViewModel.Progression.UnassignedStatPoints;
+		AttributePointsText->SetText(FText::FromString(FString::Printf(TEXT("剩余属性点：%d"), Pts)));
+		AttributePointsText->SetColorAndOpacity(FSlateColor(Pts > 0 ? CWUITheme::GoldTitle : CWUITheme::TextSecondary));
+	}
+	if (SkillPointsText)
+	{
+		const int32 Pts = ViewModel.Progression.UnassignedSkillPoints;
+		SkillPointsText->SetText(FText::FromString(FString::Printf(TEXT("剩余技能点：%d"), Pts)));
+		SkillPointsText->SetColorAndOpacity(FSlateColor(Pts > 0 ? CWUITheme::GoldTitle : CWUITheme::TextSecondary));
+	}
 
 	if (UCWUIKitSubsystem* UIKit = UCWUIKitSubsystem::Get(this))
 	{

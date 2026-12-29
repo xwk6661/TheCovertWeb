@@ -41,25 +41,24 @@ void UCWDialogueSession::SyncLegacyMenuLevelFromStack()
 
 void UCWDialogueSession::PushMenuLevel(FName MenuID)
 {
-	if (MenuID.IsNone())
-	{
-		return;
-	}
+	if (MenuID.IsNone()) { return; }
 	if (MenuStack.Num() == 0 || MenuStack.Last() != MenuID)
 	{
+		CWDialogueHelper::PushMenuPromptAndRefresh(
+			MenuID, SubmenuEvidenceActionsID, CachedNPC.Get(),
+			MenuPromptStack, ActiveTopicResponseText, ActiveTopicEmotion);
 		MenuStack.Add(MenuID);
 	}
 	SyncLegacyMenuLevelFromStack();
 }
 
-bool UCWDialogueSession::PopMenuLevel()
+bool UCWDialogueSession::PopMenuLevel() { return PopMenuLevelInternal(true); }
+
+bool UCWDialogueSession::PopMenuLevelInternal(bool bRestorePrompt)
 {
-	if (MenuStack.Num() == 0)
-	{
-		CurrentMenuLevel = ECWDialogueMenuLevel::Root;
-		return false;
-	}
+	if (MenuStack.Num() == 0) { MenuPromptStack.Reset(); CurrentMenuLevel = ECWDialogueMenuLevel::Root; return false; }
 	MenuStack.Pop();
+	CWDialogueHelper::PopMenuPrompt(MenuPromptStack, bRestorePrompt, ActiveTopicResponseText, ActiveTopicEmotion);
 	SyncLegacyMenuLevelFromStack();
 	return true;
 }
@@ -77,6 +76,7 @@ void UCWDialogueSession::EnterSubmenu(ECWDialogueMenuLevel TargetLevel)
 void UCWDialogueSession::ReturnToRootMenu()
 {
 	MenuStack.Reset();
+	MenuPromptStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 }
 
@@ -104,6 +104,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	CachedPlayer = InPlayer;
 	bIsEnded = false;
 	MenuStack.Reset();
+	MenuPromptStack.Reset();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	ActiveTopicEmotion = ECWEmotion::Calm;
 	bOpeningFromColdFallback = false;
@@ -198,6 +199,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	}
 
 	TryDeliverProactiveGiftOnOpen(InNPC, StartWorld, StartGM, StartReg, OpeningLine);
+	CWDialogueHelper::RecordMetNPCFact(InNPC, StartGM);
 	ActiveTopicResponseText = OpeningLine;
 	bHasActiveTopicResponse = !ActiveTopicResponseText.IsEmpty();
 	AppendHistoryEntry(
@@ -338,6 +340,12 @@ bool UCWDialogueSession::CanChooseOption(const FCWDialogueChoice& Choice, FStrin
 				WS = GM->WorldState;
 			}
 		}
+	}
+
+	if (!Choice.ExplicitDisabledReason.IsEmpty())
+	{
+		OutDisabledReason = Choice.ExplicitDisabledReason;
+		return false;
 	}
 
 	// [v2] 0ms 客户端本地重验：目标存活断言
@@ -635,7 +643,7 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		const FName CurMenu = GetCurrentMenuID();
 		if (CurMenu == SubmenuEvidenceActionsID)
 		{
-			PopMenuLevel();
+			PopMenuLevelInternal(false);
 		}
 		else if (GM && GM->WorldState && CurMenu.ToString().StartsWith(TEXT("Topic_")))
 		{
