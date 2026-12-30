@@ -3752,8 +3752,8 @@
       "DisplayName": "封扣货箱",
       "InteractVerb": "搜索",
       "Location": [
-        2240,
-        460,
+        2320,
+        560,
         0
       ],
       "Yaw": 0,

@@ -49,6 +49,7 @@ ACWInteractableActor::ACWInteractableActor()
 	MeshComponent->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	MeshComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
 	MeshComponent->SetSimulatePhysics(false);
+	MeshComponent->CanCharacterStepUpOn = ECB_No;
 
 	GateDoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GateDoorMesh"));
 	GateDoorMesh->SetupAttachment(RootComponent);

@@ -1526,7 +1526,8 @@ def main():
         rad = math.radians(ang)
         spawn_box("6_Props_Camp", f"Campfire_Stone_{i}",
                   (1950.0 + math.cos(rad) * 112.0, 160.0 + math.sin(rad) * 112.0, 7.0),
-                  (0.30, 0.24, 0.14), "stone_dark", yaw=ang, mesh=sphere_mesh)
+                  (0.30, 0.24, 0.14), "stone_dark", yaw=ang, mesh=sphere_mesh,
+                  collision=False)
     # Split Deal benches (1.08 x 0.36 m, 41 cm tall at scale 2.5).  Only the
     # south side of the fire ring is open ground: the east-west road slab runs
     # through the yard at y 118..482 and Tent 04 fills the west side.  Bench 1
@@ -1550,7 +1551,7 @@ def main():
         spawn_crate("6_Props_Camp", f"CargoStack_{i}", cx, cy, cz, sx, sy, sz, yaw)
     spawn_barrel("6_Props_Camp", "Camp_Barrel_A", 1525.0, 545.0)
     spawn_barrel("6_Props_Camp", "Camp_Barrel_B", 1595.0, 525.0, r=0.46, h=0.82)
-    spawn_barrel("6_Props_Camp", "Camp_Barrel_C", 2420.0, 500.0, r=0.52, h=0.88)
+    spawn_barrel("6_Props_Camp", "Camp_Barrel_C", 2480.0, 560.0, r=0.52, h=0.88)
     # Street lamps: centre lamp stands south-east of the fire ring in the open
     # yard south of the check desk.  Its 58 cm base plinth (2028-2210 x,
     # -25..33 y) clears CargoStack_0 (y <= -26.9) by 2 cm and the desk roof
