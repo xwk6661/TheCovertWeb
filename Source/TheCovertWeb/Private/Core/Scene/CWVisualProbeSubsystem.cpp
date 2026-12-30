@@ -50,6 +50,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/App.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 
 void UCWVisualProbeSubsystem::RunCombatVisualProbe(ACWGameModeBase* GM)
@@ -763,6 +767,105 @@ void UCWVisualProbeSubsystem::RunBlackRiverVisualProbe(ACWGameModeBase* GM)
 	if (Camera && Camera->GetCameraComponent())
 	{
 		Camera->GetCameraComponent()->SetFieldOfView(72.0f);
+	}
+
+	// 可选数据驱动多机位探针：-cwprobejson=<json_path> 时按 JSON 数组批量抓取自定义视角，不破坏默认 14 机位探针
+	FString ProbeJsonPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("cwprobejson="), ProbeJsonPath) && !ProbeJsonPath.IsEmpty())
+	{
+		ProbeJsonPath.TrimQuotesInline();
+		if (FPaths::IsRelative(ProbeJsonPath))
+		{
+			ProbeJsonPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / ProbeJsonPath);
+		}
+		FString RawJson;
+		TArray<TSharedPtr<FJsonValue>> ShotValues;
+		if (FFileHelper::LoadFileToString(RawJson, *ProbeJsonPath))
+		{
+			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(RawJson);
+			FJsonSerializer::Deserialize(Reader, ShotValues);
+		}
+		if (ShotValues.Num() > 0)
+		{
+			if (GEngine)
+			{
+				GEngine->Exec(World, TEXT("DisableAllScreenMessages"));
+			}
+			float CurrentTime = 0.8f;
+			int32 ScheduledCount = 0;
+			for (const TSharedPtr<FJsonValue>& Val : ShotValues)
+			{
+				const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
+				if (!Obj.IsValid()) { continue; }
+				FString ShotName;
+				if (!Obj->TryGetStringField(TEXT("name"), ShotName) || ShotName.IsEmpty()) { continue; }
+				const TArray<TSharedPtr<FJsonValue>>* LocArr = nullptr;
+				if (!Obj->TryGetArrayField(TEXT("location"), LocArr) || !LocArr || LocArr->Num() < 3) { continue; }
+				const FVector CamLoc(
+					(*LocArr)[0]->AsNumber(),
+					(*LocArr)[1]->AsNumber(),
+					(*LocArr)[2]->AsNumber());
+				FRotator CamRot = FRotator::ZeroRotator;
+				const TArray<TSharedPtr<FJsonValue>>* LookArr = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* RotArr = nullptr;
+				if (Obj->TryGetArrayField(TEXT("look_at"), LookArr) && LookArr && LookArr->Num() >= 3)
+				{
+					const FVector TargetLoc(
+						(*LookArr)[0]->AsNumber(),
+						(*LookArr)[1]->AsNumber(),
+						(*LookArr)[2]->AsNumber());
+					CamRot = (TargetLoc - CamLoc).Rotation();
+				}
+				else if (Obj->TryGetArrayField(TEXT("rotation"), RotArr) && RotArr && RotArr->Num() >= 3)
+				{
+					CamRot = FRotator((*RotArr)[0]->AsNumber(), (*RotArr)[1]->AsNumber(), (*RotArr)[2]->AsNumber());
+				}
+				double Fov = 74.0;
+				Obj->TryGetNumberField(TEXT("fov"), Fov);
+				double OrthoWidth = 0.0;
+				Obj->TryGetNumberField(TEXT("ortho_width"), OrthoWidth);
+				bool bShowUI = false;
+				Obj->TryGetBoolField(TEXT("show_ui"), bShowUI);
+				bool bHidePlayer = true;
+				Obj->TryGetBoolField(TEXT("hide_player"), bHidePlayer);
+
+				ScheduleAt(CurrentTime, [WeakCam, WeakChar, AimCamera, CamLoc, CamRot, Fov, OrthoWidth, bHidePlayer]()
+				{
+					if (WeakChar.IsValid())
+					{
+						WeakChar->SetActorHiddenInGame(bHidePlayer);
+					}
+					AimCamera(WeakCam.Get(), CamLoc, CamRot, static_cast<float>(Fov));
+					if (OrthoWidth > 1.0 && WeakCam.IsValid() && WeakCam->GetCameraComponent())
+					{
+						WeakCam->GetCameraComponent()->SetProjectionMode(ECameraProjectionMode::Orthographic);
+						WeakCam->GetCameraComponent()->SetOrthoWidth(static_cast<float>(OrthoWidth));
+					}
+				});
+				ScheduleAt(CurrentTime + 0.28f, [ShotName, bShowUI]()
+				{
+					UE_LOG(LogCW, Warning, TEXT("[CustomProbe] >>> Capture: %s"), *ShotName);
+					FScreenshotRequest::RequestScreenshot(ShotName, bShowUI, false);
+				});
+				CurrentTime += 0.45f;
+				++ScheduledCount;
+			}
+			ScheduleAt(CurrentTime + 0.6f, [WeakCam, WeakChar, ScheduledCount]()
+			{
+				if (WeakChar.IsValid()) { WeakChar->SetActorHiddenInGame(false); }
+				if (WeakCam.IsValid()) { WeakCam->Destroy(); }
+				UE_LOG(LogCW, Warning, TEXT("[CustomProbe] 已完成 %d 机位自定义探针抓取。"), ScheduledCount);
+				if (FParse::Param(FCommandLine::Get(), TEXT("cwsceneprobeexit")))
+				{
+					FGenericPlatformMisc::RequestExit(false);
+				}
+			});
+			return;
+		}
+		else
+		{
+			UE_LOG(LogCW, Error, TEXT("[CustomProbe] 无法解析探针配置文件: %s"), *ProbeJsonPath);
+		}
 	}
 
 	ScheduleAt(0.8f, [WeakChar, WeakPC]()

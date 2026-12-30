@@ -56,7 +56,11 @@ def asset_stem_from_glb(filename):
 
 
 def read_glb_palette(glb_path):
-    """Return (png_bytes, width, height) of the single embedded palette PNG."""
+    """Return (image_bytes, width, height, ext) of the baseColor image in a GLB.
+
+    Supports both 1-image palette PNG GLBs and multi-image PBR GLBs (PNG/JPEG)
+    by resolving materials[0].pbrMetallicRoughness.baseColorTexture when present.
+    """
     with open(glb_path, "rb") as handle:
         data = handle.read()
     magic, _version, length = struct.unpack("<4sII", data[:12])
@@ -76,32 +80,72 @@ def read_glb_palette(glb_path):
     if doc is None:
         raise RuntimeError("GLB has no JSON chunk: %s" % glb_path)
     images = doc.get("images", [])
-    if len(images) != 1:
-        raise RuntimeError("expected exactly 1 palette image in %s, got %d" % (glb_path, len(images)))
-    view = doc["bufferViews"][images[0]["bufferView"]]
+    if not images:
+        raise RuntimeError("GLB has no embedded images: %s" % glb_path)
+
+    img_idx = 0
+    materials = doc.get("materials", [])
+    textures = doc.get("textures", [])
+    if materials:
+        bc = materials[0].get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if bc is not None and bc.get("index", 0) < len(textures):
+            img_idx = textures[bc["index"]].get("source", 0)
+
+    img_def = images[img_idx]
+    view = doc["bufferViews"][img_def["bufferView"]]
     start = view.get("byteOffset", 0)
-    png = binary[start:start + view["byteLength"]]
-    if png[:8] != b"\x89PNG\r\n\x1a\n":
-        raise RuntimeError("palette image is not PNG in %s" % glb_path)
-    width, height = struct.unpack(">II", png[16:24])
-    return png, width, height
+    raw = binary[start:start + view["byteLength"]]
+
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        width, height = struct.unpack(">II", raw[16:24])
+        return raw, width, height, ".png"
+    if raw[:2] == b"\xff\xd8":
+        # Parse JPEG SOF0/SOF2 dimensions
+        width, height = 2048, 2048
+        i = 2
+        while i + 9 < len(raw):
+            if raw[i] != 0xFF:
+                i += 1
+                continue
+            marker = raw[i + 1]
+            if marker in (0xC0, 0xC1, 0xC2):
+                height, width = struct.unpack(">HH", raw[i + 5:i + 9])
+                break
+            if i + 4 >= len(raw):
+                break
+            seg_len = struct.unpack(">H", raw[i + 2:i + 4])[0]
+            i += 2 + max(2, seg_len)
+        return raw, width, height, ".jpg"
+    raise RuntimeError("unsupported embedded image format in %s" % glb_path)
+
+
+# Split into single-prop GLBs by split_blackriver_deal_packs.py; keep the source
+# GLBs in ArtSource/Models/BlackRiverDeal/ for reproducibility, but do not import
+# the obsolete multi-piece pack meshes into Content/.
+RETIRED_PACK_GLBS = frozenset({
+    "SM_PACK_CampAndInnFurniture.glb",
+    "SM_PACK_RoadAndDockSigns.glb",
+})
 
 
 def list_deliverables():
-    names = [f for f in os.listdir(SRC_DIR) if f.lower().endswith(".glb")]
+    names = [
+        f for f in os.listdir(SRC_DIR)
+        if f.lower().endswith(".glb") and f not in RETIRED_PACK_GLBS
+    ]
     names.sort()
     return names
 
 
-def import_palette_texture(stem, png_bytes):
+def import_palette_texture(stem, img_bytes, width=32, height=32, ext=".png"):
     os.makedirs(STAGING_DIR, exist_ok=True)
     tex_name = TEX_PREFIX + stem
-    png_path = os.path.join(STAGING_DIR, tex_name + ".png")
-    with open(png_path, "wb") as handle:
-        handle.write(png_bytes)
+    img_path = os.path.join(STAGING_DIR, tex_name + ext)
+    with open(img_path, "wb") as handle:
+        handle.write(img_bytes)
 
     task = unreal.AssetImportTask()
-    task.filename = png_path
+    task.filename = img_path
     task.destination_path = TEX_DIR
     task.destination_name = tex_name
     task.replace_existing = True
@@ -114,14 +158,22 @@ def import_palette_texture(stem, png_bytes):
     tex = unreal.EditorAssetLibrary.load_asset(tex_path)
     if not tex:
         raise RuntimeError("palette texture import failed: %s (%s)" % (tex_name, task.imported_object_paths))
-    tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
-    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
-    tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-    tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
-    tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
-    tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    if max(width, height) <= 128:
+        # Small color-swatch palette: keep uncompressed + nearest-neighbor sampling
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("never_stream", True)
+    else:
+        # Full-resolution UV baseColor texture: standard world compression + mipmaps
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+        tex.set_editor_property("filter", unreal.TextureFilter.TF_DEFAULT)
     tex.set_editor_property("srgb", True)
-    tex.set_editor_property("never_stream", True)
     unreal.EditorAssetLibrary.save_loaded_asset(tex)
     return tex
 
@@ -277,10 +329,10 @@ def main():
     textures = {}
     for filename in deliverables:
         stem = asset_stem_from_glb(filename)
-        png_bytes, tex_w, tex_h = read_glb_palette(os.path.join(SRC_DIR, filename))
-        textures[stem] = import_palette_texture(stem, png_bytes)
+        img_bytes, tex_w, tex_h, ext = read_glb_palette(os.path.join(SRC_DIR, filename))
+        textures[stem] = import_palette_texture(stem, img_bytes, tex_w, tex_h, ext)
         stems.append(stem)
-        print("[DealImport] palette %s %dx%d" % (stem, tex_w, tex_h))
+        print("[DealImport] palette %s %dx%d (%s)" % (stem, tex_w, tex_h, ext))
 
     # 2) Master material + per-asset instances.
     master = ensure_master_material(textures[stems[0]])

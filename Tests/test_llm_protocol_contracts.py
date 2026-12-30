@@ -84,7 +84,7 @@ def test_blackriver_deal_packs_split_into_single_props_and_deployed() -> None:
         assert f'"SM_{stem}"' in bake, f"{stem} is not placed by the bake"
     assert bake.count('spawn_street_lamp("') >= 13, "all old lantern posts should now be Deal street lamps"
     assert 'spawn_deal("6_Props_Camp", f"{label}_Bed_Deal", "SM_PROP_InnBed"' in bake
-    assert '"Herbalist_PavilionBed_Deal"' in bake
+    assert '"GuardHouse_Cot_Deal"' in bake
 
 
 def test_zero_level_hardcoding_in_uikit_table_and_visual_probe() -> None:
