@@ -15,24 +15,35 @@
 TArray<FCWDialogueChoice> UCWDialogueSession::GetAvailableChoices() const
 {
 	const FName TopMenu = GetCurrentMenuID();
+	TArray<FCWDialogueChoice> Result;
 	if (TopMenu.IsNone())
 	{
-		return BuildRootChoices();
+		Result = BuildRootChoices();
 	}
-	if (TopMenu == SubmenuEvidenceActionsID)
+	else if (TopMenu == SubmenuEvidenceActionsID)
 	{
-		return GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
+		Result = GetChoicesForMenuLevel(ECWDialogueMenuLevel::EvidenceAndActions);
 	}
-	const FString TopStr = TopMenu.ToString();
-	if (TopStr.StartsWith(TEXT("Topic_")))
+	else
 	{
-		return BuildTopicChoices(FName(*TopStr.RightChop(6)));
+		const FString TopStr = TopMenu.ToString();
+		if (TopStr.StartsWith(TEXT("Topic_")))
+		{
+			Result = BuildTopicChoices(FName(*TopStr.RightChop(6)));
+		}
+		else if (TopStr.StartsWith(TEXT("Recovery_")))
+		{
+			Result = BuildRecoveryChoices(FName(*TopStr.RightChop(9)));
+		}
+		else
+		{
+			Result = BuildRootChoices();
+		}
 	}
-	if (TopStr.StartsWith(TEXT("Recovery_")))
-	{
-		return BuildRecoveryChoices(FName(*TopStr.RightChop(9)));
-	}
-	return BuildRootChoices();
+	LastPresentedChoices = Result;
+	LastPresentedMenuID = TopMenu;
+	bHasPresentedChoicesSnapshot = true;
+	return Result;
 }
 
 TArray<FCWDialogueChoice> UCWDialogueSession::GetChoicesForMenuLevel(ECWDialogueMenuLevel Level) const

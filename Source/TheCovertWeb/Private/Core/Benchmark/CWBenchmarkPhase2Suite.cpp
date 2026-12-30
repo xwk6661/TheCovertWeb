@@ -550,9 +550,9 @@ bool FCWBenchmarkPhase2Suite::RunPhase2Suite(UCWBenchmarkRunner* Runner, FCWBenc
 		}
 		const FString Reply = Sera->DialogueSession->GetCurrentDialogueFullText();
 		const int32 RelAfter = H.WS()->GetRelation(Sera->NPCID, FName(TEXT("Player")), 0);
-		if (!Reply.Contains(TEXT("检定成功")) || !Reply.Contains(TEXT("账本结算")) || (RelAfter - RelBefore) != 8)
+		if (!Reply.Contains(TEXT("检定成功")) || Reply.Contains(TEXT("账本结算")) || (RelAfter - RelBefore) != 8)
 		{
-			OutDetail = FString::Printf(TEXT("Expected explicit check banner + settlement receipt + Rel+8, got rel=%d->%d reply=%s"),
+			OutDetail = FString::Printf(TEXT("Expected explicit check banner + immersive reply without raw ledger tag + Rel+8, got rel=%d->%d reply=%s"),
 				RelBefore, RelAfter, *Reply);
 			return false;
 		}

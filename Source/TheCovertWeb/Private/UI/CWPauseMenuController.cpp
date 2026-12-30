@@ -1,6 +1,8 @@
 #include "UI/CWPauseMenuController.h"
 
 #include "Character/CWCharacter.h"
+#include "Combat/CWCombatComponent.h"
+#include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
 #include "Core/CWSaveManager.h"
 #include "Engine/World.h"
@@ -9,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Simulation/CWSpecialStatsComponent.h"
+#include "Simulation/CWWorldState.h"
 #include "UI/CWUIKitMap.h"
 #include "UI/CWUITheme.h"
 
@@ -85,6 +88,8 @@ void UCWPauseMenuController::BuildViewModel(
 		float MaxHealth = 100.0f;
 		float ActionPoints = 83.0f;
 		float MaxActionPoints = 83.0f;
+		float Stamina = 200.0f;
+		float MaxStamina = 200.0f;
 		float CarryWeight = 0.0f;
 		float MaxCarryWeight = 150.0f;
 		APlayerController* PC = HUD->GetOwningPlayerController();
@@ -95,12 +100,30 @@ void UCWPauseMenuController::BuildViewModel(
 			MaxHealth = PlayerCharacter->SpecialStats->GetMaxHealth();
 			ActionPoints = PlayerCharacter->SpecialStats->CurrentActionPoints;
 			MaxActionPoints = PlayerCharacter->SpecialStats->GetMaxActionPoints();
+			if (const UWorld* W = HUD->GetWorld())
+			{
+				if (const ACWGameModeBase* GM = W->GetAuthGameMode<ACWGameModeBase>())
+				{
+					if (const UCWWorldState* WS = GM->WorldState)
+					{
+						if (const FCWItemStackContainer* Inv = WS->FindContainer(FName(TEXT("Player_Inventory"))))
+						{
+							PlayerCharacter->SpecialStats->RecalculateCarryWeight(Inv->Stacks);
+						}
+					}
+				}
+			}
 			CarryWeight = PlayerCharacter->SpecialStats->CurrentCarryWeight;
 			MaxCarryWeight = PlayerCharacter->SpecialStats->GetMaxCarryWeight();
 		}
+		if (PlayerCharacter && PlayerCharacter->CombatComponent)
+		{
+			Stamina = PlayerCharacter->CombatComponent->CurrentStamina;
+			MaxStamina = PlayerCharacter->CombatComponent->MaxStamina;
+		}
 		OutModel.SummaryText = FText::FromString(FString::Printf(
-			TEXT("生命 %.0f/%.0f  ·  耐力 %.0f/%.0f  ·  负重 %.1f/%.1f kg"),
-			Health, MaxHealth, ActionPoints, MaxActionPoints, CarryWeight, MaxCarryWeight));
+			TEXT("生命 %.0f/%.0f  ·  精力 %.0f/%.0f  ·  耐力 %.0f/%.0f  ·  负重 %.1f/%.1f kg"),
+			Health, MaxHealth, ActionPoints, MaxActionPoints, Stamina, MaxStamina, CarryWeight, MaxCarryWeight));
 		return;
 	}
 

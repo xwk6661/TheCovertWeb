@@ -37,17 +37,18 @@ void UCWDocumentReaderWidget::NativeOnInitialized()
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(TitleText->Slot))
 		{
 			S->SetZOrder(2);
-			S->SetPosition(FVector2D(64.0f, 72.0f));
-			S->SetSize(FVector2D(612.0f, 34.0f));
+			S->SetPosition(FVector2D(96.0f, 144.0f));
+			S->SetSize(FVector2D(548.0f, 34.0f));
 		}
+		TitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.14f, 0.09f, 0.04f, 1.0f)));
 	}
 	if (ThreatText)
 	{
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(ThreatText->Slot))
 		{
 			S->SetZOrder(2);
-			S->SetPosition(FVector2D(456.0f, 76.0f));
-			S->SetSize(FVector2D(220.0f, 24.0f));
+			S->SetPosition(FVector2D(444.0f, 148.0f));
+			S->SetSize(FVector2D(200.0f, 24.0f));
 		}
 	}
 	if (DocumentScroll)
@@ -55,16 +56,21 @@ void UCWDocumentReaderWidget::NativeOnInitialized()
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(DocumentScroll->Slot))
 		{
 			S->SetZOrder(2);
-			S->SetPosition(FVector2D(64.0f, 114.0f));
-			S->SetSize(FVector2D(612.0f, 292.0f));
+			S->SetPosition(FVector2D(96.0f, 186.0f));
+			S->SetSize(FVector2D(548.0f, 202.0f));
 		}
+	}
+	if (BodyText)
+	{
+		BodyText->SetColorAndOpacity(FSlateColor(FLinearColor(0.18f, 0.12f, 0.06f, 1.0f)));
+		BodyText->SetAutoWrapText(true);
 	}
 	if (CloseButton)
 	{
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(CloseButton->Slot))
 		{
 			S->SetZOrder(3);
-			S->SetPosition(FVector2D(270.0f, 422.0f));
+			S->SetPosition(FVector2D(270.0f, 418.0f));
 			S->SetSize(FVector2D(200.0f, 40.0f));
 		}
 	}

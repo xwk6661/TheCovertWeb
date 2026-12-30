@@ -198,6 +198,7 @@ def test_active_tree_has_only_executable_contract_pointers() -> None:
         "docs/AGENT_CONTEXT_AUDIT.md",
         "docs/BLACKBOX_SIM_TEST_GUIDE.md",
         "docs/FRAMEWORK_DESIGN.md",
+        "docs/LEVEL_DRESSING_FIX_LIST.md",
         "docs/PROJECT_GOALS.md",
         "docs/TODO.md",
     ]

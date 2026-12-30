@@ -64,7 +64,8 @@ void UCWMapController::BuildViewModel(ACWHUD* HUD, bool bOpen, FCWMapViewModel& 
 	const TArray<FCWCompassPOI>& Tracked = HUD->TrackedPOIs;
 	const int32 RowCount = FMath::Min(Tracked.Num(), MaxMapRows);
 
-	// World convention for L_BlackRiverTrade: +Y = North (Up), -Y = South (Down), +X = East (Right), -X = West (Left)
+	// World convention matching UE left-handed frame (+Y = North/Up, -Y = South/Down, -X = East/Right, +X = West/Left)
+	// so turning right in 3D matches moving right on both the compass bar and top-down map.
 	// Optional pack metadata HUD.Map.BoundsMinX/MaxX/MinY/MaxY locks projection to fixed backdrop texture bounds.
 	const FString MinXStr = UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.Map.BoundsMinX")), TEXT(""));
 	const FString MaxXStr = UCWContentRegistrySubsystem::ResolveMetadataString(HUD, FName(TEXT("HUD.Map.BoundsMaxX")), TEXT(""));
@@ -102,7 +103,7 @@ void UCWMapController::BuildViewModel(ACWHUD* HUD, bool bOpen, FCWMapViewModel& 
 
 	auto ToNormalized = [Center, Range](const FVector& World) -> FVector2D
 	{
-		const double NX = 0.5 + (World.X - Center.X) / Range;
+		const double NX = 0.5 - (World.X - Center.X) / Range;
 		const double NY = 0.5 - (World.Y - Center.Y) / Range;
 		return FVector2D(
 			FMath::Clamp(NX, 0.05, 0.95),

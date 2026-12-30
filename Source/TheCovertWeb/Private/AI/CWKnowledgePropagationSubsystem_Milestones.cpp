@@ -234,10 +234,11 @@ bool UCWKnowledgePropagationSubsystem::PropagateWorldMilestoneEvent(
 		}
 	}
 
-	// 4. 统一单写者落账局部认知 + 置脏双通道微树 + 缓存确定性离线台词
+	// 4. 统一单写者落账局部认知 + 置脏双通道微树（交由通道 1 LLM 基于局部认知生成拟真台词，严禁以双层引号系统摘要高优覆写开场白）
 	const FName RippleBeliefKey(*FString::Printf(TEXT("Belief.Ripple.%s"), *EventKey.ToString()));
-	const FString CleanSummary = EventSummary.Left(96);
-	const bool bHighPrio = (EventCategory == TEXT("KeyItemDestroyed") || EventCategory == TEXT("NPCKilled"));
+	FString CleanSummary = EventSummary.Left(96);
+	CleanSummary.ReplaceInline(TEXT("「"), TEXT(""));
+	CleanSummary.ReplaceInline(TEXT("」"), TEXT(""));
 
 	for (const CWMilestoneBusDetail::FMilestoneTarget& Target : Targets)
 	{
@@ -255,12 +256,18 @@ bool UCWKnowledgePropagationSubsystem::PropagateWorldMilestoneEvent(
 		if (UCWNPCCognitiveComponent* Cog = TargetNPC->GetCognitiveComponent())
 		{
 			Cog->MarkDialogueDirty();
-			const FCWSceneNPCSpec* TargetSpec = Reg->FindNPCSpec(Target.NPCID);
-			const uint32 Sig = CWDialogueHelper::BuildQuestStateSignature(WS, Reg, Target.NPCID, TargetSpec ? TargetSpec->FactionTag : NAME_None);
-			const FString OfflineLine = Target.bIsDirect
-				? FString::Printf(TEXT("「%s」"), *CleanSummary.Left(54))
-				: FString::Printf(TEXT("「听说%s，这河湾眼下动静可不小。」"), *CleanSummary.Left(40));
-			Cog->CacheDynamicDialogue(OfflineLine, {}, Cog->GetCognitiveEpochUnsigned(), NAME_None, FString(), Sig, bHighPrio);
+			// 高危突变（毁证/命案）绝不以系统摘要覆写开场白，交由通道 1 LLM 基于局部认知自然开口；
+			// 非高危的常规口碑传闻仅落一条无嵌套引号、低优先级的离线兜底句，线上仍会被通道 1 LLM 替换
+			Cog->InvalidateCachedBrief();
+			if (EventCategory != TEXT("KeyItemDestroyed") && EventCategory != TEXT("NPCKilled"))
+			{
+				const FCWSceneNPCSpec* TargetSpec = Reg->FindNPCSpec(Target.NPCID);
+				const uint32 Sig = CWDialogueHelper::BuildQuestStateSignature(WS, Reg, Target.NPCID, TargetSpec ? TargetSpec->FactionTag : NAME_None);
+				const FString OfflineLine = Target.bIsDirect
+					? CleanSummary.Left(54)
+					: FString::Printf(TEXT("听说%s，这河湾总算有了新动静。"), *CleanSummary.Left(42));
+				Cog->CacheDynamicDialogue(OfflineLine, {}, Cog->GetCognitiveEpochUnsigned(), NAME_None, FString(), Sig, /*bHighPrio=*/false);
+			}
 		}
 	}
 

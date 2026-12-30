@@ -162,7 +162,7 @@ def test_blackbox_framework_hardening_contracts() -> None:
     milestone = (ROOT / "Source/TheCovertWeb/Private/AI/CWKnowledgePropagationSubsystem_Milestones.cpp").read_text(encoding="utf-8")
     assert "RelationNotes.Contains(DirectPrimary)" in milestone
     assert "bAllowPositiveRewards" in milestone
-    assert "bHighPrio" in milestone
+    assert "InvalidateCachedBrief" in milestone
 
     strategy = (ROOT / "Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp").read_text(encoding="utf-8")
     assert "bCovertDeal" in strategy

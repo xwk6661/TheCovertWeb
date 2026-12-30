@@ -29,14 +29,9 @@ UCWDialogueSession::UCWDialogueSession()
 
 void UCWDialogueSession::SyncLegacyMenuLevelFromStack()
 {
-	if (MenuStack.Num() > 0 && MenuStack.Last() == SubmenuEvidenceActionsID)
-	{
-		CurrentMenuLevel = ECWDialogueMenuLevel::EvidenceAndActions;
-	}
-	else
-	{
-		CurrentMenuLevel = ECWDialogueMenuLevel::Root;
-	}
+	CurrentMenuLevel = (MenuStack.Num() > 0 && MenuStack.Last() == SubmenuEvidenceActionsID)
+		? ECWDialogueMenuLevel::EvidenceAndActions
+		: ECWDialogueMenuLevel::Root;
 }
 
 void UCWDialogueSession::PushMenuLevel(FName MenuID)
@@ -48,6 +43,7 @@ void UCWDialogueSession::PushMenuLevel(FName MenuID)
 			MenuID, SubmenuEvidenceActionsID, CachedNPC.Get(),
 			MenuPromptStack, ActiveTopicResponseText, ActiveTopicEmotion);
 		MenuStack.Add(MenuID);
+		ClearChoiceSnapshot();
 	}
 	SyncLegacyMenuLevelFromStack();
 }
@@ -58,6 +54,7 @@ bool UCWDialogueSession::PopMenuLevelInternal(bool bRestorePrompt)
 {
 	if (MenuStack.Num() == 0) { MenuPromptStack.Reset(); CurrentMenuLevel = ECWDialogueMenuLevel::Root; return false; }
 	MenuStack.Pop();
+	ClearChoiceSnapshot();
 	CWDialogueHelper::PopMenuPrompt(MenuPromptStack, bRestorePrompt, ActiveTopicResponseText, ActiveTopicEmotion);
 	SyncLegacyMenuLevelFromStack();
 	return true;
@@ -65,11 +62,7 @@ bool UCWDialogueSession::PopMenuLevelInternal(bool bRestorePrompt)
 
 void UCWDialogueSession::EnterSubmenu(ECWDialogueMenuLevel TargetLevel)
 {
-	if (TargetLevel == ECWDialogueMenuLevel::Root)
-	{
-		ReturnToRootMenu();
-		return;
-	}
+	if (TargetLevel == ECWDialogueMenuLevel::Root) { ReturnToRootMenu(); return; }
 	PushMenuLevel(SubmenuEvidenceActionsID);
 }
 
@@ -77,6 +70,7 @@ void UCWDialogueSession::ReturnToRootMenu()
 {
 	MenuStack.Reset();
 	MenuPromptStack.Reset();
+	ClearChoiceSnapshot();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 }
 
@@ -105,6 +99,7 @@ void UCWDialogueSession::StartSession(ACWNPCCharacter* InNPC, APawn* InPlayer)
 	bIsEnded = false;
 	MenuStack.Reset();
 	MenuPromptStack.Reset();
+	ClearChoiceSnapshot();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	ActiveTopicEmotion = ECWEmotion::Calm;
 	bOpeningFromColdFallback = false;
@@ -452,7 +447,11 @@ bool UCWDialogueSession::ChooseOption(int32 OptionIndex)
 		return false;
 	}
 
-	const TArray<FCWDialogueChoice> Choices = GetAvailableChoices();
+	const TArray<FCWDialogueChoice> Choices =
+		(bHasPresentedChoicesSnapshot && LastPresentedMenuID == GetCurrentMenuID() && LastPresentedChoices.Num() > 0)
+			? LastPresentedChoices
+			: GetAvailableChoices();
+	ClearChoiceSnapshot();
 	if (!Choices.IsValidIndex(OptionIndex))
 	{
 		return false;
@@ -733,15 +732,13 @@ bool UCWDialogueSession::TryRefreshFromLiveMicroTree()
 
 void UCWDialogueSession::EndSession()
 {
-	if (bIsEnded)
-	{
-		return;
-	}
+	if (bIsEnded) { return; }
 	bIsEnded = true;
 	bOpeningFromColdFallback = false;
 	SessionDealTerms.Empty();
 	SessionDealProposal = FCWDealProposal();
 	MenuStack.Reset();
+	ClearChoiceSnapshot();
 	CurrentMenuLevel = ECWDialogueMenuLevel::Root;
 	UE_LOG(LogCW, Log, TEXT("[DialogueSession] 四抽屉对话会话结束。"));
 	OnSessionEnded.Broadcast();

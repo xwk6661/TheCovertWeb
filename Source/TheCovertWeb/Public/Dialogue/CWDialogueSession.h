@@ -199,4 +199,11 @@ private:
 
 	/** @brief 子菜单切换前的 NPC 台词栈（不污染 ConversationHistory） */
 	TArray<TPair<FString, ECWEmotion>> MenuPromptStack;
+
+	void ClearChoiceSnapshot() const { LastPresentedChoices.Reset(); bHasPresentedChoicesSnapshot = false; }
+
+	/** @brief 最近一次下发给 UI/调用方的选项快照（防止异步微树刷新导致玩家点击时发生下标漂移误点） */
+	mutable TArray<FCWDialogueChoice> LastPresentedChoices;
+	mutable FName LastPresentedMenuID = NAME_None;
+	mutable bool bHasPresentedChoicesSnapshot = false;
 };

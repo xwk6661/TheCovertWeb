@@ -992,6 +992,19 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 							}
 						}
 
+						if (!bDead)
+						{
+							NPC->bIsCombatActive = false;
+							NPC->bIsNPCAttacking = false;
+							NPC->NPCAttackTimer = 0.0f;
+							if (ACWAIController* AI = NPC->GetCWAIController())
+							{
+								AI->StopMovement();
+								AI->ClearFocus(EAIFocusPriority::Gameplay);
+								AI->ThreatActor = nullptr;
+								AI->SetAlertLevel(ECWAlertLevel::Normal);
+							}
+						}
 						if (!bDead && NPCObj->HasField(TEXT("BehaviorPackage")))
 						{
 							int32 PkgVal = 0;
@@ -1078,8 +1091,10 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			bool bStillOnGround = GroundStacks.ContainsByPredicate([ItemActor](const FCWItemStack& S) {
 				return S.ItemID == ItemActor->ItemUniqueId && S.Count > 0;
 			});
+			bool bMatchedSavedActor = false;
 			if (TArray<TSharedPtr<FJsonObject>>* SavedBucket = SavedWorldItemsByID.Find(ItemActor->ItemUniqueId); SavedBucket && SavedBucket->Num() > 0)
 			{
+				bMatchedSavedActor = true;
 				const TSharedPtr<FJsonObject> ItemObj = (*SavedBucket)[0];
 				SavedBucket->RemoveAt(0);
 				double LocX = ItemActor->GetActorLocation().X;
@@ -1113,6 +1128,15 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 				{
 					bStillOnGround = bStillOnGround && !bSavedHidden;
 				}
+			}
+			if (!bStillOnGround && !bMatchedSavedActor && ItemActor->ActorHasTag(FName(TEXT("CWRuntimeDropped"))))
+			{
+				if (UCWSpatialRegistrySubsystem* Spatial = UCWSpatialRegistrySubsystem::Get(World))
+				{
+					Spatial->UnregisterItem(ItemActor);
+				}
+				ItemActor->Destroy();
+				continue;
 			}
 			ItemActor->SetActorHiddenInGame(!bStillOnGround);
 			ItemActor->SetActorEnableCollision(bStillOnGround);

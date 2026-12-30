@@ -489,7 +489,7 @@ void UCWKnowledgePropagationSubsystem::HandleWorldEventEmitted(const FCWWorldEve
 	}
 	for (ACWNPCCharacter* Witness : CandidateWitnesses)
 	{
-		if (!Witness || Witness->IsDead() || Witness->NPCID == EmittedEvent.InstigatorID)
+		if (!Witness || Witness->IsDead() || Witness->NPCID == EmittedEvent.InstigatorID || Witness->NPCID == EmittedEvent.TargetID)
 		{
 			continue;
 		}

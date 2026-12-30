@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "AI/CWNPCCognitiveComponent.h"
+#include "Character/CWCharacter.h"
 #include "Character/CWNPCCharacter.h"
+#include "Combat/CWCombatComponent.h"
 #include "Core/CWHUD.h"
 #include "Core/CWTypes.h"
 #include "Dialogue/CWDialogueHandoffHelper.h"
@@ -428,19 +430,45 @@ namespace CWDialogueHelper
 			GM->WorldSimulation->RemoveItemStack(PlayerInv, CoinID, PaidCoins);
 		}
 
-		// 3. 清除通缉并记录自首服役事实
+		// 3. 清除通缉并记录自首服役事实；若现款与赃物不足抵罚，则以真实体力/精力消耗与声望受损折抵（杜绝零代价白嫖）
+		const int32 UnpaidBounty = FMath::Max(0, Bounty - PaidCoins);
+		if (UnpaidBounty > 0)
+		{
+			if (APlayerController* PC = GM->GetWorld() ? GM->GetWorld()->GetFirstPlayerController() : nullptr)
+			{
+				if (ACWCharacter* PlayerChar = Cast<ACWCharacter>(PC->GetPawn()))
+				{
+					if (PlayerChar->SpecialStats)
+					{
+						const float PenaltyAP = FMath::Clamp(PlayerChar->SpecialStats->GetMaxActionPoints() * 0.70f, 20.0f, PlayerChar->SpecialStats->CurrentActionPoints);
+						PlayerChar->SpecialStats->CurrentActionPoints = FMath::Max(5.0f, PlayerChar->SpecialStats->CurrentActionPoints - PenaltyAP);
+					}
+					if (PlayerChar->CombatComponent)
+					{
+						PlayerChar->CombatComponent->CurrentStamina = FMath::Max(20.0f, PlayerChar->CombatComponent->MaxStamina * 0.25f);
+					}
+				}
+			}
+			GM->WorldSimulation->ModifyRelation(NPC->NPCID, PlayerID, -15, false);
+		}
+		else
+		{
+			GM->WorldSimulation->ModifyRelation(NPC->NPCID, PlayerID, -5, false);
+		}
 		GM->WorldSimulation->ClearBounty(PlayerID);
-		GM->WorldSimulation->ModifyRelation(NPC->NPCID, PlayerID, -5, false);
 
 		FCWSemanticEntry SurrenderFact;
 		SurrenderFact.EntryID = FName(TEXT("Fact.Justice.PlayerSurrenderedBounty"));
 		SurrenderFact.DisplayName = FText::FromString(TEXT("已向守备官自首并服役抵债销案"));
 		GM->WorldSimulation->AddGlobalFact(SurrenderFact);
 
-		OutLine = FString::Printf(
-			TEXT("既肯认罪伏法，便按律没收赃物%d项、抵扣银币%d枚，余款以劳役折抵。今日起你的通缉令作废，日后好自为之。"),
-			ConfiscatedStacks,
-			PaidCoins);
+		OutLine = (UnpaidBounty > 0)
+			? FString::Printf(
+				TEXT("既肯认罪伏法，便按律没收赃物%d项、抵扣银币%d枚，余款%d枚已罚做苦役折抵（精力与声望受损）。今日起你的通缉令作废，日后好自为之。"),
+				ConfiscatedStacks, PaidCoins, UnpaidBounty)
+			: FString::Printf(
+				TEXT("既肯认罪伏法，便按律没收赃物%d项、抵扣银币%d枚。今日起你的通缉令作废，日后好自为之。"),
+				ConfiscatedStacks, PaidCoins);
 		OutMood = ECWEmotion::Calm;
 		return true;
 	}

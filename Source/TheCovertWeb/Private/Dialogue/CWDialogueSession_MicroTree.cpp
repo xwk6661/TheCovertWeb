@@ -190,10 +190,6 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 		OutLine = CheckBanner.IsEmpty()
 			? NodeCopy.OnSuccessLine
 			: FString::Printf(TEXT("%s\n%s"), *CheckBanner, *NodeCopy.OnSuccessLine);
-		if (!SettlementSummary.IsEmpty())
-		{
-			OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
-		}
 		OutMood = NodeCopy.OnSuccessMood;
 		Cog->MarkMicroTreeNodeConsumed(NodeCopy.NodeID);
 		ChoicesTaken.Add(Choice.ChoiceID);
@@ -217,10 +213,6 @@ bool UCWDialogueSession::ExecuteMicroTreeNodeChoice(
 	OutLine = CheckBanner.IsEmpty()
 		? FailBody
 		: FString::Printf(TEXT("%s\n%s"), *CheckBanner, *FailBody);
-	if (!SettlementSummary.IsEmpty())
-	{
-		OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
-	}
 	OutMood = NodeCopy.OnFailMood;
 	CWMicroTreeSessionDetail::ShowSettlementToast(
 		World,
@@ -296,7 +288,6 @@ bool UCWDialogueSession::ExecuteMicroTreeRecoveryChoice(
 	OutLine = !RecCopy.NPCResponse.IsEmpty() ? RecCopy.NPCResponse : TEXT("既如此，那就按你说的办吧。");
 	if (!SettlementSummary.IsEmpty())
 	{
-		OutLine += FString::Printf(TEXT("\n（账本结算：%s）"), *SettlementSummary);
 		CWMicroTreeSessionDetail::ShowSettlementToast(
 			World,
 			FString::Printf(TEXT("【挽回落账】%s"), *SettlementSummary),

@@ -309,7 +309,10 @@ FCWInventoryUseResult UCWWorldActionService::ExecuteUseInventoryItem(UWorld* Wor
 		}
 		if (UCWCausalOntologyLibrary::HasCausalProperty(ItemID, ECWCausalProperty::Key))
 		{
-			OutResult.NotificationMsg = FString::Printf(TEXT("【随身钥匙】%s 齿纹规整，走近对应的锁闭房门按 [E] 即可直接开启。"), *ItemSpec->DisplayName);
+			const bool bIsTokenOrPass = ItemID.ToString().Contains(TEXT("Token")) || ItemID.ToString().Contains(TEXT("Charter")) || ItemID.ToString().Contains(TEXT("Pass")) || ItemID.ToString().Contains(TEXT("Accord"));
+			OutResult.NotificationMsg = bIsTokenOrPass
+				? FString::Printf(TEXT("【通行信物】%s，走近对应的门禁按 [E] 即可验明放行。"), *ItemSpec->DisplayName)
+				: FString::Printf(TEXT("【随身钥匙】%s 齿纹规整，走近对应的锁闭房门按 [E] 即可直接开启。"), *ItemSpec->DisplayName);
 			OutResult.NotificationColor = FLinearColor(0.95f, 0.82f, 0.35f);
 			OutResult.NotificationDuration = 3.5f;
 			return OutResult;

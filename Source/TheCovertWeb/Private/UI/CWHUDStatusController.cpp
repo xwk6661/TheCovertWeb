@@ -130,8 +130,8 @@ void UCWHUDStatusController::BuildCompass(
 	static const TCHAR* HeadingFallbacks[] = {
 		TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW")
 	};
-	// World convention for L_BlackRiverTrade: +Y = North, -Y = South, +X = East, -X = West
-	// (Note: UE left-handed frame mirrors E/W turns relative to +X=North; HeadingAngles use NorthYawDeg - Offset per D2 Option A.)
+	// World convention for L_BlackRiverTrade (UE left-handed Z-up): +Y = North (Yaw 90), -Y = South (Yaw -90),
+	// turning right (clockwise from above, increasing Yaw) leads to -X = East (Yaw 180) and turning left leads to +X = West (Yaw 0).
 	static const float BaseHeadingOffsets[] = { 0.0f, 45.0f, 90.0f, 135.0f, 180.0f, -135.0f, -90.0f, -45.0f };
 	static const bool HeadingMajor[] = { true, false, true, false, true, false, true, false };
 
@@ -144,16 +144,13 @@ void UCWHUDStatusController::BuildCompass(
 	{
 		const float NorthYawDeg = FCString::Atof(*UCWContentRegistrySubsystem::ResolveMetadataString(
 			HUD, FName(TEXT("HUD.Compass.NorthYawDeg")), TEXT("0")));
-		const bool bClockwiseMirror = !FMath::IsNearlyZero(NorthYawDeg);
 		CachedHeadings.Reset(8);
 		for (int32 Index = 0; Index < 8; ++Index)
 		{
 			FHeadingDef Def;
 			Def.Label = FText::FromString(UCWContentRegistrySubsystem::ResolveMetadataString(
 				HUD, FName(HeadingKeys[Index]), HeadingFallbacks[Index]));
-			Def.Angle = FRotator::NormalizeAxis(bClockwiseMirror
-				? (NorthYawDeg - BaseHeadingOffsets[Index])
-				: (NorthYawDeg + BaseHeadingOffsets[Index]));
+			Def.Angle = FRotator::NormalizeAxis(NorthYawDeg + BaseHeadingOffsets[Index]);
 			Def.bMajor = HeadingMajor[Index];
 			Def.bIsNorth = Index == 0;
 			CachedHeadings.Add(Def);

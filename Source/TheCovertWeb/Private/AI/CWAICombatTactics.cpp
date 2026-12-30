@@ -278,10 +278,17 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 			return;
 		}
 
-		// 7. 即时防御反制机制 (Reactive Defense against Player Attacks)
+		const UCWContentRegistrySubsystem* CombatReg = UCWContentRegistrySubsystem::Get(NPC->GetWorld());
+		const FCWSceneNPCSpec* SelfSpec = CombatReg ? CombatReg->FindNPCSpec(NPC->NPCID) : nullptr;
+		const bool bIsTrainedCombatant =
+			(SelfSpec && SelfSpec->AllowedVerbs.Contains(FName(TEXT("EngageHostile")))) ||
+			NPC->RoleTags.Contains(FName(TEXT("Role.Authority"))) ||
+			NPC->RoleTags.Contains(FName(TEXT("Role.Guard")));
+
+		// 7. 即时防御反制机制 (仅限受训战斗/守卫/帮派头目，文职平民不再施展类魂举盾与弹刀反杀)
 		ACWCharacter* PlayerChar = Cast<ACWCharacter>(AI->ThreatActor.Get());
 		UCWCombatComponent* PlayerCombat = PlayerChar ? PlayerChar->GetCombatComponent() : nullptr;
-		if (PlayerCombat && Dist2D <= 280.0f && AI->DefenseReactionCooldown <= 0.0f && !AI->bIsCombatRetreating)
+		if (bIsTrainedCombatant && PlayerCombat && Dist2D <= 280.0f && AI->DefenseReactionCooldown <= 0.0f && !AI->bIsCombatRetreating)
 		{
 			const bool bPlayerAttacking = (PlayerCombat->CurrentCombatState == ECWCombatActionState::Windup ||
 										   PlayerCombat->CurrentCombatState == ECWCombatActionState::ActiveDamage);
@@ -359,14 +366,17 @@ void UCWAICombatTactics::ExecuteCombatPackage(ACWAIController* AI, float DeltaTi
 		const float BaseDuelSpeed = 115.0f; // 紧凑有张力的决斗绕步速度（原 60cm/s 过慢易显得拖沓）
 		const float DuelMoveSpeed = (NPC && NPC->SpecialStats) ? NPC->SpecialStats->CalculateDerivedMovementSpeed(BaseDuelSpeed, false) : BaseDuelSpeed;
 
-		// 巡游中周期性主动架盾警戒
-		AI->GuardStanceTimer -= DeltaTime;
-		if (AI->GuardStanceTimer <= 0.0f && CombatState == ECWCombatActionState::Idle && !AI->bIsCombatRetreating)
+		// 巡游中周期性主动架盾警戒（仅限受训战斗人员）
+		if (bIsTrainedCombatant)
 		{
-			const bool bShouldGuard = (FMath::RandRange(0, 100) < 60);
-			NPC->RequestCombatBlock(bShouldGuard);
-			AI->BlockHoldTimer = bShouldGuard ? FMath::RandRange(1.8f, 3.0f) : 0.0f;
-			AI->GuardStanceTimer = FMath::RandRange(2.5f, 4.0f);
+			AI->GuardStanceTimer -= DeltaTime;
+			if (AI->GuardStanceTimer <= 0.0f && CombatState == ECWCombatActionState::Idle && !AI->bIsCombatRetreating)
+			{
+				const bool bShouldGuard = (FMath::RandRange(0, 100) < 60);
+				NPC->RequestCombatBlock(bShouldGuard);
+				AI->BlockHoldTimer = bShouldGuard ? FMath::RandRange(1.8f, 3.0f) : 0.0f;
+				AI->GuardStanceTimer = FMath::RandRange(2.5f, 4.0f);
+			}
 		}
 
 		if (Dist2D > 320.0f)

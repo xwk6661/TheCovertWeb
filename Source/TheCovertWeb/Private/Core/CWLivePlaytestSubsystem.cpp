@@ -1188,6 +1188,11 @@ void UCWLivePlaytestSubsystem::HandleInventoryDropAction(const TSharedPtr<FJsonO
 				FinishCommand(false, FString::Printf(TEXT("背包槽位 [%d] 无有效物品。"), Index), 0.05f);
 				return;
 			}
+			if (Inv->Stacks[Index].ItemID == FName(TEXT("Item_PlayerCoins")))
+			{
+				FinishCommand(false, TEXT("行省银币属于货币，无法丢弃到地面。"), 0.05f);
+				return;
+			}
 		}
 	}
 	HUD->DropInventoryItem(Index);
@@ -1224,6 +1229,26 @@ void UCWLivePlaytestSubsystem::HandleLootAction(const FString& ActionName, const
 	if (ArgsObj.IsValid())
 	{
 		ArgsObj->TryGetNumberField(TEXT("index"), Index);
+	}
+	if (ACWGameModeBase* GM = GetCWGameMode(); GM && GM->WorldState)
+	{
+		FName ContainerID = NAME_None;
+		if (HUD->CurrentLootingInteractable)
+		{
+			ContainerID = HUD->CurrentLootingInteractable->InteractableID;
+		}
+		else if (HUD->CurrentLootingNPC)
+		{
+			ContainerID = HUD->CurrentLootingNPC->GetPocketContainerID();
+		}
+		if (const FCWItemStackContainer* Cont = !ContainerID.IsNone() ? GM->WorldState->FindContainer(ContainerID) : nullptr)
+		{
+			if (!Cont->Stacks.IsValidIndex(Index) || Cont->Stacks[Index].Count <= 0)
+			{
+				FinishCommand(false, FString::Printf(TEXT("搜刮槽位 [%d] 越界或为空（当前共 %d 项）。"), Index, Cont->Stacks.Num()), 0.05f);
+				return;
+			}
+		}
 	}
 	HUD->LootItem(Index);
 	FinishCommand(true, FString::Printf(TEXT("已尝试搜刮槽位 [%d]。"), Index), 0.25f);
@@ -1355,7 +1380,7 @@ void UCWLivePlaytestSubsystem::HandleCombatAction(const TSharedPtr<FJsonObject>&
 	const float SettleSeconds = (MoveType == TEXT("dodge")) ? 0.75f : 0.45f;
 	if (!bOk && Combat)
 	{
-		FinishCommand(false, FString::Printf(TEXT("战斗/姿态动作 %s 未触发（当前精力 %.0f/%.0f）。"),
+		FinishCommand(false, FString::Printf(TEXT("战斗/姿态动作 %s 未触发（当前耐力 %.0f/%.0f）。"),
 			*MoveType, Combat->CurrentStamina, Combat->MaxStamina), SettleSeconds);
 		return;
 	}
@@ -2173,7 +2198,7 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 			Spatial->QueryItemsInRadius(PlayerLoc, 1200.0f, Items);
 			for (ACWItemActor* Item : Items)
 			{
-				if (!Item) { continue; }
+				if (!Item || Item->IsHidden()) { continue; }
 				TSharedPtr<FJsonObject> IObj = MakeShared<FJsonObject>();
 				IObj->SetStringField(TEXT("id"), Item->ItemUniqueId.ToString());
 				IObj->SetStringField(TEXT("name"), Item->DisplayName.ToString());
@@ -2341,6 +2366,26 @@ TSharedPtr<FJsonObject> UCWLivePlaytestSubsystem::BuildStructuredStateObject(
 				SObj->SetNumberField(TEXT("qty"), Stock);
 				SObj->SetNumberField(TEXT("buy_price"), Sim->CalculateBarterUnitPrice(MerchantID, Stack.ItemID, true, BarterSkill));
 				ShelfArr.Add(MakeShared<FJsonValueObject>(SObj));
+			}
+		}
+		if (const FCWSceneNPCSpec* MerchantSpec = Reg ? Reg->FindNPCSpec(MerchantID) : nullptr)
+		{
+			for (const TPair<FName, int32>& RetailPair : MerchantSpec->ItemOrServiceCoinCost)
+			{
+				if (RetailPair.Value > 0 && RetailPair.Key != FName(TEXT("Item_PlayerCoins")) && !SeenMerchantItems.Contains(RetailPair.Key))
+				{
+					const FName BoughtFactID(*FString::Printf(TEXT("Fact.RetailBought.%s.%s"), *MerchantID.ToString(), *RetailPair.Key.ToString()));
+					if (Reg && Reg->FindItemSpec(RetailPair.Key) != nullptr && !WS->HasGlobalFact(BoughtFactID))
+					{
+						SeenMerchantItems.Add(RetailPair.Key);
+						TSharedPtr<FJsonObject> SObj = MakeShared<FJsonObject>();
+						SObj->SetStringField(TEXT("item_id"), RetailPair.Key.ToString());
+						SObj->SetStringField(TEXT("name"), Reg->ResolveEntityDisplayName(RetailPair.Key));
+						SObj->SetNumberField(TEXT("qty"), 1);
+						SObj->SetNumberField(TEXT("buy_price"), Sim->CalculateBarterUnitPrice(MerchantID, RetailPair.Key, true, BarterSkill));
+						ShelfArr.Add(MakeShared<FJsonValueObject>(SObj));
+					}
+				}
 			}
 		}
 		TradeObj->SetArrayField(TEXT("merchant_shelf"), ShelfArr);
@@ -2595,7 +2640,8 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 					LootParts.Add(FString::Printf(TEXT("[%d]%s×%d%s"), i, *Name, Stack.Count, *TheftTag));
 				}
 			}
-			Lines.Add(FString::Printf(TEXT("【搜刮·%s】%s"), *HeaderTitle, LootParts.Num() > 0 ? *FString::Join(LootParts, TEXT("、")) : *EmptyMsg));
+			const FString CleanLootHeader = HeaderTitle.StartsWith(TEXT("搜刮")) ? HeaderTitle : FString::Printf(TEXT("搜刮 · %s"), *HeaderTitle);
+			Lines.Add(FString::Printf(TEXT("【%s】%s"), *CleanLootHeader, LootParts.Num() > 0 ? *FString::Join(LootParts, TEXT("、")) : *EmptyMsg));
 		}
 	}
 	else if (HUD && HUD->IsTradeOpen() && HUD->GetCurrentTradeNPC() && WS && Sim)
@@ -2670,7 +2716,7 @@ FString UCWLivePlaytestSubsystem::BuildConciseTextFrame(
 			for (int32 i = 0; i < FMath::Min(8, GroundItems.Num()); ++i)
 			{
 				ACWItemActor* It = GroundItems[i];
-				if (!It) { continue; }
+				if (!It || It->IsHidden()) { continue; }
 				ItemParts.Add(FString::Printf(TEXT("%s×%d(%.0fm)"), *It->DisplayName.ToString(), It->Count, FVector::Dist2D(PlayerLoc, It->GetActorLocation()) / 100.0f));
 			}
 			if (ItemParts.Num() > 0)
@@ -2724,21 +2770,25 @@ bool UCWLivePlaytestSubsystem::ResolveTargetLocation(
 	}
 	if (ACWInteractableActor* Prop = FindInteractableByQuery(Clean))
 	{
-		OutLocation = Prop->GetActorLocation();
+		const FVector RawPropLoc = Prop->GetActorLocation();
+		OutLocation = RawPropLoc;
 		OutResolvedLabel = Prop->DisplayName.ToString();
-		OutAcceptRadius = 215.0f;
-		// 桌案/箱体中心常位于碰撞体或 NavMesh 切洞内，尝试投影到最近的可行走站位
+		// 与真实交互/撬锁距离保持一致：若 NavMesh 投影把目标点推离物体中心，相应收缩停靠半径以免“已抵达但够不着”
+		float ProjectedOffset = 0.0f;
 		if (UWorld* World = GetWorld())
 		{
 			if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
 			{
 				FNavLocation Projected;
-				if (NavSys->ProjectPointToNavigation(OutLocation, Projected, FVector(280.0f, 280.0f, 120.0f)))
+				if (NavSys->ProjectPointToNavigation(RawPropLoc, Projected, FVector(280.0f, 280.0f, 120.0f)))
 				{
 					OutLocation = Projected.Location;
+					ProjectedOffset = FVector::Dist2D(RawPropLoc, OutLocation);
 				}
 			}
 		}
+		const float TargetInteractRadius = Prop->bIsLocked ? 210.0f : (CWLivePlaytestConstants::MaxInteractRangeCm - 20.0f);
+		OutAcceptRadius = FMath::Clamp(TargetInteractRadius - ProjectedOffset, 85.0f, 180.0f);
 		return true;
 	}
 	if (ACWItemActor* Item = FindItemByQuery(Clean))
@@ -2848,7 +2898,7 @@ ACWItemActor* UCWLivePlaytestSubsystem::FindItemByQuery(const FString& Query) co
 	Spatial->QueryItemsInRadius(PlayerChar->GetActorLocation(), 2400.0f, NearbyItems);
 	for (ACWItemActor* Item : NearbyItems)
 	{
-		if (!Item) { continue; }
+		if (!Item || Item->IsHidden()) { continue; }
 		if (Item->ItemUniqueId.ToString().Equals(Query, ESearchCase::IgnoreCase) ||
 			Item->DisplayName.ToString().Equals(Query, ESearchCase::IgnoreCase) ||
 			Item->DisplayName.ToString().Contains(Query))

@@ -1021,7 +1021,8 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 		if ((PropTags.Contains(FName(TEXT("Prop.ExitGate"))) || !MilestoneFactID.IsNone()) && Sim && Sim->AuthoritativeState)
 		{
 			const FName EffectiveFactID = MilestoneFactID.IsNone() ? FName(TEXT("Fact.Milestone.Escaped")) : MilestoneFactID;
-			if (!Sim->AuthoritativeState->HasGlobalFact(EffectiveFactID))
+			const bool bFirstEscapeMilestone = !Sim->AuthoritativeState->HasGlobalFact(EffectiveFactID);
+			if (bFirstEscapeMilestone)
 			{
 				FCWSemanticEntry EscapedFact;
 				EscapedFact.EntryID = EffectiveFactID;
@@ -1033,7 +1034,7 @@ bool ACWInteractableActor::OnInteract(ACWCharacter* Interactor)
 			{
 				Sim->SetWorldTruth(OnOpenTruthKey, TEXT("true"));
 			}
-			if (AIHUD)
+			if (bFirstEscapeMilestone && AIHUD)
 			{
 				AIHUD->ShowNotification(TEXT("★★★【突破封锁】已开启撤离出口，成功脱离封锁区域！★★★"), FLinearColor(1.0f, 0.88f, 0.2f), 6.0f);
 			}
@@ -1082,6 +1083,10 @@ void ACWInteractableActor::TriggerOpenGate()
 		bIsOpeningGateAnimation = true;
 		SetActorTickEnabled(true);
 		bIsLocked = false;
+		if (GateDoorMesh)
+		{
+			GateDoorMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+		}
 		UCWInteractionFlowDispatcher::RetractSceneBarriers(GetWorld());
 		UE_LOG(LogCW, Display, TEXT("[Interactable] 门禁触发开启: %s"), *InteractableID.ToString());
 	}

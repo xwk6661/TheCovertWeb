@@ -248,8 +248,11 @@ void UCWNPCCombatLibrary::Die(ACWNPCCharacter* NPC)
 	NPC->CurrentBehaviorPackage = ECWNPCBehaviorPackage::Dead_Ragdoll;
 	NPC->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 
-	// 阵亡时清理战斗定时器、前摇警示着色、停止攻击蒙太奇并恢复局部时间缩放，防止死后继续结算判定或起跳
+	// 阵亡时立即清除受击红闪、前摇警示着色、停止攻击蒙太奇并恢复局部时间缩放，防止死后冻结在红闪或继续结算判定
+	NPC->DamageFlashTimer = 0.0f;
+	NPC->bHasBodyFlashActive = false;
 	NPC->SetBodyTelegraphTint(FLinearColor::White, false);
+	NPC->RestoreBodyBaseMaterials();
 	if (NPC->CombatComponent)
 	{
 		NPC->CombatComponent->EndPlay(EEndPlayReason::Destroyed);
@@ -263,16 +266,23 @@ void UCWNPCCombatLibrary::Die(ACWNPCCharacter* NPC)
 		}
 	}
 
-	// 骨骼动画模式：播放阵亡倒地动画并停止移动
+	// 骨骼动画模式：单节点播放非循环阵亡序列（停留于末帧倒地姿，避免蒙太奇播完切回站立待机）；无序列时直接放倒骨骼网格
 	if (NPC->bUseSkeletalAnimation)
 	{
-		if (NPC->GetMesh() && NPC->GetMesh()->GetAnimInstance() && NPC->DeathAnimSequence)
+		if (USkeletalMeshComponent* SkelMesh = NPC->GetMesh())
 		{
-			NPC->GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(
-				NPC->DeathAnimSequence,
-				FName(TEXT("DefaultSlot")),
-				0.08f, 0.08f, 1.0f
-			);
+			if (NPC->DeathAnimSequence)
+			{
+				SkelMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+				SkelMesh->PlayAnimation(NPC->DeathAnimSequence, /*bLooping=*/false);
+			}
+			else
+			{
+				SkelMesh->Stop();
+				SkelMesh->bPauseAnims = true;
+				SkelMesh->SetRelativeLocation(FVector(0.f, 0.f, -88.f));
+				SkelMesh->SetRelativeRotation(FRotator(0.f, -90.f, -90.f));
+			}
 		}
 		if (UCharacterMovementComponent* MoveComp = NPC->GetCharacterMovement())
 		{
@@ -500,6 +510,21 @@ void UCWNPCCombatLibrary::Revive(ACWNPCCharacter* NPC)
 	NPC->bIsNPCAttacking = false;
 	NPC->NPCAttackTimer = 0.0f;
 	NPC->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+
+	if (NPC->bUseSkeletalAnimation)
+	{
+		if (USkeletalMeshComponent* SkelMesh = NPC->GetMesh())
+		{
+			SkelMesh->bPauseAnims = false;
+			SkelMesh->SetRelativeLocation(FVector(0.f, 0.f, -96.f));
+			SkelMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+			SkelMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		}
+		if (UCharacterMovementComponent* MoveComp = NPC->GetCharacterMovement())
+		{
+			MoveComp->SetMovementMode(MOVE_Walking);
+		}
+	}
 
 	if (NPC->AvatarMesh)
 	{

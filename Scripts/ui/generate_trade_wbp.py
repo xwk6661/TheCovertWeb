@@ -134,14 +134,20 @@ def add_trade_row(bp_obj, list_widget, prefix, idx, name_ph, price_ph, badge_ph)
              valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
 
     name_txt = subsystem.create_and_add_widget(bp_obj, unreal.TextBlock, f"{prefix}RowName_{idx}", line.widget)
+    name_txt.widget.set_editor_property("clipping", unreal.WidgetClipping.CLIP_TO_BOUNDS)
+    name_txt.widget.set_auto_wrap_text(False)
     set_slot(name_txt.slot, fill=True, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
     style_text(name_txt.widget, name_ph, 12, (0.92, 0.87, 0.76, 1.0))
 
     price_txt = subsystem.create_and_add_widget(bp_obj, unreal.TextBlock, f"{prefix}RowPrice_{idx}", line.widget)
+    price_txt.widget.set_editor_property("clipping", unreal.WidgetClipping.CLIP_TO_BOUNDS)
+    price_txt.widget.set_auto_wrap_text(False)
     set_slot(price_txt.slot, padding=(8.0, 0.0, 8.0, 0.0), valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
     style_text(price_txt.widget, price_ph, 11, (0.78, 0.74, 0.64, 1.0))
 
     badge_txt = subsystem.create_and_add_widget(bp_obj, unreal.TextBlock, f"{prefix}RowBadge_{idx}", line.widget)
+    badge_txt.widget.set_editor_property("clipping", unreal.WidgetClipping.CLIP_TO_BOUNDS)
+    badge_txt.widget.set_auto_wrap_text(False)
     set_slot(badge_txt.slot, valign=unreal.VerticalAlignment.V_ALIGN_CENTER)
     style_text(badge_txt.widget, badge_ph, 11, (0.96, 0.82, 0.45, 1.0))
     return row_btn

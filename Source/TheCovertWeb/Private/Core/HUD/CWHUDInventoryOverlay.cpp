@@ -147,6 +147,11 @@ void UCWHUDInventoryOverlay::DropInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 
 	const FCWItemStack DroppedStack = Inv->Stacks[ItemIndex];
 	const FName ItemID = DroppedStack.ItemID;
+	if (ItemID == FName(TEXT("Item_PlayerCoins")))
+	{
+		HUD->ShowNotification(TEXT("【行囊】行省银币无法丢弃到地面。"), FLinearColor(0.96f, 0.78f, 0.30f), 2.5f);
+		return;
+	}
 	const bool bStolen = DroppedStack.bIsStolen;
 	const FName OriginalOwner = DroppedStack.OriginalOwnerID;
 
@@ -177,6 +182,7 @@ void UCWHUDInventoryOverlay::DropInventoryItem(ACWHUD* HUD, int32 ItemIndex)
 	ACWItemActor* DroppedActor = World->SpawnActor<ACWItemActor>(ACWItemActor::StaticClass(), SpawnLoc, FRotator::ZeroRotator, SpawnParams);
 	if (DroppedActor)
 	{
+		DroppedActor->Tags.AddUnique(FName(TEXT("CWRuntimeDropped")));
 		DroppedActor->ItemUniqueId = ItemID;
 		DroppedActor->Count = 1;
 		DroppedActor->bIsStolen = bStolen;

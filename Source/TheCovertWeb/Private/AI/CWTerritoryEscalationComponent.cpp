@@ -10,7 +10,9 @@
 #include "Core/CWHUD.h"
 #include "Core/CWLog.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Interaction/CWInteractableActor.h"
 #include "Interaction/CWSmartObjectComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Simulation/CWContentRegistrySubsystem.h"
@@ -101,6 +103,21 @@ bool UCWTerritoryEscalationComponent::DoesIntruderHoldValidPass(const ACWCharact
 		{
 			if (Pair.Value.AtomicTuple.ActionOrEffectTag == TerritoryRule.RequiredPassFactTag ||
 				Pair.Value.NativeFuncTags.HasTag(TerritoryRule.RequiredPassFactTag))
+			{
+				return true;
+			}
+		}
+	}
+
+	// 若该禁区关联的门禁（吊桥铁闸 / 暗渡水门等）已被合法打开，则放行（避免凭证被消耗后在同一道已开门内重复触发缉拿）
+	if (World && TerritoryRule.ZoneRadius > 10.0f)
+	{
+		const float GateCheckRadiusSq = FMath::Square(TerritoryRule.ZoneRadius + 750.0f);
+		for (TActorIterator<ACWInteractableActor> It(World); It; ++It)
+		{
+			ACWInteractableActor* Prop = *It;
+			if (Prop && Prop->IsGateLikeType() && Prop->bIsOpened &&
+				FVector::DistSquared2D(Prop->GetActorLocation(), TerritoryRule.ZoneCenter) <= GateCheckRadiusSq)
 			{
 				return true;
 			}
@@ -363,24 +380,46 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 	else if (NewStage == ECWTerritoryEscalationStage::HostileArrest)
 	{
 		DisengageEscort();
+		bool bIsProtectedOfficialTurf = true;
 		if (UWorld* World = GetWorld())
 		{
-			if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
+			const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+			if (OwnerNPC && CReg)
 			{
-				if (GM->WorldSimulation)
+				const FCWContentFactionSpec* OwnerFaction = CReg->FindFactionOfEntity(OwnerNPC->NPCID);
+				const bool bIsAuthority = CReg->IsAuthorityRole(FName(TEXT("Role.Authority"))) && OwnerNPC->RoleTags.Contains(FName(TEXT("Role.Authority")));
+				bIsProtectedOfficialTurf = (OwnerFaction && OwnerFaction->bProtectedClass) || bIsAuthority;
+			}
+			if (bIsProtectedOfficialTurf)
+			{
+				if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>())
 				{
-					const double NowSec = World->GetTimeSeconds();
-					static constexpr double TrespassBountyCooldownSec = 30.0;
-					if (NowSec - LastTrespassBountyWorldTime >= TrespassBountyCooldownSec)
+					if (GM->WorldSimulation)
 					{
-						LastTrespassBountyWorldTime = NowSec;
-						GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 25);
-						GM->WorldSimulation->EmitEvent(
-							FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Crime.Trespass")), false),
-							FName(TEXT("Player")),
-							TerritoryRule.ZoneID,
-							TEXT("{\"Reason\":\"TerritoryTrespassEscalation\"}"));
+						const double NowSec = World->GetTimeSeconds();
+						static constexpr double TrespassBountyCooldownSec = 30.0;
+						if (NowSec - LastTrespassBountyWorldTime >= TrespassBountyCooldownSec)
+						{
+							LastTrespassBountyWorldTime = NowSec;
+							GM->WorldSimulation->AddBounty(FName(TEXT("Player")), 25);
+							GM->WorldSimulation->EmitEvent(
+								FGameplayTag::RequestGameplayTag(FName(TEXT("Act.Crime.Trespass")), false),
+								FName(TEXT("Player")),
+								TerritoryRule.ZoneID,
+								TEXT("{\"Reason\":\"TerritoryTrespassEscalation\"}"));
+						}
 					}
+				}
+			}
+			else if (ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>(); GM && GM->WorldSimulation && OwnerNPC)
+			{
+				// 非保护帮派私地：绝不污染官府全局通缉，仅在本帮派内部降好感并警告驱离
+				const double NowSec = World->GetTimeSeconds();
+				static constexpr double GangWarnCooldownSec = 30.0;
+				if (NowSec - LastTrespassBountyWorldTime >= GangWarnCooldownSec)
+				{
+					LastTrespassBountyWorldTime = NowSec;
+					GM->WorldSimulation->ModifyRelation(OwnerNPC->NPCID, FName(TEXT("Player")), -10, false);
 				}
 			}
 		}
@@ -392,26 +431,47 @@ void UCWTerritoryEscalationComponent::TransitionStage(ECWTerritoryEscalationStag
 				ACWHUD* HUD = PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
 				const double NowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 				static constexpr double TrespassBountyCooldownSec = 30.0;
-				const bool bCanOfferPeacefulArrest = HUD
-					&& TerritoryRule.bAllowPeacefulArrestPrompt
-					&& OwnerNPC && !OwnerNPC->IsCombatActive()
-					&& (NowSec - LastArrestOfferWorldTime >= TrespassBountyCooldownSec);
-				if (bCanOfferPeacefulArrest)
+				if (!bIsProtectedOfficialTurf)
 				{
-					LastArrestOfferWorldTime = NowSec;
+					// 非保护帮派领地：严禁弹出官府“禁区缉拿/缴罚自首”假提示，直接口头驱逐并在无视后转入帮派敌对
+					AI->EmitBark(FText::FromString(TEXT("未经许可别在我们的地界瞎晃悠，再不走就别怪我不客气！")));
+					if (HUD)
+					{
+						HUD->ShowNotification(TEXT("【帮派地界】你已擅闯对方私地（未惊动官方通缉），对方对你起戒心！"), FLinearColor(1.0f, 0.52f, 0.22f), 4.0f);
+					}
 					TrespassElapsedSeconds = 0.0f;
-					AI->EmitBark(FText::FromString(TEXT("站住！未经许可擅闯禁区，老实接受盘查！")));
-					HUD->ShowNotification(TEXT("【禁区缉拿】守卫拦住了你！可选择退离、缴罚销案或自首。"), FLinearColor(1.0f, 0.55f, 0.20f), 4.5f);
-					HUD->OpenDialogue(OwnerNPC);
+					if (NowSec - LastArrestOfferWorldTime >= TrespassBountyCooldownSec)
+					{
+						LastArrestOfferWorldTime = NowSec;
+					}
+					else
+					{
+						AI->TriggerHostileCombat(PlayerChar);
+					}
 				}
 				else
 				{
-					AI->EmitBark(FText::FromString(TEXT("顽固分子竟敢强闯禁区！拿下了！")));
-					if (HUD)
+					const bool bCanOfferPeacefulArrest = HUD
+						&& TerritoryRule.bAllowPeacefulArrestPrompt
+						&& OwnerNPC && !OwnerNPC->IsCombatActive()
+						&& (NowSec - LastArrestOfferWorldTime >= TrespassBountyCooldownSec);
+					if (bCanOfferPeacefulArrest)
 					{
-						HUD->ShowNotification(TEXT("【强闯禁区】守卫已对你发起缉拿！"), FLinearColor(1.0f, 0.28f, 0.22f), 4.0f);
+						LastArrestOfferWorldTime = NowSec;
+						TrespassElapsedSeconds = 0.0f;
+						AI->EmitBark(FText::FromString(TEXT("站住！未经许可擅闯禁区，老实接受盘查！")));
+						HUD->ShowNotification(TEXT("【禁区缉拿】守卫拦住了你！可选择退离、缴罚销案或自首。"), FLinearColor(1.0f, 0.55f, 0.20f), 4.5f);
+						HUD->OpenDialogue(OwnerNPC);
 					}
-					AI->TriggerHostileCombat(PlayerChar);
+					else
+					{
+						AI->EmitBark(FText::FromString(TEXT("顽固分子竟敢强闯禁区！拿下了！")));
+						if (HUD)
+						{
+							HUD->ShowNotification(TEXT("【强闯禁区】守卫已对你发起缉拿！"), FLinearColor(1.0f, 0.28f, 0.22f), 4.0f);
+						}
+						AI->TriggerHostileCombat(PlayerChar);
+					}
 				}
 			}
 		}

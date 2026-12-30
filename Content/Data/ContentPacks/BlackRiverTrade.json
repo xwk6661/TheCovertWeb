@@ -2050,8 +2050,6 @@
         "Item_BlackMarketHerbs": 60
       },
       "NegotiableGrants": [
-        "Item_SmuggleToken",
-        "Item_BlackMarketHerbs",
         "Gate_SmugglerPier"
       ],
       "KeyAnchors": [
@@ -3740,9 +3738,7 @@
       "ItemOrServiceCoinCost": {
         "Item_LockpickSet": 30
       },
-      "NegotiableGrants": [
-        "Item_LockpickSet"
-      ],
+      "NegotiableGrants": [],
       "RelationNotes": {
         "NPC_HerbalistSera": "熟识的河湾药师，愿意帮她留心药材风声"
       },
@@ -6351,7 +6347,7 @@
     "Interact.Default.DisplayName": "交互实体",
     "Interact.Default.Verb": "交互",
     "Interact.Fireplace.Empty": "【营地火盆】火势正旺，背包内暂无可投入焚毁的密匣或账本。",
-    "Notify.GateReleased": "【哨卡放行】守备队移开路障，哨卡大门已开启！",
+    "Notify.GateReleased": "【通行开启】拦路门禁已开启！",
     "HUD.Dialogue.FireplaceSubtitle": "营地设施  ·  烈火可销毁物证",
     "Interact.CurfewNotice.Document": "【黑河封锁告示】\n北岸吊桥凭领主商路特许状通行，南岸水门凭渡帮铜牌放行。\n四岸戒严期间，私渡者以走私论处！\n——领主商站守备队",
     "HUD.Compass.Dir.N": "北",
@@ -6391,7 +6387,7 @@
     "SuspectContrabandRuleKey": "Claim_SuspectContraband",
     "ProvokeRivalRuleKey": "Claim_LawTargetsRival",
     "Interact.Gate.WantedBlocked": "城防通缉生效中！北岸哨卡已严锁正门，拒绝放行——请另寻暗道或解决通缉。",
-    "Dialogue.Wanted.AuthorityRefuse": "你身上背着当众命案的通缉，官方关防绝不会为你开任何方便之门！",
+    "Dialogue.Wanted.AuthorityRefuse": "你身上背着通缉令，官方关防绝不会为你开任何方便之门！",
     "Dialogue.Wanted.AuthorityStatus": " 你身上背着通缉赏金（%d 银币），请立刻缴清罚金消除通缉！",
     "Dialogue.Wanted.PayBounty": "[销案：缴纳 %d 枚银币消除通缉]",
     "Bark.TwoBeat.DispatchDone": "这边的动静我已经核清记下，回头按规矩处置。"

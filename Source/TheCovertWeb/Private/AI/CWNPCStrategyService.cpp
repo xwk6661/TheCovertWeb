@@ -785,7 +785,7 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 								}
 							}
 						}
-						if (!ConsumedOutcome.IsEmpty())
+						if (!ConsumedOutcome.IsEmpty() && !ConsumedOutcome.StartsWith(TEXT("[")))
 						{
 							OutcomeFacts.Insert(ConsumedOutcome.Left(72), 0);
 						}
@@ -806,11 +806,11 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 						}
 						const FString EventSummary = bResolved
 							? (OutcomeFacts.Num() > 0
-								? FString::Printf(TEXT("「%s」已解决：%s"), *QSpec->Title, *OutcomeFacts[0])
-								: FString::Printf(TEXT("「%s」已达成解决条件"), *QSpec->Title))
+								? FString::Printf(TEXT("%s的事已有眉目：%s"), *QSpec->Title, *OutcomeFacts[0])
+								: FString::Printf(TEXT("%s的事已经妥善了结"), *QSpec->Title))
 							: (!FailedHintSummary.IsEmpty()
-								? FString::Printf(TEXT("「%s」已告吹：%s"), *QSpec->Title, *FailedHintSummary)
-								: FString::Printf(TEXT("「%s」彻底告吹或受挫，原有途径已全部失效"), *QSpec->Title));
+								? FailedHintSummary
+								: TEXT("这桩事体已经彻底告吹，原先的路子都断了"));
 						const APawn* FailPawn = (!bResolved) ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
 						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 						{
@@ -909,7 +909,7 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 
 					const FName RippleEventKey(*FString::Printf(TEXT("Destroyed_%s"), *DestroyedItemID.ToString()));
 					const FString Summary = FString::Printf(
-						TEXT("「%s」已被烧毁，原途径已断，但相关事宜仍有其他替代门路"),
+						TEXT("%s已被烧毁，原先指望的路子断了，未必没有别的门路"),
 						*ItemDisplay);
 					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 					{
@@ -967,7 +967,7 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 				const bool bPlayerReportedMurder = bPlayerWitnessedMurder && bHasReportingWitness;
 				if (bPlayerWitnessedMurder && QGM && QGM->WorldSimulation)
 				{
-					// 当场目击命案后立即同步下调目击者对玩家的好感度（确保后续 LiveDialogue / AI 感知不再保持 0 关系）
+					// 当场目击命案后立即同步下调目击者对玩家的好感度；若系非保护帮派同伙当场目击，立即转入帮派敌对反击（不惊动官府通缉）
 					for (ACWNPCCharacter* W : NearbyWitnesses)
 					{
 						if (!W || W->NPCID == VictimID || W->IsDead()) { continue; }
@@ -979,7 +979,17 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 						}
 						else if (bSameFac || (bPlayerReportedMurder && QWS->GetRelation(W->NPCID, VictimID, 0) >= 0))
 						{
-							QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), -40, false);
+							QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), bSameFac ? -60 : -40, false);
+							if (bSameFac && !bPlayerReportedMurder)
+							{
+								if (ACWAIController* WAI = W->GetCWAIController())
+								{
+									if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+									{
+										WAI->TriggerHostileCombat(PlayerPawn);
+									}
+								}
+							}
 						}
 					}
 				}
@@ -1046,10 +1056,10 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 					{
 						const FString VictimName = CReg->ResolveEntityDisplayName(VictimID);
 						const FString DeathSummary = bPlayerReportedMurder
-							? FString::Printf(TEXT("「%s」已当场遇害身亡，在场目击者认出凶手正是玩家，哨卡已发通缉"), *VictimName)
+							? FString::Printf(TEXT("%s刚当场遇害身亡，目击者指认是外来的闯关者下的手，哨卡已发下通缉"), *VictimName)
 							: (bPlayerWitnessedMurder
-								? FString::Printf(TEXT("「%s」已当场遇害身亡，在场目击者认出凶手正是玩家（未惊动官方通缉）"), *VictimName)
-								: FString::Printf(TEXT("「%s」已遇害身亡，当地局势骤然紧张"), *VictimName));
+								? FString::Printf(TEXT("%s刚当场遇害身亡，在场同伙亲眼认出了动手的来客"), *VictimName)
+								: FString::Printf(TEXT("%s遇害身亡，当地局势骤然紧张"), *VictimName));
 						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 						{
 							KnowledgeBus->PropagateWorldMilestoneEvent(
@@ -1197,6 +1207,10 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 			continue;
 		}
 		const bool bIsDirectTarget = (NPC->NPCID == EmittedEvent.TargetID);
+		if (bIsDirectTarget && EmittedEvent.EventTag.ToString().StartsWith(TEXT("Act.Combat.Death")))
+		{
+			continue;
+		}
 		const bool bCanWitness = !EventLocation.IsNearlyZero() &&
 			FVector::DistSquared2D(NPC->GetActorLocation(), EventLocation) <= FMath::Square(1000.0f) &&
 			(!NPC->PerceptionComponent || NPC->PerceptionComponent->CanSeeLocation(EventLocation, 1000.0f, 150.0f));

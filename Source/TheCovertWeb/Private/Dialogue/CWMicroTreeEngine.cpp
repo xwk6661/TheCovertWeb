@@ -1110,7 +1110,11 @@ FCWMicroTreeDynamicAllowlist FCWMicroTreeEngine::BuildDynamicAllowlist(
 				List.AllowedItemOrKeyIDs.AddUnique(Grant);
 				continue;
 			}
-			// 即使物品在商店有标价，只要显式列入 NegotiableGrants，也保留为可经叙事/检定授予的特权筹码
+			if (List.RoutineRetailItems.Contains(Grant))
+			{
+				// 常规商店标价商品一律归抽屉 1 确定性售卖，禁止微树绕过货架价白送或低价重卖
+				continue;
+			}
 			List.NPCAuthorizedGrants.AddUnique(Grant);
 			List.AllowedItemOrKeyIDs.AddUnique(Grant);
 			List.AllowedAnchorIDs.AddUnique(Grant);
@@ -2079,6 +2083,16 @@ bool FCWMicroTreeEngine::ExecuteMicroTreeEffects(
 	}
 	for (const TPair<FName, int32>& Req : RequiredPlayerDeductions)
 	{
+		if (Req.Key != FName(TEXT("Item_PlayerCoins")))
+		{
+			const FName BoughtFactID(*FString::Printf(TEXT("Fact.RetailBought.%s.%s"), *NPC->NPCID.ToString(), *Req.Key.ToString()));
+			if (WS->HasGlobalFact(BoughtFactID))
+			{
+				const FString Disp = Reg ? Reg->ResolveEntityDisplayName(Req.Key) : Req.Key.ToString();
+				OutFailReason = FString::Printf(TEXT("「%s」是你刚从对方手里买来的常规商品，无法当作筹码交还。"), *Disp);
+				return false;
+			}
+		}
 		if (WS->GetItemCount(PlayerInv, Req.Key) < Req.Value)
 		{
 			const FString Disp = Reg ? Reg->ResolveEntityDisplayName(Req.Key) : Req.Key.ToString();
