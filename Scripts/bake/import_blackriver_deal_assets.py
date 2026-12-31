@@ -1,11 +1,13 @@
 """Import the BlackRiver "Deal" low-poly kit and build its palette materials.
 
 Source (in-repo mirror of E:/DevAsset/Deal/01_Final_Deliverables):
-  ArtSource/Models/BlackRiverDeal/*.glb  (35 files, one 32x24 palette PNG each)
+  ArtSource/Models/BlackRiverDeal/*.glb  (skips retired SM_PACK_* sources;
+  supports both single-image palette PNGs and multi-image baseColor PNG/JPEG GLBs)
 
 Outputs (all under /Game/World/Environments/BlackRiverDeal):
-  Meshes/SM_<Name>              static meshes, slot 0 -> MI, complex-as-simple collision
-  Textures/T_BlackRiverDeal_<Name>  embedded palette, NEAREST, no mips, uncompressed (TC_EditorIcon)
+  Meshes/SM_<Name>                  static meshes, slot 0 -> MI, complex-as-simple collision
+  Textures/T_BlackRiverDeal_<Name>  embedded baseColor (<=128px palette: NEAREST/TC_EditorIcon;
+                                    >128px UV texture: TC_Default with mipmaps)
   Materials/M_BlackRiverDeal_Palette  master: TextureSampleParameter2D "Palette" -> Base Color,
                                       two-sided, Roughness 0.9, Specular 0.12
   Materials/MI_BlackRiverDeal_<Name>  one instance per mesh
