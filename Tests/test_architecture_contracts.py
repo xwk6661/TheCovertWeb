@@ -29,7 +29,7 @@ def _read_code(rel: str) -> str:
     return _strip_comments((ROOT / rel).read_text(encoding="utf-8"))
 
 
-def _function_line_span(code: str, signature_prefix: str) -> int:
+def _function_block(code: str, signature_prefix: str) -> str:
     idx = code.find(signature_prefix)
     assert idx != -1, f"Missing function signature: {signature_prefix}"
     brace_start = code.find("{", idx)
@@ -43,15 +43,23 @@ def _function_line_span(code: str, signature_prefix: str) -> int:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return code[idx : pos + 1].count("\n") + 1
+                return code[idx : pos + 1]
         pos += 1
     raise AssertionError(f"Unbalanced braces in {signature_prefix}")
+
+
+def _function_line_span(code: str, signature_prefix: str) -> int:
+    return len(_function_block(code, signature_prefix).splitlines())
 
 
 def test_p0a_hud_god_class_decoupled() -> None:
     hud_h = _read_code("Source/TheCovertWeb/Public/Core/CWHUD.h")
     assert "friend class" not in hud_h, "CWHUD.h must have zero friend class declarations"
     assert len(hud_h.splitlines()) <= 820, f"CWHUD.h grew unexpectedly ({len(hud_h.splitlines())} lines)"
+    assert re.search(r"\bint32\s+InventoryCategoryFilter\b", hud_h)
+    assert re.search(r"\bint32\s+SelectedInventorySlotIndex\b", hud_h)
+    inline_getters = re.findall(r"\b(\w+)\s*\(\)\s*const\s*\{", hud_h)
+    assert len(inline_getters) == len(set(inline_getters)), "CWHUD.h must not duplicate zero-arg const getters"
 
     legacy_hud_private = RUNTIME_SRC / "Private" / "Core" / "HUD"
     legacy_hud_public = RUNTIME_SRC / "Public" / "Core" / "HUD"
@@ -105,6 +113,8 @@ def test_p1a_dialogue_session_internal_header_hygiene() -> None:
     assert len(hdr_path.read_text(encoding="utf-8").splitlines()) <= 250
     assert not re.search(r"\binline\s+", hdr_code), "CWDialogueSessionInternal.h must not define inline business functions"
     assert "namespace CWDialogueHelper" in hdr_code
+    assert '#include "Dialogue/CWDialogueHandoffHelper.h"' in hdr_code
+    assert "struct FCWItemHandoffInfo;" not in hdr_code.split("namespace CWDialogueHelper")[0]
     assert "namespace CWDialogueHelper" in _strip_comments(cpp_path.read_text(encoding="utf-8"))
 
 
@@ -195,3 +205,35 @@ def test_p2_giant_procedural_functions_decomposed() -> None:
         "DispatchEventWitnessReplan(",
     ):
         assert helper in strat_cpp, f"Missing decomposed HandleWorldEventEmitted helper: {helper}"
+
+    # Decomposed helpers must thread state explicitly rather than referencing former locals.
+    save_h = _read_code("Source/TheCovertWeb/Public/Core/CWSaveSerializer.h")
+    assert re.search(r"UCLASS\([^)]*\)\s*class\s+THECOVERTWEB_API\s+UCWSaveSerializer\b", save_h)
+    validate_body = _function_block(save_cpp, "bool UCWSaveSerializer::LoadAndValidateSaveRootJson(")
+    assert "OutRootObj = OutRootObject;" in validate_body and "GM->" not in validate_body
+    for sig in (
+        "bool UCWSaveSerializer::RestoreWorldSimulationState(",
+        "void UCWSaveSerializer::RestorePlayerState(",
+        "void UCWSaveSerializer::RestoreNPCStates(",
+        "void UCWSaveSerializer::RestoreWorldItemsState(",
+        "void UCWSaveSerializer::RestoreBarricadesAndInteractables(",
+    ):
+        body = _function_block(save_cpp, sig)
+        assert "const TSharedPtr<FJsonObject>* PayloadObj = nullptr;" in body, sig
+        assert "RootObj->TryGetObjectField(TEXT(\"Payload\"), PayloadObj)" in body, sig
+    assert "RootObject" not in _function_block(save_cpp, "bool UCWSaveSerializer::LoadGame(")
+
+    assert "FCWPlayerKnowledgeSlice TempPlayerKnowledge;" in ws_cpp
+    for stale_flag in (
+        "bHasContainers", "bHasBounty", "bHasDeltas", "bHasDead", "bHasFacts",
+        "bHasHealth", "bHasTruth", "bHasRelations", "bHasIsolatedBeliefs",
+        "bHasFactionLedger", "bHasZones", "bHasEntityFlags", "bHasSkillChecks",
+        "bHasQuests", "bHasMemoryBanks",
+    ):
+        assert stale_flag not in ws_cpp, f"Stale pre-staging local flag: {stale_flag}"
+
+    event_body = _function_block(strat_cpp, "void UCWNPCStrategyService::HandleWorldEventEmitted(")
+    assert "Act.Faction.RelationChanged" in event_body and "DispositionChanged" not in event_body
+    assert "if (!bSkipWitnessReplan)" in event_body
+    dispatch_body = _function_block(strat_cpp, "void UCWNPCStrategyService::DispatchEventWitnessReplan(")
+    assert "FVector EventLocation = FVector::ZeroVector;" in dispatch_body

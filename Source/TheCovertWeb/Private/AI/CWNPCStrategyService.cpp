@@ -659,7 +659,7 @@ FName UCWNPCStrategyService::ResolveNPCFactionIDForWorld(UWorld* World, const AC
 	return NAME_None;
 }
 
-void UCWNPCStrategyService::HandleQuestMutatedCausalEvent(
+bool UCWNPCStrategyService::HandleQuestMutatedCausalEvent(
 	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent)
 {
 	const FString TagStr = EmittedEvent.EventTag.ToString();
@@ -782,14 +782,15 @@ void UCWNPCStrategyService::HandleQuestMutatedCausalEvent(
 							FailPawn ? FailPawn->GetActorLocation() : FVector::ZeroVector);
 					}
 				}
-				return;
+				return true;
 			}
 		}
 	}
+	return false;
 }
 
-void UCWNPCStrategyService::HandleFactionOrItemDestroyedCausalEvent(
-	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr)
+bool UCWNPCStrategyService::HandleFactionOrItemDestroyedCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr, float Salience, const FString& EventDesc)
 {
 	if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged")) || TagStr.StartsWith(TEXT("Act.Faction.RelationChanged")))
 	{
@@ -803,7 +804,7 @@ void UCWNPCStrategyService::HandleFactionOrItemDestroyedCausalEvent(
 				RequestReplanForNPC(AliveNPC, Salience, EventDesc, false);
 			}
 		}
-		return;
+		return true;
 	}
 	else if (TagStr.StartsWith(TEXT("Act.Item.Destroyed")))
 	{
@@ -885,10 +886,11 @@ void UCWNPCStrategyService::HandleFactionOrItemDestroyedCausalEvent(
 						!RefLoc.IsNearlyZero(),
 						RefLoc);
 				}
-				return;
+				return true;
 			}
 		}
 	}
+	return false;
 }
 
 void UCWNPCStrategyService::HandleCombatDeathCausalEvent(
@@ -1046,8 +1048,8 @@ void UCWNPCStrategyService::HandleCombatDeathCausalEvent(
 	}
 }
 
-void UCWNPCStrategyService::HandleGateZoneOrRelationCausalEvent(
-	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr)
+bool UCWNPCStrategyService::HandleGateZoneOrRelationCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr, float Salience, const FString& EventDesc)
 {
 	if (TagStr.StartsWith(TEXT("Act.Gate.Open")))
 	{
@@ -1120,7 +1122,7 @@ void UCWNPCStrategyService::HandleGateZoneOrRelationCausalEvent(
 				}
 			}
 		}
-		return;
+		return true;
 	}
 	else if (TagStr.StartsWith(TEXT("Act.Relation.Modified")))
 	{
@@ -1146,13 +1148,15 @@ void UCWNPCStrategyService::HandleGateZoneOrRelationCausalEvent(
 				RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
 			}
 		}
-		return;
+		return true;
 	}
+	return false;
 }
 
 void UCWNPCStrategyService::DispatchEventWitnessReplan(
-	UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc)
+	UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc, float Salience)
 {
+	FVector EventLocation = FVector::ZeroVector;
 	if (const ACWNPCCharacter* TargetNPC = FindNPCByID(EmittedEvent.TargetID))
 	{
 		EventLocation = TargetNPC->GetActorLocation();
@@ -1253,17 +1257,18 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 	const FString TagStr = EmittedEvent.EventTag.ToString();
 
 	// 因果对话预烘焙路由：任务变迁 / 阵营声望变化 / 关系跨档位时，非紧急异步唤醒相关 NPC 刷新 GreetingBrief 与 SituationComment
+	bool bSkipWitnessReplan = false;
 	if (const UCWSpatialRegistrySubsystem* CausalSpatial = UCWSpatialRegistrySubsystem::Get(this))
 	{
 		if (TagStr.StartsWith(TEXT("Act.Quest.Mutated")))
 		{
-			HandleQuestMutatedCausalEvent(World, CausalSpatial, EmittedEvent);
+			bSkipWitnessReplan = HandleQuestMutatedCausalEvent(World, CausalSpatial, EmittedEvent);
 		}
 		else if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged"))
-			|| TagStr.StartsWith(TEXT("Act.Faction.DispositionChanged"))
+			|| TagStr.StartsWith(TEXT("Act.Faction.RelationChanged"))
 			|| TagStr.StartsWith(TEXT("Act.Item.Destroyed")))
 		{
-			HandleFactionOrItemDestroyedCausalEvent(World, CausalSpatial, EmittedEvent, TagStr);
+			bSkipWitnessReplan = HandleFactionOrItemDestroyedCausalEvent(World, CausalSpatial, EmittedEvent, TagStr, Salience, EventDesc);
 		}
 		else if (TagStr.StartsWith(TEXT("Act.Combat.Death")))
 		{
@@ -1273,11 +1278,14 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 			|| TagStr.StartsWith(TEXT("Act.Zone.ControlChanged"))
 			|| TagStr.StartsWith(TEXT("Act.Relation.Modified")))
 		{
-			HandleGateZoneOrRelationCausalEvent(World, CausalSpatial, EmittedEvent, TagStr);
+			bSkipWitnessReplan = HandleGateZoneOrRelationCausalEvent(World, CausalSpatial, EmittedEvent, TagStr, Salience, EventDesc);
 		}
 	}
 
-	DispatchEventWitnessReplan(World, EmittedEvent, EventDesc);
+	if (!bSkipWitnessReplan)
+	{
+		DispatchEventWitnessReplan(World, EmittedEvent, EventDesc, Salience);
+	}
 }
 bool UCWNPCStrategyService::NotifyPlayerClaimOrEvidence(
 	FName TargetNPCID,

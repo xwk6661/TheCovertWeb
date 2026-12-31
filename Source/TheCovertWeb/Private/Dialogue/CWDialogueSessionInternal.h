@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Core/CWTypes.h"
+#include "Dialogue/CWDialogueHandoffHelper.h"
 #include "Dialogue/CWDialogueTypes.h"
 
+class FJsonObject;
 class ACWCharacter;
 class ACWGameModeBase;
 class ACWNPCCharacter;
@@ -23,7 +25,6 @@ struct FCWPlayerKnowledgeEntry;
 class UCWNPCCognitiveComponent;
 struct FCWContentQuestFrameSpec;
 struct FCWDynamicInteractionHook;
-struct FCWItemHandoffInfo;
 struct FCWNPCDialogueState;
 struct FCWSceneNPCSpec;
 struct FCWStructuredPredicate;

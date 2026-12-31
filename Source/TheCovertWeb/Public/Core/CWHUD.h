@@ -721,13 +721,6 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|HUD")
 	TArray<FCWOverheadBark> ActiveOverheadBarks;
 
-	/**
-	 * @brief 多行文本智能自动折行绘制辅助函数
-	 * @return 绘制的总行数
-	 */
-	/** @brief 统一的亮/暗场景高可读文本、精准居中与右对齐绘制 */
-
-
 	/** @brief 清空打字机状态并为下一条回复重新开始逐字播放 */
 	void ResetDialogueTypewriterForNextReply()
 	{
@@ -744,11 +737,9 @@ public:
 	// 封装后的 UI/反馈状态访问器（无友元直访）
 	// ==========================================
 
-	float GetHitMarkerTimer() const { return HitMarkerTimer; }
 	void SetHitMarkerTimer(float Value) { HitMarkerTimer = Value; }
 	void DecayHitMarkerTimer(float DeltaSeconds) { HitMarkerTimer = FMath::Max(0.0f, HitMarkerTimer - DeltaSeconds); }
 
-	ACWNPCCharacter* GetLastCombatTarget() const { return LastCombatTarget.Get(); }
 	float GetLastCombatTargetTimer() const { return LastCombatTargetTimer; }
 
 	TArray<FCWFloatingDamage>& GetActiveFloatingDamages() { return ActiveFloatingDamages; }
@@ -798,6 +789,8 @@ public:
 	const TArray<FCWSaveSlotMetadata>& GetCachedSaveSlots() const { return CachedSaveSlots; }
 
 private:
+	int32 InventoryCategoryFilter = 0;
+	int32 SelectedInventorySlotIndex = 0;
 	float HitMarkerTimer = 0.0f;
 	TWeakObjectPtr<ACWNPCCharacter> LastCombatTarget;
 	float LastCombatTargetTimer = 0.0f;

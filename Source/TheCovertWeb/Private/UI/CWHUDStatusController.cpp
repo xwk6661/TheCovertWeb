@@ -12,7 +12,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
-#include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -78,12 +77,7 @@ void UCWHUDStatusController::Refresh(
 		return;
 	}
 
-	if (BoundHUD->Canvas)
-	{
-		ViewModel.FallbackViewSize = FVector2D(
-			FMath::Max(1.0f, BoundHUD->Canvas->ClipX),
-			FMath::Max(1.0f, BoundHUD->Canvas->ClipY));
-	}
+	ViewModel.FallbackViewSize = FVector2D(FMath::Max(1.0f, ViewW), FMath::Max(1.0f, ViewH));
 
 	const float DeltaSeconds = (BoundHUD->GetWorld()
 		&& BoundHUD->GetWorld()->GetDeltaSeconds() > 0.0f)

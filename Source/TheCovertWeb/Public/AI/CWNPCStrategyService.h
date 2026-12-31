@@ -174,11 +174,11 @@ protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);
 	static FName ResolveNPCFactionIDForWorld(UWorld* World, const ACWNPCCharacter* InNPC);
-	void HandleQuestMutatedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent);
-	void HandleFactionOrItemDestroyedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr);
+	bool HandleQuestMutatedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent);
+	bool HandleFactionOrItemDestroyedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr, float Salience, const FString& EventDesc);
 	void HandleCombatDeathCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent);
-	void HandleGateZoneOrRelationCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr);
-	void DispatchEventWitnessReplan(UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc);
+	bool HandleGateZoneOrRelationCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr, float Salience, const FString& EventDesc);
+	void DispatchEventWitnessReplan(UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc, float Salience);
 
 private:
 	struct FInFlightStrategyRequestMeta

@@ -632,13 +632,13 @@ struct FCWWorldStateImportStaging
 	TMap<FName, FString> TempTruth;
 	TMap<FName, int32> TempRelations;
 	TMap<FName, FCWBeliefSlice> TempIsolatedBeliefs;
-	TMap<FName, FCWFactionLedgerRecord> TempFactionLedger;
+	FCWFactionLedger TempFactionLedger;
 	TMap<FName, FCWZoneStateRecord> TempZones;
 	TMap<FName, FString> TempEntityFlags;
 	TMap<FName, bool> TempSkillChecks;
 	TMap<FName, FCWQuestRuntimeState> TempQuests;
 	TMap<FName, FCWNPCMemoryBankSnapshot> TempMemoryBanks;
-	TArray<FCWPlayerKnowledgeEntry> TempPlayerKnowledge;
+	FCWPlayerKnowledgeSlice TempPlayerKnowledge;
 	TArray<FCWPendingWitnessReport> TempPendingWitnessReports;
 };
 
@@ -648,7 +648,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* ContainersObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("Containers"), ContainersObj) && ContainersObj && (*ContainersObj).IsValid())
 	{
-		bHasContainers = true;
 		for (const auto& Pair : (*ContainersObj)->Values)
 		{
 			FCWItemStackContainer& NewContainer = S.TempContainers.FindOrAdd(FName(*Pair.Key));
@@ -679,7 +678,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* BountyObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("BountyLedger"), BountyObj) && BountyObj && (*BountyObj).IsValid())
 	{
-		bHasBounty = true;
 		for (const auto& Pair : (*BountyObj)->Values)
 		{
 			double BountyNum = 0.0;
@@ -693,7 +691,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TArray<TSharedPtr<FJsonValue>>* DeltasArray = nullptr;
 	if (RootObject->TryGetArrayField(TEXT("ActorDeltas"), DeltasArray) && DeltasArray)
 	{
-		bHasDeltas = true;
 		for (const auto& Val : *DeltasArray)
 		{
 			TSharedPtr<FJsonObject> RecObj = Val->AsObject();
@@ -716,7 +713,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TArray<TSharedPtr<FJsonValue>>* DeadArray = nullptr;
 	if (RootObject->TryGetArrayField(TEXT("DeadEntities"), DeadArray) && DeadArray)
 	{
-		bHasDead = true;
 		for (const auto& Val : *DeadArray)
 		{
 			if (Val.IsValid()) { S.TempDead.Add(FName(*Val->AsString())); }
@@ -726,7 +722,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* FactsObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("GlobalFacts"), FactsObj) && FactsObj && (*FactsObj).IsValid())
 	{
-		bHasFacts = true;
 		for (const auto& Pair : (*FactsObj)->Values)
 		{
 			FCWSemanticEntry Fact;
@@ -740,7 +735,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* HealthObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("EntityHealth"), HealthObj) && HealthObj && (*HealthObj).IsValid())
 	{
-		bHasHealth = true;
 		for (const auto& Pair : (*HealthObj)->Values)
 		{
 			double HealthVal = 100.0;
@@ -754,7 +748,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* TruthObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("WorldTruth"), TruthObj) && TruthObj && (*TruthObj).IsValid())
 	{
-		bHasTruth = true;
 		for (const auto& Pair : (*TruthObj)->Values)
 		{
 			if (Pair.Value.IsValid()) { S.TempTruth.Add(FName(*Pair.Key), Pair.Value->AsString()); }
@@ -764,7 +757,6 @@ void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
 	const TSharedPtr<FJsonObject>* RelObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("RelationMatrix"), RelObj) && RelObj && (*RelObj).IsValid())
 	{
-		bHasRelations = true;
 		for (const auto& Pair : (*RelObj)->Values)
 		{
 			double RelNum = 0.0;
@@ -783,7 +775,6 @@ void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
 	const TSharedPtr<FJsonObject>* IsolatedJsonObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("IsolatedNPCBeliefs"), IsolatedJsonObj) && IsolatedJsonObj && (*IsolatedJsonObj).IsValid())
 	{
-		bHasIsolatedBeliefs = true;
 		for (const auto& SlicePair : (*IsolatedJsonObj)->Values)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* EntriesArr = nullptr;
@@ -821,7 +812,6 @@ void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
 	const TSharedPtr<FJsonObject>* FactionObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("FactionLedger"), FactionObj) && FactionObj && (*FactionObj).IsValid())
 	{
-		bHasFactionLedger = true;
 		const TSharedPtr<FJsonObject>* SubObj = nullptr;
 		if ((*FactionObj)->TryGetObjectField(TEXT("PlayerReputation"), SubObj) && SubObj && (*SubObj).IsValid())
 		{
@@ -850,7 +840,6 @@ void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
 	const TSharedPtr<FJsonObject>* ZonesObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("ZoneStateLedger"), ZonesObj) && ZonesObj && (*ZonesObj).IsValid())
 	{
-		bHasZones = true;
 		for (const auto& Pair : (*ZonesObj)->Values)
 		{
 			const TSharedPtr<FJsonObject> ZObj = Pair.Value->AsObject();
@@ -879,7 +868,6 @@ void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
 	const TSharedPtr<FJsonObject>* EntFlagsObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("EntityStateFlags"), EntFlagsObj) && EntFlagsObj && (*EntFlagsObj).IsValid())
 	{
-		bHasEntityFlags = true;
 		for (const auto& Pair : (*EntFlagsObj)->Values)
 		{
 			if (Pair.Value.IsValid()) { S.TempEntityFlags.Add(FName(*Pair.Key), Pair.Value->AsString()); }
@@ -889,7 +877,6 @@ void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
 	const TSharedPtr<FJsonObject>* SkillObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("SkillCheckResults"), SkillObj) && SkillObj && (*SkillObj).IsValid())
 	{
-		bHasSkillChecks = true;
 		for (const auto& Pair : (*SkillObj)->Values)
 		{
 			bool bVal = false;
@@ -908,7 +895,6 @@ void UCWWorldStateSerializer::ParseQuestsAndMemoryFromJson(
 	const TSharedPtr<FJsonObject>* QuestsObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("QuestWebLedger"), QuestsObj) && QuestsObj && (*QuestsObj).IsValid())
 	{
-		bHasQuests = true;
 		for (const auto& QPair : (*QuestsObj)->Values)
 		{
 			const TSharedPtr<FJsonObject> QObj = QPair.Value->AsObject();
@@ -1008,7 +994,6 @@ void UCWWorldStateSerializer::ParseQuestsAndMemoryFromJson(
 	const TSharedPtr<FJsonObject>* MemBanksJson = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("NPCMemoryBanks"), MemBanksJson) && MemBanksJson && (*MemBanksJson).IsValid())
 	{
-		bHasMemoryBanks = true;
 		for (const auto& Pair : (*MemBanksJson)->Values)
 		{
 			const TSharedPtr<FJsonObject> BankObj = Pair.Value->AsObject();
@@ -1191,10 +1176,6 @@ void UCWWorldStateSerializer::CommitStagedImport(
 		State->EarliestRetainedSeqID = State->NextEventSeqID;
 	}
 	// 全量原子替换：存档缺键时对应 Temp* 为空容器，自动等价于 Reset()，彻底杜绝旧档/跨档残留脏状态
-	(void)bHasContainers; (void)bHasBounty; (void)bHasDeltas; (void)bHasDead;
-	(void)bHasFacts; (void)bHasHealth; (void)bHasTruth; (void)bHasRelations;
-	(void)bHasIsolatedBeliefs; (void)bHasFactionLedger; (void)bHasZones;
-	(void)bHasEntityFlags; (void)bHasSkillChecks; (void)bHasQuests; (void)bHasMemoryBanks;
 	State->Containers = MoveTemp(S.TempContainers);
 	State->BountyLedger = MoveTemp(S.TempBounty);
 	State->ActorDeltas = MoveTemp(S.TempDeltas);
@@ -1271,14 +1252,6 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		S.TempEarliestSeq = FMath::Max<int64>(1, FCString::Atoi64(*EarliestStr));
 		S.bHasEarliestSeq = true;
 	}
-
-	FCWFactionLedger TempFactionLedger;
-	FCWPlayerKnowledgeSlice TempPlayerKnowledge;
-
-	bool bHasContainers = false, bHasBounty = false, bHasDeltas = false, bHasDead = false;
-	bool bHasFacts = false, bHasHealth = false, bHasTruth = false, bHasRelations = false;
-	bool bHasIsolatedBeliefs = false, bHasFactionLedger = false, bHasZones = false;
-	bool bHasEntityFlags = false, bHasSkillChecks = false, bHasQuests = false, bHasMemoryBanks = false;
 
 
 	ParseCoreLedgersFromJson(RootObject, S);

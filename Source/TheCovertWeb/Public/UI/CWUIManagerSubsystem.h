@@ -9,6 +9,8 @@
 class ACWHUD;
 class UCWHUDRootWidget;
 struct FCWInventoryUseResult;
+enum class ECWQuestObjectiveState : uint8;
+enum class ECWQuestLifecycle : uint8;
 
 /**
  * @enum ECWUIDirtyFlags
@@ -178,6 +180,8 @@ public:
 
 private:
 	static bool ResolveUMGEnabledSetting();
+	static FString FormatObjectiveStateBadge(ECWQuestObjectiveState State);
+	static FString FormatLifecycleBadge(ECWQuestLifecycle Lifecycle);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCWHUDRootWidget> HUDWidget = nullptr;

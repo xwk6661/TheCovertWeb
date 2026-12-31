@@ -471,7 +471,7 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 
 
 bool UCWSaveSerializer::LoadAndValidateSaveRootJson(
-	UCWSaveManager* Manager, UWorld* World, const FString& SlotName, TSharedPtr<FJsonObject>& OutRootObj)
+	UCWSaveManager* Manager, UWorld* World, const FString& SlotName, TSharedPtr<FJsonObject>& OutRootObj, FString& OutJsonContent)
 {
 	FString TargetFilePath = Manager->GetSaveFilePath(SlotName);
 	FString BakFilePath = TargetFilePath + TEXT(".bak");
@@ -617,38 +617,18 @@ bool UCWSaveSerializer::LoadAndValidateSaveRootJson(
 		}
 	}
 
-	// 0b. 取消全部在途异步 LLM 请求与仲裁/策略任务，防止旧档回调污染新世界状态
-	if (GM->SemanticProvider)
-	{
-		GM->SemanticProvider->CancelAllRequests();
-	}
-	if (UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>())
-	{
-		StrategySvc->CancelAllInFlightForLoad();
-	}
-	if (APlayerController* PrePC = World->GetFirstPlayerController())
-	{
-		if (ACWHUD* PreHUD = Cast<ACWHUD>(PrePC->GetHUD()); PreHUD && PreHUD->IsAnyModalOpen())
-		{
-			PreHUD->CloseAllModalStates();
-			PrePC->bShowMouseCursor = false;
-			FInputModeGameOnly GameOnlyMode;
-			PrePC->SetInputMode(GameOnlyMode);
-			UGameplayStatics::SetGamePaused(World, false);
-		}
-	}
-
-
-	return OutRootObj.IsValid();
+	OutRootObj = OutRootObject;
+	OutJsonContent = JsonContent;
+	return true;
 }
 
 bool UCWSaveSerializer::RestoreWorldSimulationState(
-	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj, const FString& JsonContent, const FString& TargetFilePath)
 {
 	// 1. 恢复 WorldSimulation 增量因果状态
 	bool bWorldRestored = false;
-	const TSharedPtr<FJsonObject>* PayloadObj;
-	if (RootObject->TryGetObjectField(TEXT("Payload"), PayloadObj) && PayloadObj->IsValid())
+	const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+	if (RootObj->TryGetObjectField(TEXT("Payload"), PayloadObj) && PayloadObj && (*PayloadObj).IsValid())
 	{
 		const TSharedPtr<FJsonObject>* DeltaObj;
 		if ((*PayloadObj)->TryGetObjectField(TEXT("WorldDelta"), DeltaObj))
@@ -775,6 +755,9 @@ bool UCWSaveSerializer::RestoreWorldSimulationState(
 void UCWSaveSerializer::RestorePlayerState(
 	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
 {
+	const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+	RootObj->TryGetObjectField(TEXT("Payload"), PayloadObj);
+
 	// 2. 恢复玩家实体坐标与 SPECIAL 属性
 	APlayerController* PC = World->GetFirstPlayerController();
 	ACWCharacter* PlayerChar = PC ? Cast<ACWCharacter>(PC->GetPawn()) : nullptr;
@@ -924,6 +907,9 @@ void UCWSaveSerializer::RestorePlayerState(
 void UCWSaveSerializer::RestoreNPCStates(
 	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
 {
+	const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+	RootObj->TryGetObjectField(TEXT("Payload"), PayloadObj);
+
 	// 3. 恢复所有 NPC 状态记录
 	if (PayloadObj && PayloadObj->IsValid())
 	{
@@ -1065,8 +1051,11 @@ void UCWSaveSerializer::RestoreNPCStates(
 }
 
 void UCWSaveSerializer::RestoreWorldItemsState(
-	UWorld* World, const TSharedPtr<FJsonObject>& RootObj)
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
 {
+	const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+	RootObj->TryGetObjectField(TEXT("Payload"), PayloadObj);
+
 	// 4. 恢复地面物品可见性与休眠
 	TArray<FCWItemStack> GroundStacks;
 	if (const FCWItemStackContainer* GroundCont = GM->WorldState->FindContainer(FName(TEXT("Ground"))))
@@ -1155,8 +1144,11 @@ void UCWSaveSerializer::RestoreWorldItemsState(
 }
 
 void UCWSaveSerializer::RestoreBarricadesAndInteractables(
-	UWorld* World, const TSharedPtr<FJsonObject>& RootObj)
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
 {
+	const TSharedPtr<FJsonObject>* PayloadObj = nullptr;
+	RootObj->TryGetObjectField(TEXT("Payload"), PayloadObj);
+
 	// 5. 恢复关卡交互路障状态（支持多路障映射与旧版单路障字段回退）
 	if (PayloadObj && PayloadObj->IsValid())
 	{
@@ -1257,24 +1249,48 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 	}
 
 	TSharedPtr<FJsonObject> RootObj;
-	if (!LoadAndValidateSaveRootJson(Manager, World, SlotName, RootObj))
+	FString JsonContent;
+	if (!LoadAndValidateSaveRootJson(Manager, World, SlotName, RootObj, JsonContent))
 	{
 		return false;
 	}
 
-	if (!RestoreWorldSimulationState(World, GM, RootObj))
+	// 校验通过后再取消全部在途异步 LLM 请求并复位模态，防止旧档回调污染新世界状态
+	if (GM->SemanticProvider)
+	{
+		GM->SemanticProvider->CancelAllRequests();
+	}
+	if (UCWNPCStrategyService* StrategySvc = World->GetSubsystem<UCWNPCStrategyService>())
+	{
+		StrategySvc->CancelAllInFlightForLoad();
+	}
+	APlayerController* PC = World->GetFirstPlayerController();
+	if (PC)
+	{
+		if (ACWHUD* PreHUD = Cast<ACWHUD>(PC->GetHUD()); PreHUD && PreHUD->IsAnyModalOpen())
+		{
+			PreHUD->CloseAllModalStates();
+			PC->bShowMouseCursor = false;
+			FInputModeGameOnly GameOnlyMode;
+			PC->SetInputMode(GameOnlyMode);
+			UGameplayStatics::SetGamePaused(World, false);
+		}
+	}
+
+	const FString TargetFilePath = Manager->GetSaveFilePath(SlotName);
+	if (!RestoreWorldSimulationState(World, GM, RootObj, JsonContent, TargetFilePath))
 	{
 		return false;
 	}
 	RestorePlayerState(World, GM, RootObj);
 	RestoreNPCStates(World, GM, RootObj);
-	RestoreWorldItemsState(World, RootObj);
-	RestoreBarricadesAndInteractables(World, RootObj);
+	RestoreWorldItemsState(World, GM, RootObj);
+	RestoreBarricadesAndInteractables(World, GM, RootObj);
 
 	// 6. 恢复累计游玩时间
-	const TSharedPtr<FJsonObject>* HeaderObj;
+	const TSharedPtr<FJsonObject>* HeaderObj = nullptr;
 	FString DisplayName = SlotName;
-	if (RootObject->TryGetObjectField(TEXT("Header"), HeaderObj) && HeaderObj->IsValid())
+	if (RootObj->TryGetObjectField(TEXT("Header"), HeaderObj) && HeaderObj && (*HeaderObj).IsValid())
 	{
 		Manager->AccumulatedPlayTime = static_cast<float>((*HeaderObj)->GetNumberField(TEXT("PlayTimeSeconds")));
 		DisplayName = (*HeaderObj)->GetStringField(TEXT("DisplayName"));
