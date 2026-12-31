@@ -5,8 +5,7 @@
 #include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/Scene/CWSceneSetupSubsystem.h"
 #include "Core/Scene/CWSceneDefinitionDataAsset.h"
-#include "Core/Scene/CWVisualProbeSubsystem.h"
-#include "Core/CWBenchmarkRunner.h"
+#include "Core/CWDevAutomationHooks.h"
 #include "Combat/CWCombatComponent.h"
 #include "Combat/CWWeaponDataAsset.h"
 #include "Combat/CWTargetingComponent.h"
@@ -64,8 +63,6 @@ ACWGameModeBase::ACWGameModeBase()
 	WorldSimulation = nullptr;
 	TagMatcher = nullptr;
 	SaveManager = nullptr;
-	BenchmarkRunner = nullptr;
-
 	// 构造函数只设原生兜底类；蓝图类路径统一由 L1 全局配置层 UCWProjectSettings
 	// （Config/DefaultGame.ini -> [/Script/TheCovertWeb.CWProjectSettings]）以软引用提供，
 	// 构造函数内不再出现任何 ConstructorHelpers 与 `/Game/`、`/Engine/` 硬编码路径。
@@ -362,12 +359,10 @@ void ACWGameModeBase::StartPlay()
 void ACWGameModeBase::RunHeadlessBenchmark(const FString& Scenario)
 {
 #if !UE_BUILD_SHIPPING
-	if (!BenchmarkRunner)
+	if (FCWDevAutomationHooks::OnRunHeadlessBenchmark)
 	{
-		BenchmarkRunner = NewObject<UCWBenchmarkRunner>(this, TEXT("CWBenchmarkRunner"));
-		BenchmarkRunner->Initialize(this);
+		FCWDevAutomationHooks::OnRunHeadlessBenchmark(this, Scenario);
 	}
-	BenchmarkRunner->RunHeadlessBenchmark(Scenario);
 #else
 	(void)Scenario;
 #endif
@@ -393,19 +388,19 @@ bool ACWGameModeBase::SetupContentPackScene(const FString& PackRelativePath)
 void ACWGameModeBase::RunCombatVisualProbe()
 {
 #if !UE_BUILD_SHIPPING
-	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunCombatVisualProbe(this); } }
+	if (FCWDevAutomationHooks::OnRunCombatVisualProbe) { FCWDevAutomationHooks::OnRunCombatVisualProbe(this); }
 #endif
 }
 void ACWGameModeBase::RunSandboxVisualProbe()
 {
 #if !UE_BUILD_SHIPPING
-	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunSandboxVisualProbe(this); } }
+	if (FCWDevAutomationHooks::OnRunSandboxVisualProbe) { FCWDevAutomationHooks::OnRunSandboxVisualProbe(this); }
 #endif
 }
 void ACWGameModeBase::RunScenarioVisualProbe(const FString& ProbeTag)
 {
 #if !UE_BUILD_SHIPPING
-	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunScenarioVisualProbe(this, ProbeTag); } }
+	if (FCWDevAutomationHooks::OnRunScenarioVisualProbe) { FCWDevAutomationHooks::OnRunScenarioVisualProbe(this, ProbeTag); }
 #else
 	(void)ProbeTag;
 #endif
@@ -444,7 +439,7 @@ bool ACWGameModeBase::SetupMinimalSandboxScene()
 void ACWGameModeBase::RunMinimalVisualProbe()
 {
 #if !UE_BUILD_SHIPPING
-	if (UWorld* W = GetWorld()) { if (auto* Sub = W->GetSubsystem<UCWVisualProbeSubsystem>()) { Sub->RunMinimalVisualProbe(this); } }
+	if (FCWDevAutomationHooks::OnRunMinimalVisualProbe) { FCWDevAutomationHooks::OnRunMinimalVisualProbe(this); }
 #endif
 }
 

@@ -21,6 +21,19 @@
 				"Engine",
 				"CoreUObject"
 			]
+		},
+		{
+			"Name": "TheCovertWebDev",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [
+				"Shipping"
+			],
+			"AdditionalDependencies": [
+				"Engine",
+				"CoreUObject",
+				"TheCovertWeb"
+			]
 		}
 	],
 	"Plugins": [

@@ -132,7 +132,7 @@ def test_phase2_framework_anti_fake_shop_grounded_context_and_check_feedback() -
 
     # v1/v2 menu dedup, trade fallback protection, mid-dialogue overwrite guard, and state-based convergence
     choices_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
-    internal_h = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal_h = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     sess_cpp = code_without_comments("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
     strat_cpp = code_without_comments("Source/TheCovertWeb/Private/AI/CWNPCStrategyService.cpp")
     qweb_cpp = code_without_comments("Source/TheCovertWeb/Private/Simulation/Quest/CWQuestWebSubsystem.cpp")

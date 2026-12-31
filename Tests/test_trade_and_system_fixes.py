@@ -113,7 +113,7 @@ def test_dialogue_drawer1_exposes_open_trade_and_preserves_fallback() -> None:
     choices_cpp = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     actions_cpp = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
 
-    internal_h = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal_h = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     assert "Dyn_Action_OpenTrade" in (choices_cpp + internal_h)
     assert "Dyn_Action_OpenTrade" in actions_cpp
     assert "HUD->OpenTrade(NPC)" in actions_cpp
@@ -181,7 +181,7 @@ def test_fix7_expanded_belief_keys_and_authority_exposure_alert() -> None:
 
 
 def test_fix9_wanted_surrender_softlock_escape() -> None:
-    int_h = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    int_h = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     choices_cpp = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     actions_cpp = read_text("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
 
@@ -271,7 +271,7 @@ def test_open_trade_guards_missing_wbp_and_escape_closes_trade():
 
 
 def test_open_trade_from_dialogue_has_null_and_ended_session_guards():
-    overlay_cpp = (ROOT / "Source/TheCovertWeb/Private/Core/HUD/CWHUDDialogueOverlay.cpp").read_text(encoding="utf-8")
+    overlay_cpp = (ROOT / "Source/TheCovertWeb/Private/Interaction/CWDialogueInteractionService.cpp").read_text(encoding="utf-8")
     assert "!HUD->bIsDialogueActive || !HUD->CurrentDialogueNPC || !HUD->CurrentDialogueNPC->DialogueSession" in overlay_cpp
     session_cpp = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp").read_text(encoding="utf-8")
     assert "if (bIsEnded)" in session_cpp
@@ -397,7 +397,7 @@ def test_authorized_transfer_validates_eligible_unplanted_stock_before_mutation(
 
 
 def test_surrender_bounty_confiscates_only_stolen_stacks_with_matching_item_id():
-    internal_h = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h").read_text(encoding="utf-8")
+    internal_h = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp").read_text(encoding="utf-8")
     sim_h = (ROOT / "Source/TheCovertWeb/Public/Simulation/CWWorldSimulation.h").read_text(encoding="utf-8")
     sim_cpp = (ROOT / "Source/TheCovertWeb/Private/Simulation/CWWorldSimulation.cpp").read_text(encoding="utf-8")
     assert "bool RemoveItemStack(FName ContainerID, FName ItemID, int32 Quantity, bool bStolenOnly = false)" in sim_h

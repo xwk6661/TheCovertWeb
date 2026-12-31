@@ -25,7 +25,7 @@ def test_phase4_cleanup_tails_resolved() -> None:
     assert "NPCVisualProfileRegistry" not in settings_h
     assert "NPCVisualProfile;" in settings_h
 
-    probe_cpp = (ROOT / "Source/TheCovertWeb/Private/Core/Scene/CWVisualProbeSubsystem.cpp").read_text(encoding="utf-8")
+    probe_cpp = (ROOT / "Source/TheCovertWebDev/Private/Core/Scene/CWVisualProbeSubsystem.cpp").read_text(encoding="utf-8")
     assert "FInputKeyParams(" not in probe_cpp
     assert "FInputKeyEventArgs::CreateSimulated(" in probe_cpp
 

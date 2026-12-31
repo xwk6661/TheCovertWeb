@@ -128,7 +128,7 @@ def test_p0_shipping_packaging_config_and_scripts_consistent() -> None:
             assert plugin.get("TargetAllowList") == ["Editor"], f"{plugin['Name']} must be Editor-only"
 
     # Cross-check Insights stress scenario matches CWBenchmarkRunner.cpp
-    runner_cpp = read_text("Source/TheCovertWeb/Private/Core/CWBenchmarkRunner.cpp")
+    runner_cpp = read_text("Source/TheCovertWebDev/Private/Core/CWBenchmarkRunner.cpp")
     insights_raw = (ROOT / "Scripts/launch/Run_BlackRiver_Insights.bat").read_bytes()
     assert b"\r\n" in insights_raw and insights_raw.replace(b"\r\n", b"").find(b"\n") == -1
     insights_text = insights_raw.decode("utf-8")
@@ -148,7 +148,7 @@ def test_p0_shipping_packaging_config_and_scripts_consistent() -> None:
 def test_p1_parallel_for_motive_evaluation_and_determinism_suite() -> None:
     planner_h = read_text("Source/TheCovertWeb/Public/AI/CWNPCPlannerComponent.h")
     planner_cpp = read_text("Source/TheCovertWeb/Private/AI/CWNPCPlannerComponent.cpp")
-    stress_cpp = read_text("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkStressSuite.cpp")
+    stress_cpp = read_text("Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkStressSuite.cpp")
 
     assert "struct THECOVERTWEB_API FCWNPCMotiveEvalInput" in planner_h
     assert "EvaluateFiveMotivesBatchParallel(" in planner_h
@@ -213,7 +213,7 @@ def test_round3_lifecycle_uaf_nan_and_gate_locks() -> None:
     assert stream_cpp.count("CreateCombinedHandle(") == stream_cpp.count("GroupHandles.FindOrAdd(EffectiveGroup).Add(Combined)")
     assert "HandlesToRelease = MoveTemp(*Handles);" in stream_cpp
 
-    runner_cpp = read_text("Source/TheCovertWeb/Private/Core/CWBenchmarkRunner.cpp")
+    runner_cpp = read_text("Source/TheCovertWebDev/Private/Core/CWBenchmarkRunner.cpp")
     assert "#if !UE_BUILD_SHIPPING" in runner_cpp
     assert "#if UE_BUILD_SHIPPING" in runner_cpp
 

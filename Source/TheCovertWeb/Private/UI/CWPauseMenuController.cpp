@@ -128,8 +128,8 @@ void UCWPauseMenuController::BuildViewModel(
 	}
 
 	const bool bLoadPage = OutModel.Page == ECWPauseMenuPage::Load;
-	OutModel.SaveSlotCount = bLoadPage ? 0 : HUD->CachedSaveSlots.Num();
-	OutModel.LoadSlotCount = bLoadPage ? HUD->CachedSaveSlots.Num() : 0;
+	OutModel.SaveSlotCount = bLoadPage ? 0 : HUD->GetCachedSaveSlots().Num();
+	OutModel.LoadSlotCount = bLoadPage ? HUD->GetCachedSaveSlots().Num() : 0;
 	BuildSaveRows(HUD, bLoadPage, bLoadPage ? OutModel.LoadRows : OutModel.SaveRows);
 }
 
@@ -139,11 +139,11 @@ void UCWPauseMenuController::BuildSaveRows(
 	TArray<FCWSaveSlotRowViewModel>& OutRows) const
 {
 	const int32 MaxRows = bLoadPage ? 6 : 5;
-	const int32 Count = HUD ? FMath::Min(HUD->CachedSaveSlots.Num(), MaxRows) : 0;
+	const int32 Count = HUD ? FMath::Min(HUD->GetCachedSaveSlots().Num(), MaxRows) : 0;
 	OutRows.SetNum(Count);
 	for (int32 RowIndex = 0; RowIndex < Count; ++RowIndex)
 	{
-		const FCWSaveSlotMetadata& Meta = HUD->CachedSaveSlots[RowIndex];
+		const FCWSaveSlotMetadata& Meta = HUD->GetCachedSaveSlots()[RowIndex];
 		FCWSaveSlotRowViewModel& Row = OutRows[RowIndex];
 		Row.bVisible = true;
 		Row.SourceIndex = RowIndex;
@@ -247,18 +247,18 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 	case ECWPauseMenuAction::SaveSlot:
 		if (HUD->bDeathScreenMode) { return; }
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD);
-			SaveManager && HUD->CachedSaveSlots.IsValidIndex(Value))
+			SaveManager && HUD->GetCachedSaveSlots().IsValidIndex(Value))
 		{
-			const FCWSaveSlotMetadata& Meta = HUD->CachedSaveSlots[Value];
+			const FCWSaveSlotMetadata& Meta = HUD->GetCachedSaveSlots()[Value];
 			SaveManager->SaveGame(Meta.SlotName, Meta.SaveType, Meta.DisplayName);
 			HUD->RefreshSaveSlotList();
 		}
 		break;
 	case ECWPauseMenuAction::LoadSlot:
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD);
-			SaveManager && HUD->CachedSaveSlots.IsValidIndex(Value))
+			SaveManager && HUD->GetCachedSaveSlots().IsValidIndex(Value))
 		{
-			const FString SlotName = HUD->CachedSaveSlots[Value].SlotName;
+			const FString SlotName = HUD->GetCachedSaveSlots()[Value].SlotName;
 			if (SaveManager->LoadGame(SlotName))
 			{
 				HUD->bDeathScreenMode = false;
@@ -268,9 +268,9 @@ void UCWPauseMenuController::Dispatch(ECWPauseMenuAction Action, int32 Value)
 		break;
 	case ECWPauseMenuAction::DeleteSlot:
 		if (UCWSaveManager* SaveManager = UCWSaveManager::Get(HUD);
-			SaveManager && HUD->CachedSaveSlots.IsValidIndex(Value))
+			SaveManager && HUD->GetCachedSaveSlots().IsValidIndex(Value))
 		{
-			SaveManager->DeleteSaveSlot(HUD->CachedSaveSlots[Value].SlotName);
+			SaveManager->DeleteSaveSlot(HUD->GetCachedSaveSlots()[Value].SlotName);
 			HUD->RefreshSaveSlotList();
 		}
 		break;

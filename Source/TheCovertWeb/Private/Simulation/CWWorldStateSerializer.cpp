@@ -616,62 +616,13 @@ bool UCWWorldStateSerializer::ExportDeltaSave(const UCWWorldState* State, FStrin
 	return FJsonSerializer::Serialize(RootObject, Writer);
 }
 
-bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FString& InJsonString)
+struct FCWWorldStateImportStaging
 {
-	if (!State || InJsonString.IsEmpty())
-	{
-		return false;
-	}
-
-	TSharedPtr<FJsonObject> RootObject;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(InJsonString);
-	if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
-	{
-		return false;
-	}
-
-	int64 TempSeed = State->SaveGameSeed;
-	FString SeedStr;
-	if (RootObject->TryGetStringField(TEXT("SaveGameSeed"), SeedStr))
-	{
-		TempSeed = FCString::Atoi64(*SeedStr);
-	}
-	else
-	{
-		double SeedVal = 0.0;
-		if (RootObject->TryGetNumberField(TEXT("SaveGameSeed"), SeedVal) || RootObject->TryGetNumberField(TEXT("SaveGameSeed_Num"), SeedVal))
-		{
-			TempSeed = static_cast<int64>(SeedVal);
-		}
-	}
-
-	int64 TempNextSeqID = State->NextEventSeqID;
+	int64 TempSeed = 0;
+	int64 TempNextSeqID = 1;
 	bool bHasNextSeq = false;
-	FString SeqStr;
-	if (RootObject->TryGetStringField(TEXT("NextEventSeqID"), SeqStr) && !SeqStr.IsEmpty())
-	{
-		TempNextSeqID = FMath::Max<int64>(1, FCString::Atoi64(*SeqStr));
-		bHasNextSeq = true;
-	}
-	else
-	{
-		double SeqNum = 0.0;
-		if (RootObject->TryGetNumberField(TEXT("NextEventSeqID"), SeqNum) && SeqNum >= 1.0)
-		{
-			TempNextSeqID = static_cast<int64>(SeqNum);
-			bHasNextSeq = true;
-		}
-	}
-
-	int64 TempEarliestSeq = State->EarliestRetainedSeqID;
+	int64 TempEarliestSeq = 1;
 	bool bHasEarliestSeq = false;
-	FString EarliestStr;
-	if (RootObject->TryGetStringField(TEXT("EarliestRetainedSeqID"), EarliestStr) && !EarliestStr.IsEmpty())
-	{
-		TempEarliestSeq = FMath::Max<int64>(1, FCString::Atoi64(*EarliestStr));
-		bHasEarliestSeq = true;
-	}
-
 	TMap<FName, FCWItemStackContainer> TempContainers;
 	TMap<FName, int32> TempBounty;
 	TArray<FCWActorDeltaRecord> TempDeltas;
@@ -681,27 +632,26 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 	TMap<FName, FString> TempTruth;
 	TMap<FName, int32> TempRelations;
 	TMap<FName, FCWBeliefSlice> TempIsolatedBeliefs;
-	FCWFactionLedger TempFactionLedger;
+	TMap<FName, FCWFactionLedgerRecord> TempFactionLedger;
 	TMap<FName, FCWZoneStateRecord> TempZones;
 	TMap<FName, FString> TempEntityFlags;
 	TMap<FName, bool> TempSkillChecks;
 	TMap<FName, FCWQuestRuntimeState> TempQuests;
 	TMap<FName, FCWNPCMemoryBankSnapshot> TempMemoryBanks;
-	FCWPlayerKnowledgeSlice TempPlayerKnowledge;
+	TArray<FCWPlayerKnowledgeEntry> TempPlayerKnowledge;
 	TArray<FCWPendingWitnessReport> TempPendingWitnessReports;
+};
 
-	bool bHasContainers = false, bHasBounty = false, bHasDeltas = false, bHasDead = false;
-	bool bHasFacts = false, bHasHealth = false, bHasTruth = false, bHasRelations = false;
-	bool bHasIsolatedBeliefs = false, bHasFactionLedger = false, bHasZones = false;
-	bool bHasEntityFlags = false, bHasSkillChecks = false, bHasQuests = false, bHasMemoryBanks = false;
-
+void UCWWorldStateSerializer::ParseCoreLedgersFromJson(
+	const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S)
+{
 	const TSharedPtr<FJsonObject>* ContainersObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("Containers"), ContainersObj) && ContainersObj && (*ContainersObj).IsValid())
 	{
 		bHasContainers = true;
 		for (const auto& Pair : (*ContainersObj)->Values)
 		{
-			FCWItemStackContainer& NewContainer = TempContainers.FindOrAdd(FName(*Pair.Key));
+			FCWItemStackContainer& NewContainer = S.TempContainers.FindOrAdd(FName(*Pair.Key));
 			const TArray<TSharedPtr<FJsonValue>>* StacksArray = nullptr;
 			if (Pair.Value->TryGetArray(StacksArray) && StacksArray)
 			{
@@ -735,7 +685,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			double BountyNum = 0.0;
 			if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(BountyNum))
 			{
-				TempBounty.Add(FName(*Pair.Key), static_cast<int32>(BountyNum));
+				S.TempBounty.Add(FName(*Pair.Key), static_cast<int32>(BountyNum));
 			}
 		}
 	}
@@ -759,7 +709,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			RecObj->TryGetNumberField(TEXT("Pitch"), Rec.ModifiedRotation.Pitch);
 			RecObj->TryGetNumberField(TEXT("Yaw"), Rec.ModifiedRotation.Yaw);
 			RecObj->TryGetNumberField(TEXT("Roll"), Rec.ModifiedRotation.Roll);
-			TempDeltas.Add(Rec);
+			S.TempDeltas.Add(Rec);
 		}
 	}
 
@@ -769,7 +719,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		bHasDead = true;
 		for (const auto& Val : *DeadArray)
 		{
-			if (Val.IsValid()) { TempDead.Add(FName(*Val->AsString())); }
+			if (Val.IsValid()) { S.TempDead.Add(FName(*Val->AsString())); }
 		}
 	}
 
@@ -782,7 +732,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			FCWSemanticEntry Fact;
 			if (DeserializeSemanticEntryFromJson(Pair.Value->AsObject(), FName(*Pair.Key), Fact))
 			{
-				TempFacts.Add(Fact.EntryID, Fact);
+				S.TempFacts.Add(Fact.EntryID, Fact);
 			}
 		}
 	}
@@ -796,7 +746,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			double HealthVal = 100.0;
 			if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(HealthVal))
 			{
-				TempHealth.Add(FName(*Pair.Key), static_cast<float>(HealthVal));
+				S.TempHealth.Add(FName(*Pair.Key), static_cast<float>(HealthVal));
 			}
 		}
 	}
@@ -807,7 +757,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		bHasTruth = true;
 		for (const auto& Pair : (*TruthObj)->Values)
 		{
-			if (Pair.Value.IsValid()) { TempTruth.Add(FName(*Pair.Key), Pair.Value->AsString()); }
+			if (Pair.Value.IsValid()) { S.TempTruth.Add(FName(*Pair.Key), Pair.Value->AsString()); }
 		}
 	}
 
@@ -820,11 +770,16 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			double RelNum = 0.0;
 			if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(RelNum))
 			{
-				TempRelations.Add(FName(*Pair.Key), static_cast<int32>(RelNum));
+				S.TempRelations.Add(FName(*Pair.Key), static_cast<int32>(RelNum));
 			}
 		}
 	}
 
+}
+
+void UCWWorldStateSerializer::ParseBeliefsAndFactionsFromJson(
+	const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S)
+{
 	const TSharedPtr<FJsonObject>* IsolatedJsonObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("IsolatedNPCBeliefs"), IsolatedJsonObj) && IsolatedJsonObj && (*IsolatedJsonObj).IsValid())
 	{
@@ -859,7 +814,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 				}
 				if (!Entry.Key.IsNone()) { Slice.Entries.Add(Entry.Key, Entry); }
 			}
-			TempIsolatedBeliefs.Add(FName(*SlicePair.Key), MoveTemp(Slice));
+			S.TempIsolatedBeliefs.Add(FName(*SlicePair.Key), MoveTemp(Slice));
 		}
 	}
 
@@ -875,7 +830,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 				double Num = 0.0;
 				if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(Num))
 				{
-					TempFactionLedger.PlayerReputation.Add(FName(*Pair.Key), static_cast<int32>(Num));
+					S.TempFactionLedger.PlayerReputation.Add(FName(*Pair.Key), static_cast<int32>(Num));
 				}
 			}
 		}
@@ -886,7 +841,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 				double Num = 0.0;
 				if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(Num))
 				{
-					TempFactionLedger.FactionMatrix.Add(FName(*Pair.Key), static_cast<int32>(Num));
+					S.TempFactionLedger.FactionMatrix.Add(FName(*Pair.Key), static_cast<int32>(Num));
 				}
 			}
 		}
@@ -917,7 +872,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 					}
 				}
 			}
-			TempZones.Add(Rec.ZoneID, MoveTemp(Rec));
+			S.TempZones.Add(Rec.ZoneID, MoveTemp(Rec));
 		}
 	}
 
@@ -927,7 +882,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		bHasEntityFlags = true;
 		for (const auto& Pair : (*EntFlagsObj)->Values)
 		{
-			if (Pair.Value.IsValid()) { TempEntityFlags.Add(FName(*Pair.Key), Pair.Value->AsString()); }
+			if (Pair.Value.IsValid()) { S.TempEntityFlags.Add(FName(*Pair.Key), Pair.Value->AsString()); }
 		}
 	}
 
@@ -940,11 +895,16 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			bool bVal = false;
 			if (Pair.Value.IsValid() && Pair.Value->TryGetBool(bVal))
 			{
-				TempSkillChecks.Add(FName(*Pair.Key), bVal);
+				S.TempSkillChecks.Add(FName(*Pair.Key), bVal);
 			}
 		}
 	}
 
+}
+
+void UCWWorldStateSerializer::ParseQuestsAndMemoryFromJson(
+	const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S)
+{
 	const TSharedPtr<FJsonObject>* QuestsObj = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("QuestWebLedger"), QuestsObj) && QuestsObj && (*QuestsObj).IsValid())
 	{
@@ -1041,7 +1001,7 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 					Q.Objectives.Add(MoveTemp(Rec));
 				}
 			}
-			TempQuests.Add(Q.QuestID, MoveTemp(Q));
+			S.TempQuests.Add(Q.QuestID, MoveTemp(Q));
 		}
 	}
 
@@ -1072,11 +1032,16 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			ReadMemArr(TEXT("WorkingMemories"), Bank.WorkingMemories);
 			ReadMemArr(TEXT("EpisodicMemories"), Bank.EpisodicMemories);
 			ReadMemArr(TEXT("SemanticMemories"), Bank.SemanticMemories);
-			TempMemoryBanks.Add(FName(*Pair.Key), MoveTemp(Bank));
+			S.TempMemoryBanks.Add(FName(*Pair.Key), MoveTemp(Bank));
 		}
 	}
 
-	// 13. v2 PlayerKnowledge（缺键时 TempPlayerKnowledge 保持为空，原子提交时彻底 Reset 旧内存脏值）
+}
+
+void UCWWorldStateSerializer::ParseV2KnowledgeAndWitnessesFromJson(
+	const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S)
+{
+	// 13. v2 PlayerKnowledge（缺键时 S.TempPlayerKnowledge 保持为空，原子提交时彻底 Reset 旧内存脏值）
 	const TArray<TSharedPtr<FJsonValue>>* PlayerKnowledgeArr = nullptr;
 	if (RootObject->TryGetArrayField(TEXT("PlayerKnowledge"), PlayerKnowledgeArr) && PlayerKnowledgeArr)
 	{
@@ -1108,12 +1073,12 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			if (PKObj->TryGetStringField(TEXT("LastUpdatedSeqID"), Str) && !Str.IsEmpty()) { Entry.LastUpdatedSeqID = FCString::Atoi64(*Str); }
 			if (!Entry.FactKey.IsNone())
 			{
-				TempPlayerKnowledge.Entries.Add(Entry.FactKey, MoveTemp(Entry));
+				S.TempPlayerKnowledge.Entries.Add(Entry.FactKey, MoveTemp(Entry));
 			}
 		}
 	}
 
-	// 14. v2 PendingWitnessReports（缺键时 TempPendingWitnessReports 保持为空，原子提交时彻底 Reset 旧内存脏值）
+	// 14. v2 PendingWitnessReports（缺键时 S.TempPendingWitnessReports 保持为空，原子提交时彻底 Reset 旧内存脏值）
 	const TArray<TSharedPtr<FJsonValue>>* WitnessRepArr = nullptr;
 	if (RootObject->TryGetArrayField(TEXT("PendingWitnessReports"), WitnessRepArr) && WitnessRepArr)
 	{
@@ -1151,15 +1116,20 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 			RObj->TryGetBoolField(TEXT("bCommitted"), Rep.bCommitted);
 			if (!Rep.WitnessNPCID.IsNone() && !Rep.BeliefKey.IsNone())
 			{
-				TempPendingWitnessReports.Add(MoveTemp(Rep));
+				S.TempPendingWitnessReports.Add(MoveTemp(Rep));
 			}
 		}
 	}
 
+}
+
+void UCWWorldStateSerializer::CommitStagedImport(
+	UCWWorldState* State, const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging&& S)
+{
 	// 事务性原子提交至权威状态（所有账本段缺键一律显式 Reset，防读取旧存档残留当前内存脏数据）
-	State->SaveGameSeed = TempSeed;
-	State->NextEventSeqID = bHasNextSeq ? TempNextSeqID : 1;
-	State->EarliestRetainedSeqID = bHasEarliestSeq ? TempEarliestSeq : 1;
+	State->SaveGameSeed = S.TempSeed;
+	State->NextEventSeqID = S.bHasNextSeq ? S.TempNextSeqID : 1;
+	State->EarliestRetainedSeqID = S.bHasEarliestSeq ? S.TempEarliestSeq : 1;
 	State->EventLog.Reset();
 	const TArray<TSharedPtr<FJsonValue>>* LoadedEventLogArr = nullptr;
 	if (RootObject->TryGetArrayField(TEXT("EventLog"), LoadedEventLogArr) && LoadedEventLogArr)
@@ -1206,17 +1176,17 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 		}
 		if (State->EventLog.Num() > 0)
 		{
-			if (!bHasEarliestSeq)
+			if (!S.bHasEarliestSeq)
 			{
 				State->EarliestRetainedSeqID = State->EventLog[0].EventSeqID;
 			}
-			if (!bHasNextSeq)
+			if (!S.bHasNextSeq)
 			{
 				State->NextEventSeqID = FMath::Max<int64>(1, State->EventLog.Last().EventSeqID + 1);
 			}
 		}
 	}
-	else if (!bHasEarliestSeq)
+	else if (!S.bHasEarliestSeq)
 	{
 		State->EarliestRetainedSeqID = State->NextEventSeqID;
 	}
@@ -1225,23 +1195,96 @@ bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FStrin
 	(void)bHasFacts; (void)bHasHealth; (void)bHasTruth; (void)bHasRelations;
 	(void)bHasIsolatedBeliefs; (void)bHasFactionLedger; (void)bHasZones;
 	(void)bHasEntityFlags; (void)bHasSkillChecks; (void)bHasQuests; (void)bHasMemoryBanks;
-	State->Containers = MoveTemp(TempContainers);
-	State->BountyLedger = MoveTemp(TempBounty);
-	State->ActorDeltas = MoveTemp(TempDeltas);
-	State->DeadEntities = MoveTemp(TempDead);
-	State->GlobalFacts = MoveTemp(TempFacts);
-	State->EntityHealth = MoveTemp(TempHealth);
-	State->WorldTruth = MoveTemp(TempTruth);
-	State->RelationMatrix = MoveTemp(TempRelations);
-	State->IsolatedNPCBeliefs = MoveTemp(TempIsolatedBeliefs);
-	State->FactionLedger = MoveTemp(TempFactionLedger);
-	State->ZoneStateLedger = MoveTemp(TempZones);
-	State->EntityStateFlags = MoveTemp(TempEntityFlags);
-	State->SkillCheckResults = MoveTemp(TempSkillChecks);
-	State->QuestWebLedger = MoveTemp(TempQuests);
-	State->NPCMemoryBanks = MoveTemp(TempMemoryBanks);
-	State->PlayerKnowledge = MoveTemp(TempPlayerKnowledge);
-	State->PendingWitnessReports = MoveTemp(TempPendingWitnessReports);
+	State->Containers = MoveTemp(S.TempContainers);
+	State->BountyLedger = MoveTemp(S.TempBounty);
+	State->ActorDeltas = MoveTemp(S.TempDeltas);
+	State->DeadEntities = MoveTemp(S.TempDead);
+	State->GlobalFacts = MoveTemp(S.TempFacts);
+	State->EntityHealth = MoveTemp(S.TempHealth);
+	State->WorldTruth = MoveTemp(S.TempTruth);
+	State->RelationMatrix = MoveTemp(S.TempRelations);
+	State->IsolatedNPCBeliefs = MoveTemp(S.TempIsolatedBeliefs);
+	State->FactionLedger = MoveTemp(S.TempFactionLedger);
+	State->ZoneStateLedger = MoveTemp(S.TempZones);
+	State->EntityStateFlags = MoveTemp(S.TempEntityFlags);
+	State->SkillCheckResults = MoveTemp(S.TempSkillChecks);
+	State->QuestWebLedger = MoveTemp(S.TempQuests);
+	State->NPCMemoryBanks = MoveTemp(S.TempMemoryBanks);
+	State->PlayerKnowledge = MoveTemp(S.TempPlayerKnowledge);
+	State->PendingWitnessReports = MoveTemp(S.TempPendingWitnessReports);
 
+}
+
+bool UCWWorldStateSerializer::ImportDeltaSave(UCWWorldState* State, const FString& InJsonString)
+{
+	if (!State || InJsonString.IsEmpty())
+	{
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> RootObject;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(InJsonString);
+	if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
+	{
+		return false;
+	}
+
+	FCWWorldStateImportStaging S;
+	S.TempSeed = State->SaveGameSeed;
+	FString SeedStr;
+	if (RootObject->TryGetStringField(TEXT("SaveGameSeed"), SeedStr))
+	{
+		S.TempSeed = FCString::Atoi64(*SeedStr);
+	}
+	else
+	{
+		double SeedVal = 0.0;
+		if (RootObject->TryGetNumberField(TEXT("SaveGameSeed"), SeedVal) || RootObject->TryGetNumberField(TEXT("SaveGameSeed_Num"), SeedVal))
+		{
+			S.TempSeed = static_cast<int64>(SeedVal);
+		}
+	}
+
+	S.TempNextSeqID = State->NextEventSeqID;
+	S.bHasNextSeq = false;
+	FString SeqStr;
+	if (RootObject->TryGetStringField(TEXT("NextEventSeqID"), SeqStr) && !SeqStr.IsEmpty())
+	{
+		S.TempNextSeqID = FMath::Max<int64>(1, FCString::Atoi64(*SeqStr));
+		S.bHasNextSeq = true;
+	}
+	else
+	{
+		double SeqNum = 0.0;
+		if (RootObject->TryGetNumberField(TEXT("NextEventSeqID"), SeqNum) && SeqNum >= 1.0)
+		{
+			S.TempNextSeqID = static_cast<int64>(SeqNum);
+			S.bHasNextSeq = true;
+		}
+	}
+
+	S.TempEarliestSeq = State->EarliestRetainedSeqID;
+	S.bHasEarliestSeq = false;
+	FString EarliestStr;
+	if (RootObject->TryGetStringField(TEXT("EarliestRetainedSeqID"), EarliestStr) && !EarliestStr.IsEmpty())
+	{
+		S.TempEarliestSeq = FMath::Max<int64>(1, FCString::Atoi64(*EarliestStr));
+		S.bHasEarliestSeq = true;
+	}
+
+	FCWFactionLedger TempFactionLedger;
+	FCWPlayerKnowledgeSlice TempPlayerKnowledge;
+
+	bool bHasContainers = false, bHasBounty = false, bHasDeltas = false, bHasDead = false;
+	bool bHasFacts = false, bHasHealth = false, bHasTruth = false, bHasRelations = false;
+	bool bHasIsolatedBeliefs = false, bHasFactionLedger = false, bHasZones = false;
+	bool bHasEntityFlags = false, bHasSkillChecks = false, bHasQuests = false, bHasMemoryBanks = false;
+
+
+	ParseCoreLedgersFromJson(RootObject, S);
+	ParseBeliefsAndFactionsFromJson(RootObject, S);
+	ParseQuestsAndMemoryFromJson(RootObject, S);
+	ParseV2KnowledgeAndWitnessesFromJson(RootObject, S);
+	CommitStagedImport(State, RootObject, MoveTemp(S));
 	return true;
 }

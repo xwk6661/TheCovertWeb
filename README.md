@@ -21,6 +21,7 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 
 ## 自动化测试与探针
 
+- `Tests/test_architecture_contracts.py` 与 `Scripts/audit/audit_scene_assets.py --strict`（11 门）强制守护 C++ 架构红线：`ACWHUD` 零 `friend class` / 零遗留 Overlay、`UCWHUDRootWidget` 纯 WBP + 脏标记 `SyncFromUIManager`、`CWDialogueSessionInternal.h` 头文件洁净、`TheCovertWeb`（Runtime）与 `TheCovertWebDev`（非 Shipping 基准/探针/实机桥）单向物理隔离，以及 `LoadGame` / `ImportDeltaSave` / `HandleWorldEventEmitted` 领域子函数拆分约束。
 - `Tests/test_content_contracts.py` 与 `Tests/test_v2_phase1_contracts.py` ~ `test_v2_phase4_contracts.py` 锁定黑河商路 Schema v3 数据契约与 v2 全链路架构红线（12 NPC / 10 道具 / 5 区域 / 4 主线 / 120 银币 / 6 个初始真相开关、三条买卖规则、永恒短文案防过时、双通道物理隔离微树、四抽屉对话与去步骤锁任务收敛）；`Scripts/audit/validate_content_packs.py` 交叉校验说话人、任务物品、`ContainerHasTag`、`WatchedFacts`、`RelatedQuestID`、`TimelessPersona` 与效果道具引用；`Tests/test_source_contracts.py` 锁定运行时零关卡硬编码、零区域物价倍率、`UCWWorldState` 双友元边界及 `DefaultGameplayTags.ini` `+GameplayTagList=` 契约。
 - `Scripts/launch/Run_BlackRiver_Benchmark.bat`：无头执行 `blackriver_trade` 八组用例（含半破坏转替代药、统一传播总线单向扩散与主动赠礼、全破坏自动失败与负向扩散，以及反漏洞/隐蔽密件/把柄要挟/敌对过滤 `BR-08`），输出 `Saved/TheCovertWeb/Regression_Summary_BlackRiver.json`；另内置 v2 专项无头回归场景 `phase1_foundation`、`phase2_dialogue_v2`、`phase3_quests_v3`（与 `Scripts/launch/Run_Immersion_Benchmark.bat` 的 Step 1 + WP-05~WP-10 协同验收）。
 - `Scripts/launch/Run_BlackRiver_Probe.bat`：抓取 14 机位截图（01–07 场景、08–13 UI、14 贴地战斗校验），写出 `Saved/TheCovertWeb/Probe_BlackRiver_Summary.json`，并按当前内容包动态校验全部 NPC 无缺位、无掉出地面；另支持 `-cwprobejson=<path>` 加载自定义多机位 JSON 进行定向场景审查。
@@ -56,7 +57,9 @@ python -m pytest -c Scripts/pytest.ini -q Tests
 
 ## Sources
 
-- Behavior and types (v2 UE 5.9 C++ implementation): `Source/TheCovertWeb/`
+- Behavior and types (Runtime UE 5.9 C++ module): `Source/TheCovertWeb/`
+- Non-Shipping dev/benchmark/probe/playtest module (excluded from Shipping): `Source/TheCovertWebDev/`
+- Editor-only tooling module: `Source/TheCovertWebEditor/`
 - Content and acceptance fixtures: `Content/`, `Tests/`
 - Parser and protocol specification: `Scripts/audit/validate_content_packs.py`
 - Non-mechanical judgment calls: [AGENTS.md](AGENTS.md)

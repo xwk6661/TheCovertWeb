@@ -113,6 +113,24 @@ UCWUIManagerSubsystem* UCWUIManagerSubsystem::Get(const UObject* WorldContext)
 	return World ? World->GetSubsystem<UCWUIManagerSubsystem>() : nullptr;
 }
 
+void UCWUIManagerSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	PendingDirtyFlags = ECWUIDirtyFlags::All;
+	bHasSyncedOnce = false;
+}
+
+ACWHUD* UCWUIManagerSubsystem::GetActiveHUD(const UObject* WorldContext)
+{
+	if (!WorldContext)
+	{
+		return nullptr;
+	}
+	const UWorld* World = WorldContext->GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	return PC ? Cast<ACWHUD>(PC->GetHUD()) : nullptr;
+}
+
 bool UCWUIManagerSubsystem::ResolveUMGEnabledSetting()
 {
 	const int32 Override = CWUMGCVars::CVarUseUMG.GetValueOnAnyThread();
@@ -243,7 +261,7 @@ UCWHUDRootWidget* UCWUIManagerSubsystem::EnsureHUDWidget(ACWHUD* HUD)
 		return nullptr;
 	}
 
-	HUDWidget->EnsureProgrammaticWidgetTree();
+	HUDWidget->EnsureDesignerWidgetTree();
 	if (!HUDWidget->IsTreeBuilt())
 	{
 		UE_LOG(LogCW, Warning, TEXT("[CWUMG] HUD WidgetTree 构建失败，回退 Canvas HUD。"));
@@ -263,27 +281,52 @@ void UCWUIManagerSubsystem::RefreshHUD(ACWHUD* HUD, bool bModalOpen)
 {
 	if (UCWHUDRootWidget* Root = EnsureHUDWidget(HUD))
 	{
-		const bool bQuestLogOpen = HUD && HUD->IsQuestLogOpen();
-		const bool bMapOpen = HUD && HUD->IsMapOpen();
-		const bool bDialogueOpen = HUD && HUD->IsDialogueOpen();
-		const bool bLootingOpen = HUD && HUD->IsLootingOpen();
-		const bool bPickpocketOpen = HUD && HUD->IsPickpocketOpen();
-		const bool bPauseOpen = HUD && HUD->IsPauseMenuOpen();
-		const bool bInventoryOpen = HUD && HUD->IsInventoryOpen();
-		const bool bDocumentOpen = HUD && HUD->IsReadingDocumentOpen();
-		const bool bCharacterSheetOpen = HUD && HUD->IsCharacterSheetOpen();
-		const bool bTradeOpen = HUD && HUD->IsTradeOpen();
-		Root->RefreshFromHUD(HUD, bModalOpen,
-			bQuestLogOpen, bQuestLogOpen && IsQuestLogUMGEnabled(),
-			bMapOpen, bMapOpen && IsMapUMGEnabled(),
-			bDialogueOpen, bDialogueOpen && IsDialogueUMGEnabled(),
-			bLootingOpen, bLootingOpen && IsLootingUMGEnabled(),
-			bPickpocketOpen, bPickpocketOpen && IsLootingUMGEnabled(),
-			bPauseOpen, bPauseOpen && IsPauseUMGEnabled(),
-			bInventoryOpen, bInventoryOpen && IsInventoryUMGEnabled(),
-			bDocumentOpen, bDocumentOpen && IsInventoryUMGEnabled(),
-			bCharacterSheetOpen, bCharacterSheetOpen && IsCharacterSheetUMGEnabled(),
-			bTradeOpen);
+		FCWUIModalVisibilityState State;
+		State.bAnyModalOpen = bModalOpen;
+		State.bQuestLogOpen = HUD && HUD->IsQuestLogOpen() && IsQuestLogUMGEnabled();
+		State.bMapOpen = HUD && HUD->IsMapOpen() && IsMapUMGEnabled();
+		State.bDialogueOpen = HUD && HUD->IsDialogueOpen() && IsDialogueUMGEnabled();
+		State.bLootingOpen = HUD && HUD->IsLootingOpen() && IsLootingUMGEnabled();
+		State.bPickpocketOpen = HUD && HUD->IsPickpocketOpen() && IsLootingUMGEnabled();
+		State.bPauseOpen = HUD && HUD->IsPauseMenuOpen() && IsPauseUMGEnabled();
+		State.bInventoryOpen = HUD && HUD->IsInventoryOpen() && IsInventoryUMGEnabled();
+		State.bDocumentOpen = HUD && HUD->IsReadingDocumentOpen() && IsInventoryUMGEnabled();
+		State.bCharacterSheetOpen = HUD && HUD->IsCharacterSheetOpen() && IsCharacterSheetUMGEnabled();
+		State.bTradeOpen = HUD && HUD->IsTradeOpen();
+
+		ECWUIDirtyFlags Dirty = PendingDirtyFlags | ECWUIDirtyFlags::LiveHUD;
+		if (!bHasSyncedOnce)
+		{
+			Dirty |= ECWUIDirtyFlags::All;
+			bHasSyncedOnce = true;
+		}
+		else
+		{
+			if (State.bQuestLogOpen != LastModalState.bQuestLogOpen) { Dirty |= ECWUIDirtyFlags::QuestLog; }
+			if (State.bMapOpen != LastModalState.bMapOpen) { Dirty |= ECWUIDirtyFlags::Map; }
+			if (State.bDialogueOpen != LastModalState.bDialogueOpen) { Dirty |= ECWUIDirtyFlags::Dialogue; }
+			if (State.bLootingOpen != LastModalState.bLootingOpen) { Dirty |= ECWUIDirtyFlags::Looting; }
+			if (State.bPickpocketOpen != LastModalState.bPickpocketOpen) { Dirty |= ECWUIDirtyFlags::Pickpocket; }
+			if (State.bTradeOpen != LastModalState.bTradeOpen) { Dirty |= ECWUIDirtyFlags::Trade; }
+			if (State.bPauseOpen != LastModalState.bPauseOpen) { Dirty |= ECWUIDirtyFlags::PauseMenu; }
+			if (State.bInventoryOpen != LastModalState.bInventoryOpen) { Dirty |= ECWUIDirtyFlags::Inventory; }
+			if (State.bDocumentOpen != LastModalState.bDocumentOpen) { Dirty |= ECWUIDirtyFlags::Document; }
+			if (State.bCharacterSheetOpen != LastModalState.bCharacterSheetOpen) { Dirty |= ECWUIDirtyFlags::CharacterSheet; }
+		}
+
+		// 打开中的交互模态在数据可能被外部事件更新时亦保持刷新（关闭态彻底跳过，不空转）
+		if (State.bDialogueOpen) { Dirty |= ECWUIDirtyFlags::Dialogue; }
+		if (State.bLootingOpen) { Dirty |= ECWUIDirtyFlags::Looting; }
+		if (State.bPickpocketOpen) { Dirty |= ECWUIDirtyFlags::Pickpocket; }
+		if (State.bTradeOpen) { Dirty |= ECWUIDirtyFlags::Trade; }
+		if (State.bInventoryOpen) { Dirty |= ECWUIDirtyFlags::Inventory; }
+		if (State.bCharacterSheetOpen) { Dirty |= ECWUIDirtyFlags::CharacterSheet; }
+		if (State.bPauseOpen) { Dirty |= ECWUIDirtyFlags::PauseMenu; }
+
+		LastModalState = State;
+		PendingDirtyFlags = ECWUIDirtyFlags::None;
+
+		Root->SyncFromUIManager(HUD, State, Dirty);
 	}
 }
 
@@ -298,3 +341,96 @@ void UCWUIManagerSubsystem::ReleaseHUDWidget()
 		HUDWidget = nullptr;
 	}
 }
+
+void UCWUIManagerSubsystem::DumpProbe(ACWHUD* HUD, const FString& OptionalPath) const
+{
+	TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+	Json->SetBoolField(TEXT("umg_enabled"), IsUMGEnabled());
+	Json->SetBoolField(TEXT("widget_created"), HUDWidget != nullptr);
+	Json->SetBoolField(TEXT("quest_log_umg_enabled"), IsQuestLogUMGEnabled());
+	Json->SetBoolField(TEXT("dialogue_umg_enabled"), IsDialogueUMGEnabled());
+	Json->SetBoolField(TEXT("looting_umg_enabled"), IsLootingUMGEnabled());
+	Json->SetBoolField(TEXT("pause_umg_enabled"), IsPauseUMGEnabled());
+	Json->SetBoolField(TEXT("inventory_umg_enabled"), IsInventoryUMGEnabled());
+	Json->SetBoolField(TEXT("character_sheet_umg_enabled"), IsCharacterSheetUMGEnabled());
+	Json->SetStringField(TEXT("widget_class"),
+		HUDWidget ? HUDWidget->GetClass()->GetName() : FString(TEXT("None")));
+
+	if (HUDWidget)
+	{
+		HUDWidget->DumpProbeJson(Json);
+	}
+
+	FString Output;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Output);
+	FJsonSerializer::Serialize(Json, Writer);
+
+	const FString Path = OptionalPath.IsEmpty()
+		? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("umg_hud_probe.json"))
+		: OptionalPath;
+
+	const bool bSaved = FFileHelper::SaveStringToFile(Output, *Path);
+	UE_LOG(LogCW, Log, TEXT("[CWUMG] Probe %s → %s"), bSaved ? TEXT("PASS") : TEXT("WRITE-FAIL"), *Path);
+	UE_LOG(LogCW, Log, TEXT("[CWUMG] %s"), *Output.Left(1200));
+}
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorld GCmdProbeUMG(
+	TEXT("cw.UI.ProbeUMG"),
+	TEXT("把当前 UMG HUD 树与状态写入 Saved/umg_hud_probe.json。"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		if (UCWUIManagerSubsystem* Manager = World->GetSubsystem<UCWUIManagerSubsystem>())
+		{
+			ACWHUD* HUD = nullptr;
+			if (APlayerController* PC = World->GetFirstPlayerController())
+			{
+				HUD = Cast<ACWHUD>(PC->GetHUD());
+			}
+			if (HUD)
+			{
+				Manager->EnsureHUDWidget(HUD);
+				Manager->RefreshHUD(HUD, HUD->IsAnyModalOpen());
+			}
+			Manager->DumpProbe(HUD);
+		}
+	}));
+#endif
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorld GCmdProbeQuestLog(
+	TEXT("cw.UI.ProbeQuestLog"),
+	TEXT("打开任务日志，把 UMG 面板状态写入 Saved/umg_quest_log_probe.json，然后恢复关闭状态。"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		UCWUIManagerSubsystem* Manager = World->GetSubsystem<UCWUIManagerSubsystem>();
+		if (!Manager)
+		{
+			return;
+		}
+		ACWHUD* HUD = nullptr;
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			HUD = Cast<ACWHUD>(PC->GetHUD());
+		}
+		if (!HUD)
+		{
+			return;
+		}
+
+		HUD->OpenQuestLog();
+		Manager->RefreshHUD(HUD, HUD->IsAnyModalOpen());
+		const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("umg_quest_log_probe.json"));
+		Manager->DumpProbe(HUD, Path);
+		HUD->CloseQuestLog();
+		Manager->RefreshHUD(HUD, HUD->IsAnyModalOpen());
+	}));
+#endif

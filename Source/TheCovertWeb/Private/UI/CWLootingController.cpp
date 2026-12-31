@@ -5,7 +5,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWGameplayTypes.h"
 #include "Core/CWHUD.h"
-#include "Core/HUD/CWHUDLootingOverlay.h"
+#include "Interaction/CWLootingInteractionService.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -63,7 +63,7 @@ void UCWLootingController::BuildLootingViewModel(
 	FString HeaderTitle;
 	FString EmptyMsg;
 	bool bIsInteractable = false;
-	if (!UCWHUDLootingOverlay::GetLootingTargetInfo(
+	if (!UCWLootingInteractionService::GetLootingTargetInfo(
 		HUD, ContainerID, HeaderTitle, EmptyMsg, bIsInteractable))
 	{
 		return;
@@ -107,7 +107,7 @@ void UCWLootingController::BuildLootingViewModel(
 		bool bWitnessed = false;
 		int32 EstBounty = 0;
 		FString OwnerName;
-		UCWHUDLootingOverlay::EvaluateStackTheftRisk(
+		UCWLootingInteractionService::EvaluateStackTheftRisk(
 			World, Stack, bIsInteractable, bWillSteal, bWitnessed, EstBounty, OwnerName);
 		Row.bWillSteal = bWillSteal;
 		Row.bWitnessedBountyRisk = bWitnessed;
@@ -178,7 +178,7 @@ void UCWLootingController::BuildPickpocketViewModel(
 	OutModel.StatsText = FText::FromString(FString::Printf(
 		TEXT("敏捷 %d · 巧手 %d   对阵   感知 %d · 警觉 %d"),
 		PlayerAGI, PlayerSleight, TargetPER, TargetOBS));
-	OutModel.bPlantTab = HUD->bPickpocketPlantTab;
+	OutModel.bPlantTab = HUD->IsPickpocketPlantTab();
 	OutModel.StealTabColor = OutModel.bPlantTab ? CWUITheme::TextSecondary : CWUITheme::GoldTitle;
 	OutModel.PlantTabColor = OutModel.bPlantTab ? CWUITheme::GoldTitle : CWUITheme::TextSecondary;
 	OutModel.FooterText = FText::FromString(OutModel.bPlantTab

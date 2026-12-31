@@ -752,9 +752,9 @@ void UCWHUDStatusController::BuildCombat(
 	OutModel.bShowState = CombatState != ECWCombatActionState::Idle;
 	OutModel.StateText = FText::FromString(StateBadge);
 	OutModel.StateColor = StateColor;
-	if (HUD->HitMarkerTimer > 0.0f)
+	if (HUD->GetHitMarkerTimer() > 0.0f)
 	{
-		HUD->HitMarkerTimer -= DeltaSeconds;
+		HUD->DecayHitMarkerTimer(DeltaSeconds);
 	}
 }
 
@@ -839,19 +839,19 @@ void UCWHUDStatusController::BuildFloatingDamages(
 	{
 		return;
 	}
-	for (int32 Index = HUD->ActiveFloatingDamages.Num() - 1; Index >= 0; --Index)
+	for (int32 Index = HUD->GetActiveFloatingDamages().Num() - 1; Index >= 0; --Index)
 	{
-		FCWFloatingDamage& Damage = HUD->ActiveFloatingDamages[Index];
+		FCWFloatingDamage& Damage = HUD->GetActiveFloatingDamages()[Index];
 		Damage.RemainingLife -= DeltaSeconds;
 		if (Damage.RemainingLife <= 0.0f)
 		{
-			HUD->ActiveFloatingDamages.RemoveAt(Index);
+			HUD->GetActiveFloatingDamages().RemoveAt(Index);
 		}
 	}
-	for (int32 Index = HUD->ActiveFloatingDamages.Num() - 1;
+	for (int32 Index = HUD->GetActiveFloatingDamages().Num() - 1;
 		Index >= 0 && OutModels.Num() < 8; --Index)
 	{
-		const FCWFloatingDamage& Damage = HUD->ActiveFloatingDamages[Index];
+		const FCWFloatingDamage& Damage = HUD->GetActiveFloatingDamages()[Index];
 		const float MaxLife = Damage.bHasCustomStyle && Damage.bCritical ? 1.15f : (Damage.bHasCustomStyle ? 0.95f : 0.9f);
 		const float Elapsed = FMath::Max(0.0f, MaxLife - Damage.RemainingLife);
 		FVector2D ScreenLoc;

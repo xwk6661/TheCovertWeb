@@ -21,7 +21,7 @@ def load_pack() -> dict:
 def test_single_source_of_truth_hostility_across_all_consumers() -> None:
     reg_h = read("Source/TheCovertWeb/Public/Simulation/CWContentRegistrySubsystem.h")
     reg_cpp = read("Source/TheCovertWeb/Private/Simulation/CWContentRegistrySubsystem.cpp")
-    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     assembler = read("Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp")
     barter = read("Source/TheCovertWeb/Private/Simulation/CWWorldSimulation_Barter.cpp")
     snapshot = read("Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceSnapshot.cpp")
@@ -148,7 +148,7 @@ def test_modified_cpp_files_have_balanced_braces() -> None:
     targets = [
         "Source/TheCovertWeb/Public/Simulation/CWContentRegistrySubsystem.h",
         "Source/TheCovertWeb/Private/Simulation/CWContentRegistrySubsystem.cpp",
-        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h",
+        "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp",
         "Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp",
         "Source/TheCovertWeb/Private/Simulation/CWWorldSimulation_Barter.cpp",
         "Source/TheCovertWeb/Private/AI/CWNPCStrategyServiceSnapshot.cpp",

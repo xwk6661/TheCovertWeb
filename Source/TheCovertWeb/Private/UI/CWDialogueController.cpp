@@ -4,7 +4,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWGameplayTypes.h"
 #include "Core/CWHUD.h"
-#include "Core/HUD/CWHUDDialogueOverlay.h"
+#include "Interaction/CWDialogueInteractionService.h"
 #include "Dialogue/CWDialogueSession.h"
 #include "Dialogue/CWDialogueTypes.h"
 #include "Engine/World.h"
@@ -587,10 +587,10 @@ void UCWDialogueController::BuildPresentationModel(
 	OutModel.bShowEmotion = !bSceneMode && Session != nullptr;
 
 	const TArray<FCWDialogueHistoryEntry>& ActiveHistory =
-		(!bSceneMode && Session) ? Session->ConversationHistory : HUD->FallbackDialogueHistory;
+		(!bSceneMode && Session) ? Session->ConversationHistory : HUD->GetFallbackDialogueHistory();
 	OutModel.HistoryCount = ActiveHistory.Num();
 	OutModel.HistoryToggleText = FText::FromString(FString::Printf(TEXT("记录 (%d)"), ActiveHistory.Num()));
-	OutModel.HistoryToggleColor = HUD->bShowDialogueHistory ? CWUITheme::GoldTitle : CWUITheme::TextPrimary;
+	OutModel.HistoryToggleColor = HUD->IsDialogueHistoryVisible() ? CWUITheme::GoldTitle : CWUITheme::TextPrimary;
 
 	FLinearColor AccentBarCol = CWUITheme::GoldBorder;
 	FLinearColor BodyCol = FLinearColor(0.95f, 0.96f, 0.98f);
@@ -630,16 +630,16 @@ void UCWDialogueController::BuildPresentationModel(
 	}
 
 	const float TypewriterSpeedMul = GetTypewriterSpeedMultiplier();
-	if (FullBody != HUD->DialogueTypewriterFullText)
+	if (FullBody != HUD->GetDialogueTypewriterFullText())
 	{
-		HUD->DialogueTypewriterFullText = FullBody;
-		HUD->DialogueTypewriterVisibleCount = (TypewriterSpeedMul <= 0.01f) ? FullBody.Len() : 0;
-		HUD->DialogueTypewriterLastTickTime = FPlatformTime::Seconds();
-		HUD->DialogueTypewriterCharBudget = 0.0f;
-		HUD->DialogueTypewriterPauseTimer = 0.0f;
-		HUD->bDialogueTypewriterComplete = FullBody.IsEmpty() || (TypewriterSpeedMul <= 0.01f);
+		HUD->SetDialogueTypewriterFullText(FullBody);
+		HUD->SetDialogueTypewriterVisibleCount((TypewriterSpeedMul <= 0.01f) ? FullBody.Len() : 0);
+		HUD->SetDialogueTypewriterLastTickTime(FPlatformTime::Seconds());
+		HUD->SetDialogueTypewriterCharBudget(0.0f);
+		HUD->SetDialogueTypewriterPauseTimer(0.0f);
+		HUD->SetDialogueTypewriterComplete(FullBody.IsEmpty() || (TypewriterSpeedMul <= 0.01f));
 	}
-	else if (!HUD->bDialogueTypewriterComplete)
+	else if (!HUD->IsDialogueTypewriterComplete())
 	{
 		if (TypewriterSpeedMul <= 0.01f)
 		{
@@ -648,66 +648,66 @@ void UCWDialogueController::BuildPresentationModel(
 		else
 		{
 			const float SafeDt = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
-			if (HUD->DialogueTypewriterPauseTimer > 0.0f)
+			if (HUD->GetDialogueTypewriterPauseTimer() > 0.0f)
 			{
-				HUD->DialogueTypewriterPauseTimer = FMath::Max(0.0f, HUD->DialogueTypewriterPauseTimer - SafeDt);
+				HUD->SetDialogueTypewriterPauseTimer(FMath::Max(0.0f, HUD->GetDialogueTypewriterPauseTimer() - SafeDt));
 			}
 			else
 			{
-				const TCHAR NextCh = FullBody.IsValidIndex(HUD->DialogueTypewriterVisibleCount)
-					? FullBody[HUD->DialogueTypewriterVisibleCount]
+				const TCHAR NextCh = FullBody.IsValidIndex(HUD->GetDialogueTypewriterVisibleCount())
+					? FullBody[HUD->GetDialogueTypewriterVisibleCount()]
 					: TEXT(' ');
 				const float BaseRate = (NextCh <= 0x007F) ? 58.0f : 34.0f;
-				HUD->DialogueTypewriterCharBudget += SafeDt * BaseRate * TypewriterSpeedMul;
+				HUD->SetDialogueTypewriterCharBudget(HUD->GetDialogueTypewriterCharBudget() + SafeDt * BaseRate * TypewriterSpeedMul);
 				const float PauseScale = 1.0f / FMath::Max(0.75f, TypewriterSpeedMul);
 
-				while (HUD->DialogueTypewriterCharBudget >= 1.0f &&
-					HUD->DialogueTypewriterVisibleCount < FullBody.Len())
+				while (HUD->GetDialogueTypewriterCharBudget() >= 1.0f &&
+					HUD->GetDialogueTypewriterVisibleCount() < FullBody.Len())
 				{
-					const TCHAR RevealedCh = FullBody[HUD->DialogueTypewriterVisibleCount];
-					++HUD->DialogueTypewriterVisibleCount;
-					HUD->DialogueTypewriterCharBudget -= 1.0f;
+					const TCHAR RevealedCh = FullBody[HUD->GetDialogueTypewriterVisibleCount()];
+					HUD->SetDialogueTypewriterVisibleCount(HUD->GetDialogueTypewriterVisibleCount() + 1);
+					HUD->SetDialogueTypewriterCharBudget(HUD->GetDialogueTypewriterCharBudget() - 1.0f);
 
-					const TCHAR PeekNext = FullBody.IsValidIndex(HUD->DialogueTypewriterVisibleCount)
-						? FullBody[HUD->DialogueTypewriterVisibleCount]
+					const TCHAR PeekNext = FullBody.IsValidIndex(HUD->GetDialogueTypewriterVisibleCount())
+						? FullBody[HUD->GetDialogueTypewriterVisibleCount()]
 						: 0;
 					if (RevealedCh == TEXT('\n'))
 					{
-						HUD->DialogueTypewriterPauseTimer = 0.20f * PauseScale;
+						HUD->SetDialogueTypewriterPauseTimer(0.20f * PauseScale);
 						break;
 					}
 					if (IsStrongSentencePunctuation(RevealedCh)
 						&& !IsStrongSentencePunctuation(PeekNext))
 					{
-						HUD->DialogueTypewriterPauseTimer = 0.16f * PauseScale;
+						HUD->SetDialogueTypewriterPauseTimer(0.16f * PauseScale);
 						break;
 					}
 					if (IsSoftPausePunctuation(RevealedCh))
 					{
-						HUD->DialogueTypewriterPauseTimer = 0.08f * PauseScale;
+						HUD->SetDialogueTypewriterPauseTimer(0.08f * PauseScale);
 						break;
 					}
 				}
 
-				if (HUD->DialogueTypewriterVisibleCount >= FullBody.Len())
+				if (HUD->GetDialogueTypewriterVisibleCount() >= FullBody.Len())
 				{
-					HUD->bDialogueTypewriterComplete = true;
+					HUD->SetDialogueTypewriterComplete(true);
 				}
 			}
 		}
 	}
 
-	const FString RenderedBody = HUD->bDialogueTypewriterComplete
+	const FString RenderedBody = HUD->IsDialogueTypewriterComplete()
 		? FullBody
-		: FullBody.Left(HUD->DialogueTypewriterVisibleCount);
-	OutModel.bTypewriterComplete = HUD->bDialogueTypewriterComplete;
+		: FullBody.Left(HUD->GetDialogueTypewriterVisibleCount());
+	OutModel.bTypewriterComplete = HUD->IsDialogueTypewriterComplete();
 	OutModel.AccentBarColor = AccentBarCol;
 	OutModel.BodyTextColor = BodyCol;
 	OutModel.CueText = FText::FromString(NarrativeCue);
 	OutModel.bShowCue = !NarrativeCue.IsEmpty();
 	OutModel.BodyText = FText::FromString(RenderedBody);
-	OutModel.bShowSkipHint = !HUD->bShowDialogueHistory && !HUD->bDialogueTypewriterComplete;
-	OutModel.bHistoryOpen = HUD->bShowDialogueHistory;
+	OutModel.bShowSkipHint = !HUD->IsDialogueHistoryVisible() && !HUD->IsDialogueTypewriterComplete();
+	OutModel.bHistoryOpen = HUD->IsDialogueHistoryVisible();
 
 	TArray<FCWDialogueChoice> Choices;
 	TArray<FString> CustomTags;
@@ -715,7 +715,7 @@ void UCWDialogueController::BuildPresentationModel(
 	TArray<bool> VisitedFlags;
 	if (bSceneMode)
 	{
-		UCWHUDDialogueOverlay::RefreshSceneDialogueOptions(HUD);
+		UCWDialogueInteractionService::RefreshSceneDialogueOptions(HUD);
 		for (int32 i = 0; i < HUD->SceneDialogueActionLabels.Num(); ++i)
 		{
 			FCWDialogueChoice SceneChoice;
@@ -734,7 +734,7 @@ void UCWDialogueController::BuildPresentationModel(
 	else if (Session && !Session->bIsEnded)
 	{
 		TArray<int32> UnusedIndices;
-		UCWHUDDialogueOverlay::GetOrderedExecutableChoices(
+		UCWDialogueInteractionService::GetOrderedExecutableChoices(
 			Session, Choices, UnusedIndices, ChoiceTiers, VisitedFlags);
 	}
 
@@ -780,7 +780,7 @@ void UCWDialogueController::BuildPresentationModel(
 		}
 	}
 
-	const bool bChoicesReady = !HUD->bShowDialogueHistory && HUD->bDialogueTypewriterComplete;
+	const bool bChoicesReady = !HUD->IsDialogueHistoryVisible() && HUD->IsDialogueTypewriterComplete();
 	OutModel.bShowChoices = bChoicesReady;
 	OutModel.ChoiceCount = TotalChoices;
 	OutModel.VisibleChoiceCount = bChoicesReady ? VisibleCount : 0;
@@ -848,22 +848,22 @@ void UCWDialogueController::BuildPresentationModel(
 			MaxScrollOffset + 1));
 	}
 
-	OutModel.bShowHistoryPanel = HUD->bShowDialogueHistory;
+	OutModel.bShowHistoryPanel = HUD->IsDialogueHistoryVisible();
 	OutModel.HistoryRows.SetNum(6);
-	if (HUD->bShowDialogueHistory)
+	if (HUD->IsDialogueHistoryVisible())
 	{
 		const int32 MaxHistShow = OutModel.HistoryRows.Num();
 		const int32 MaxHistOffset = FMath::Max(0, ActiveHistory.Num() - MaxHistShow);
-		HUD->DialogueHistoryScrollOffset = FMath::Clamp(
-			HUD->DialogueHistoryScrollOffset, 0, MaxHistOffset);
-		OutModel.bCanHistoryScrollUp = HUD->DialogueHistoryScrollOffset > 0;
-		OutModel.bCanHistoryScrollDown = HUD->DialogueHistoryScrollOffset < MaxHistOffset;
+		HUD->SetDialogueHistoryScrollOffset(FMath::Clamp(
+			HUD->GetDialogueHistoryScrollOffset(), 0, MaxHistOffset));
+		OutModel.bCanHistoryScrollUp = HUD->GetDialogueHistoryScrollOffset() > 0;
+		OutModel.bCanHistoryScrollDown = HUD->GetDialogueHistoryScrollOffset() < MaxHistOffset;
 		OutModel.bShowHistoryEmpty = ActiveHistory.Num() == 0;
 		OutModel.HistoryEmptyText = FText::FromString(TEXT("尚无对话记录。"));
 		for (int32 RowIndex = 0; RowIndex < OutModel.HistoryRows.Num(); ++RowIndex)
 		{
 			FCWDialogueHistoryRowViewModel& Row = OutModel.HistoryRows[RowIndex];
-			const int32 EntryIndex = HUD->DialogueHistoryScrollOffset + RowIndex;
+			const int32 EntryIndex = HUD->GetDialogueHistoryScrollOffset() + RowIndex;
 			Row.UIScale = SafeScale;
 			if (!ActiveHistory.IsValidIndex(EntryIndex))
 			{
@@ -915,11 +915,11 @@ void UCWDialogueController::DispatchAction(ECWDialogueAction Action, int32 Value
 		BoundHUD->CloseDialogue();
 		break;
 	case ECWDialogueAction::ToggleHistory:
-		BoundHUD->bShowDialogueHistory = !BoundHUD->bShowDialogueHistory;
-		BoundHUD->DialogueHistoryScrollOffset = 0;
+		BoundHUD->SetDialogueHistoryVisible(!BoundHUD->IsDialogueHistoryVisible());
+		BoundHUD->SetDialogueHistoryScrollOffset(0);
 		break;
 	case ECWDialogueAction::SkipTypewriter:
-		if (!BoundHUD->bDialogueTypewriterComplete)
+		if (!BoundHUD->IsDialogueTypewriterComplete())
 		{
 			BoundHUD->SkipDialogueTypewriter();
 		}
@@ -931,13 +931,13 @@ void UCWDialogueController::DispatchAction(ECWDialogueAction Action, int32 Value
 		BoundHUD->ScrollDialogueOptions(1);
 		break;
 	case ECWDialogueAction::HistoryUp:
-		BoundHUD->DialogueHistoryScrollOffset = FMath::Max(0, BoundHUD->DialogueHistoryScrollOffset - 1);
+		BoundHUD->SetDialogueHistoryScrollOffset(FMath::Max(0, BoundHUD->GetDialogueHistoryScrollOffset() - 1));
 		break;
 	case ECWDialogueAction::HistoryDown:
-		++BoundHUD->DialogueHistoryScrollOffset;
+		BoundHUD->SetDialogueHistoryScrollOffset(BoundHUD->GetDialogueHistoryScrollOffset() + 1);
 		break;
 	case ECWDialogueAction::SelectChoice:
-		if (!BoundHUD->bDialogueTypewriterComplete)
+		if (!BoundHUD->IsDialogueTypewriterComplete())
 		{
 			break;
 		}

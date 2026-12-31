@@ -58,8 +58,9 @@ TEXT_EXEMPT = ("/Benchmark/", "CWTownSceneBuilder", "CWArenaSceneBuilder", "CWVi
 
 # ---- 3) 每帧热路径迭代器门（这些文件必须 0 命中） ----
 HOT_FILES = (
-    "CWHUDCompassRenderer.cpp",
-    "CWHUDInventoryOverlay.cpp",
+    "CWUIManagerSubsystem_Modals.cpp",
+    "CWDialogueInteractionService.cpp",
+    "CWLootingInteractionService.cpp",
     "CWNPCPerceptionComponent.cpp",
     "CWLocomotionComponent.cpp",
     "CWKnowledgePropagationSubsystem.cpp",
@@ -221,7 +222,7 @@ def main() -> int:
     args = ap.parse_args()
 
     print("=" * 76)
-    print("  TheCovertWeb 全仓架构护栏（7 门：词表 / 文案 / 迭代器 / 路径 / 同步加载 / 编辑器 / Canvas）")
+    print("  TheCovertWeb 全仓架构护栏（11 门：7 既有门 + HUD解耦 / RootWidget / Dev隔离 / 头文件洁净）")
     print("=" * 76)
 
     failures = 0
@@ -304,6 +305,75 @@ def main() -> int:
     for f, n, l in g7[:5]:
         print(f"    {f}:{n}  {l[:100]}")
     failures += 1 if g7_fail else 0
+
+    # ---------------- 门 8-11：架构重构防回归硬门（全部期望 0） ----------------
+    dev_src = ROOT / "Source" / "TheCovertWebDev"
+
+    # [8] ACWHUD 上帝类防回归门
+    hud_h = SRC / "Public" / "Core" / "CWHUD.h"
+    hud_friends = [
+        line.strip()
+        for line in hud_h.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if "friend class" in line and not strip_comment_lines(line)
+    ] if hud_h.exists() else ["CWHUD.h missing"]
+    legacy_hud_dir = SRC / "Private" / "Core" / "HUD"
+    legacy_hud_files = list(legacy_hud_dir.rglob("*")) if legacy_hud_dir.exists() else []
+    g8_fail = len(hud_friends) + len(legacy_hud_files)
+    print(f"[8] ACWHUD 解耦门（0 friend class / 0 遗留 Overlay）: friend={len(hud_friends)}, legacy_hud={len(legacy_hud_files)}（期望 0）")
+    failures += g8_fail
+
+    # [9] UCWHUDRootWidget 纯 WBP 门
+    root_forbidden = ("EnsureProgrammaticWidgetTree", "RefreshFromHUD", "bProgrammaticTreeBuilt")
+    g9_hits = []
+    for cand in list((SRC / "Public" / "UI").glob("CWHUDRootWidget*")) + list((SRC / "Private" / "UI").glob("CWHUDRootWidget*")):
+        for no, line in enumerate(cand.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if strip_comment_lines(line):
+                continue
+            for tok in root_forbidden:
+                if tok in line:
+                    g9_hits.append((cand.relative_to(ROOT).as_posix(), no, tok))
+    print(f"[9] UCWHUDRootWidget 纯 WBP 门: {len(g9_hits)} 命中（期望 0）")
+    for f, n, tok in g9_hits[:5]:
+        print(f"    {f}:{n}  {tok}")
+    failures += len(g9_hits)
+
+    # [10] Runtime / TheCovertWebDev 模块隔离门
+    g10_hits = []
+    if not dev_src.exists():
+        g10_hits.append("Source/TheCovertWebDev 目录缺失")
+    for p_file in SRC.rglob("*"):
+        if not p_file.is_file():
+            continue
+        rel = p_file.relative_to(SRC).as_posix()
+        if any(k in rel for k in ("Benchmark", "CWLivePlaytestSubsystem", "CWVisualProbeSubsystem", "Stage2Probe", "Stage3Probe", "PanelProbes")):
+            g10_hits.append(f"Dev 文件滞留 Runtime: {rel}")
+        if p_file.suffix in (".h", ".cpp", ".cs"):
+            for no, line in enumerate(p_file.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if strip_comment_lines(line):
+                    continue
+                if "TheCovertWebDev" in line or "THECOVERTWEBDEV_API" in line:
+                    g10_hits.append(f"Runtime 反向引用 TheCovertWebDev: {rel}:{no}")
+    print(f"[10] Runtime / TheCovertWebDev 隔离门: {len(g10_hits)} 命中（期望 0）")
+    for item in g10_hits[:8]:
+        print(f"    {item}")
+    failures += len(g10_hits)
+
+    # [11] CWDialogueSessionInternal.h 头文件洁净门
+    dlg_int_h = SRC / "Private" / "Dialogue" / "CWDialogueSessionInternal.h"
+    g11_hits = []
+    if dlg_int_h.exists():
+        dlg_lines = dlg_int_h.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if len(dlg_lines) > 250:
+            g11_hits.append(f"CWDialogueSessionInternal.h 行数超限: {len(dlg_lines)} > 250")
+        for no, line in enumerate(dlg_lines, 1):
+            if not strip_comment_lines(line) and re.search(r"\binline\s+", line):
+                g11_hits.append(f"L{no}: {line.strip()[:80]}")
+    else:
+        g11_hits.append("CWDialogueSessionInternal.h missing")
+    print(f"[11] CWDialogueSessionInternal.h 头文件洁净门: {len(g11_hits)} 命中（期望 0）")
+    for item in g11_hits[:5]:
+        print(f"    {item}")
+    failures += len(g11_hits)
 
     # ---------------- 基线维护 ----------------
     current_metrics = {

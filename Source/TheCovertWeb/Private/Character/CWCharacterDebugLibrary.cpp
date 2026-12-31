@@ -14,7 +14,7 @@
 #include "Core/CWGameModeBase.h"
 #include "Core/CWHUD.h"
 #if !UE_BUILD_SHIPPING
-#include "Core/CWLivePlaytestSubsystem.h"
+#include "Core/CWDevAutomationHooks.h"
 #endif
 #include "Core/CWLog.h"
 #include "Core/CWProjectSettings.h"
@@ -608,8 +608,7 @@ void ACWCharacter::HandleDeath()
 #if !UE_BUILD_SHIPPING
 				if (UWorld* W = Self->GetWorld())
 				{
-					if (const UCWLivePlaytestSubsystem* Bridge = W->GetSubsystem<UCWLivePlaytestSubsystem>();
-						Bridge && Bridge->IsBridgeActive())
+					if (FCWDevAutomationHooks::IsLivePlaytestBridgeActive && FCWDevAutomationHooks::IsLivePlaytestBridgeActive(W))
 					{
 						return;
 					}

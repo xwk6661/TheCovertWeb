@@ -242,19 +242,19 @@ def test_blackriver_benchmark_and_probe_contracts() -> None:
     assert "-aiwscenario=blackriver_trade" in bench
     assert "Regression_Summary_BlackRiver.json" in bench
 
-    runner = text(ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "CWBenchmarkRunner.cpp")
+    runner = text(ROOT / "Source" / "TheCovertWebDev" / "Private" / "Core" / "CWBenchmarkRunner.cpp")
     assert 'TEXT("blackriver_trade")' in runner
     assert "Regression_Summary_BlackRiver.json" in runner
 
     suite = text(
-        ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Benchmark" / "CWBenchmarkBlackRiverSuite.cpp"
+        ROOT / "Source" / "TheCovertWebDev" / "Private" / "Core" / "Benchmark" / "CWBenchmarkBlackRiverSuite.cpp"
     )
     assert suite.count("OutReport.RunCase(") == 8
     assert "Truth.Herbs.Destroyed" in suite
     assert "BR-07_Q2_TotalDestructionFail" in suite
 
     probe = text(
-        ROOT / "Source" / "TheCovertWeb" / "Private" / "Core" / "Scene" / "CWVisualProbeSubsystem.cpp"
+        ROOT / "Source" / "TheCovertWebDev" / "Private" / "Core" / "Scene" / "CWVisualProbeSubsystem.cpp"
     )
     assert "RequestScreenshot(Label, bShowUI, false)" in probe
     for suffix in (

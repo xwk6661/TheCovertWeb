@@ -13,5 +13,9 @@ public class TheCovertWebTarget : TargetRules
 		bUseAdaptiveUnityBuild = false;
 		bUseUnityBuild = true;
 		ExtraModuleNames.AddRange(new string[] { "TheCovertWeb" });
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			ExtraModuleNames.Add("TheCovertWebDev");
+		}
 	}
 }

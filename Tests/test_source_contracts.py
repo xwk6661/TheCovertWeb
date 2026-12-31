@@ -702,7 +702,7 @@ def test_dialogue_view_uses_intent_delegate_not_backend_calls() -> None:
     assert "DispatchAction(ECWDialogueAction Action, int32 Value)" in controller_cpp
     assert "BoundHUD->CloseDialogue()" in controller_cpp
     assert "BoundHUD->ExecuteChannelOption(" in controller_cpp
-    assert "friend class UCWDialogueController;" in source("Source/TheCovertWeb/Public/Core/CWHUD.h")
+    assert "friend class " not in source("Source/TheCovertWeb/Public/Core/CWHUD.h")
 
 
 def test_character_sheet_and_legacy_inventory_own_controllers() -> None:
@@ -725,7 +725,6 @@ def test_character_sheet_and_legacy_inventory_own_controllers() -> None:
 
 def test_root_hud_views_consume_viewmodels_without_backend_access() -> None:
     strict_view_paths = (
-        "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_CombatStatus.cpp",
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Dialogue.cpp",
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_Inventory.cpp",
         "Source/TheCovertWeb/Private/UI/CWHUDRootWidget_CharacterSheet.cpp",
@@ -779,7 +778,7 @@ def test_root_hud_passes_viewmodels_and_controller_intents() -> None:
         "InventoryController->Refresh(HUD)",
         "CharacterSheetController->Refresh(HUD)",
         "CharacterSheetController->GetViewModel()",
-        "RefreshDialogue(\n\t\t\tCustomDialogueController->GetViewModel(), ViewW, ViewH, S)",
+        "RefreshDialogue(CustomDialogueController->GetViewModel(), ViewW, ViewH, S)",
         "RefreshCharacterSheet(CharacterSheetController->GetViewModel(),",
     ):
         assert required in overlays, f"HudOverlays missing ViewModel handoff: {required}"
@@ -892,7 +891,7 @@ def test_mcp_wbp_cutover_manifest_and_probe_telemetry() -> None:
     assert len(manifest["panels"]) == 10
     root_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWHUDRootWidget.cpp")
     stage2_cpp = code_without_comments(
-        "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage2Probe.cpp"
+        "Source/TheCovertWebDev/Private/UI/CWUIProbeSubsystem_Stage2Probe.cpp"
     )
     assert "cw.UI.AuditWBPCutover" in stage2_cpp
     assert "all_modal_wbp_active" in root_cpp
@@ -1209,7 +1208,7 @@ def test_dialogue_csv_path_currency_parser_and_legacy_names_fixed() -> None:
     session = "\n".join(
         code_without_comments(path)
         for path in (
-            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h",
+            "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp",
             "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp",
             "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp",
             "Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp",
@@ -1244,12 +1243,12 @@ def test_two_beat_and_action_service_guards() -> None:
 
 
 def test_ui_probe_console_commands_excluded_from_shipping() -> None:
-    panel_text = source("Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_PanelProbes.cpp")
+    panel_text = source("Source/TheCovertWebDev/Private/UI/CWUIProbeSubsystem_PanelProbes.cpp")
     assert panel_text.count("#if !UE_BUILD_SHIPPING") == 1
     assert "#endif // !UE_BUILD_SHIPPING" in panel_text
     for path in (
-        "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage2Probe.cpp",
-        "Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Stage3Probe.cpp",
+        "Source/TheCovertWebDev/Private/UI/CWUIProbeSubsystem_Stage2Probe.cpp",
+        "Source/TheCovertWebDev/Private/UI/CWUIProbeSubsystem_Stage3Probe.cpp",
     ):
         text = source(path)
         cmd_count = text.count("static FAutoConsoleCommandWithWorld ")
@@ -1301,7 +1300,7 @@ def test_hud_root_modal_hosts_have_no_dead_fallback_trees() -> None:
     for dead in ("RootInventoryController", "RootDialogueController", "BuildSaveBrowser", "BuildLoadBrowser", "BuildPickpocketing"):
         assert dead not in root_h, f"CWHUDRootWidget.h still declares dead {dead}"
 
-    inv_overlay = code_without_comments("Source/TheCovertWeb/Private/Core/HUD/CWHUDInventoryOverlay.cpp")
+    inv_overlay = code_without_comments("Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Modals.cpp")
     assert "HUD->bIsDialogueActive || HUD->bIsCharacterSheetActive" in inv_overlay
 
 
@@ -1344,7 +1343,7 @@ def test_v4_root_cause_fixes_are_locked() -> None:
     assert 'SetArrayField(TEXT("EventLog")' in ws_ser
     assert 'TryGetArrayField(TEXT("EventLog")' in ws_ser
 
-    vp = source("Source/TheCovertWeb/Private/Core/Scene/CWVisualProbeSubsystem.cpp")
+    vp = source("Source/TheCovertWebDev/Private/Core/Scene/CWVisualProbeSubsystem.cpp")
     assert vp.count("#if UE_BUILD_SHIPPING") == 5
 
 
@@ -1415,7 +1414,7 @@ def test_dialogue_shallow_tree_fallback_warning_and_causal_refresh_locked() -> N
     assert 'TEXT("Act.Quest.Mutated")' in strategy
     assert "TActorIterator" not in strategy
 
-    nar_bench = code_without_comments("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
+    nar_bench = code_without_comments("Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
     assert 'TEXT("OpeningPrompt")' not in nar_bench
 
 
@@ -1496,7 +1495,7 @@ def test_v7_bug_fixes_are_locked() -> None:
     choice_w_cpp = code_without_comments("Source/TheCovertWeb/Private/UI/CWDialogueChoiceWidget.cpp")
     assert "ChoiceButton->SetIsEnabled(ViewModel.bEnabled)" in choice_w_cpp
 
-    overlay_cpp = code_without_comments("Source/TheCovertWeb/Private/Core/HUD/CWHUDDialogueOverlay.cpp")
+    overlay_cpp = code_without_comments("Source/TheCovertWeb/Private/Interaction/CWDialogueInteractionService.cpp")
     assert "bIsSoftLockedGate" in overlay_cpp
     assert "HUD->CurrentDialogueNPC->DialogueSession->EndSession();" in overlay_cpp
 

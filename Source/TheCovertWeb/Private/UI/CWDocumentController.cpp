@@ -19,16 +19,16 @@ void UCWDocumentController::Refresh(ACWHUD* InHUD, bool bOpen)
 {
 	BoundHUD = InHUD;
 	ViewModel = FCWDocumentViewModel();
-	if (!BoundHUD || !bOpen || !BoundHUD->bIsReadingDocument)
+	if (!BoundHUD || !bOpen || !BoundHUD->IsReadingDocument())
 	{
 		return;
 	}
 
 	ViewModel.bVisible = true;
-	ViewModel.TitleText = BoundHUD->ActiveDocumentTitle;
-	ViewModel.BodyText = BoundHUD->ActiveDocumentBody;
+	ViewModel.TitleText = BoundHUD->GetActiveDocumentTitle();
+	ViewModel.BodyText = BoundHUD->GetActiveDocumentBody();
 	ViewModel.ParchmentAssetId = CWUIKitMap::ParchmentForTitle(
-		BoundHUD->ActiveDocumentTitle.ToString());
+		BoundHUD->GetActiveDocumentTitle().ToString());
 	ViewModel.CloseButtonText = FText::FromString(BoundHUD->bIsInventoryActive
 		? TEXT("✕ 放回行囊 [Esc]") : TEXT("✕ 关闭阅读 [Esc]"));
 

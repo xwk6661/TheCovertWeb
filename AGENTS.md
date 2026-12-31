@@ -10,3 +10,4 @@ Executable code, generated artifacts, and tests are the repository's contracts.
 - Keep changes narrow; preserve unrelated contracts, data, and user work.
 - Work directly on `master`; do not create `ai/*` side branches such as `ai/cw-standardization-refactor`.
 - Run only traditional gatekeeping tests by default; run `docs/BLACKBOX_SIM_TEST_GUIDE.md` only when explicitly requested.
+- Keep C++ architecture gates green (`audit_scene_assets.py --strict` 11 gates & `Tests/test_architecture_contracts.py`).

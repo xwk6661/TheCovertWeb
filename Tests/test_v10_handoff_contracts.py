@@ -113,7 +113,7 @@ def test_barter_thresholds_contraband_fence_and_legacy_trade_guards() -> None:
     barter_cpp = read("Source/TheCovertWeb/Private/Simulation/CWWorldSimulation_Barter.cpp")
     choices_cpp = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     actions_cpp = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
-    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
 
     assert "Reg->IsRelationHostileForNPC(MerchantNPCID, Relation)" in barter_cpp
     assert "-55" not in barter_cpp
@@ -127,12 +127,12 @@ def test_barter_thresholds_contraband_fence_and_legacy_trade_guards() -> None:
     assert choices_cpp.count("CWDialogueHelper::IsHostileLocked(WS, Reg, NPC)") == 4
     assert "CanMerchantTradeWithPlayer(NPC->NPCID, BarterRejectReason)" in actions_cpp
 
-    assert "inline bool IsHostileLocked(" in internal_h
+    assert "bool IsHostileLocked(" in internal_h
     assert "Reg->IsRelationHostileForNPC(NPC->NPCID, RelScore)" in internal_h
 
 
 def test_bounty_confiscates_stolen_goods_and_requires_authority() -> None:
-    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal_h = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     assert "Stack.bIsStolen && Stack.ItemID != FName(TEXT(\"Item_PlayerCoins\"))" in internal_h
     assert "RemoveItemStack(FName(TEXT(\"Player_Inventory\")), Pair.Key, Pair.Value, /*bStolenOnly=*/true)" in internal_h
     assert internal_h.count("IsNPCAuthorityRole(Reg, NPC->RoleTags)") >= 2

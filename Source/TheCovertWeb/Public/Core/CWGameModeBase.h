@@ -12,7 +12,6 @@ class UCWWorldState;
 class UCWWorldSimulation;
 class UCWTagMatcher;
 class UCWSaveManager;
-class UCWBenchmarkRunner;
 class UCWHttpSemanticProvider;
 class UCWTextAssembler;
 class UCWInteractionFlowDispatcher;
@@ -67,9 +66,6 @@ public:
 	UCWSaveManager* SaveManager;
 
 	/** @brief 无头自动化回归基准执行器（按需懒加载） */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CW|Testing")
-	UCWBenchmarkRunner* BenchmarkRunner;
-
 	/** @brief 通过相对路径加载数据驱动内容包场景 */
 	UFUNCTION(BlueprintCallable, Category = "CW|Demo")
 	bool SetupContentPackScene(const FString& PackRelativePath);

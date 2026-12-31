@@ -171,26 +171,6 @@ UCLASS()
 class THECOVERTWEB_API ACWHUD : public AHUD
 {
 	GENERATED_BODY()
-
-	friend class UCWHUDCompassRenderer;
-	friend class UCWHUDDialogueOverlay;
-	friend class UCWHUDQuestLogOverlay;
-	friend class UCWHUDInventoryOverlay;
-	friend class UCWHUDCharacterSheetOverlay;
-	friend class UCWHUDLootingOverlay;
-	friend class UCWHUDPauseOverlay;
-	friend class UCWHUDRootWidget;
-	friend class UCWDialogueWidget;
-	friend class UCWDialogueController;
-	friend class UCWLootingController;
-	friend class UCWPauseMenuController;
-	friend class UCWDocumentController;
-	friend class UCWQuestLogController;
-	friend class UCWHUDStatusController;
-	friend class UCWUIManagerSubsystem;
-	friend class UCWVisualProbeSubsystem;
-	friend class UCWLivePlaytestSubsystem;
-
 public:
 	ACWHUD();
 
@@ -759,54 +739,44 @@ public:
 		bDialogueTypewriterComplete = false;
 	}
 
-private:
+public:
+	// ==========================================
+	// 封装后的 UI/反馈状态访问器（无友元直访）
+	// ==========================================
 
-	float HitMarkerTimer = 0.0f;
-	TWeakObjectPtr<ACWNPCCharacter> LastCombatTarget;
-	float LastCombatTargetTimer = 0.0f;
-	TArray<FCWFloatingDamage> ActiveFloatingDamages;
+	float GetHitMarkerTimer() const { return HitMarkerTimer; }
+	void SetHitMarkerTimer(float Value) { HitMarkerTimer = Value; }
+	void DecayHitMarkerTimer(float DeltaSeconds) { HitMarkerTimer = FMath::Max(0.0f, HitMarkerTimer - DeltaSeconds); }
 
-	// 顺手牵羊交互命中包围盒 (含双向潜行塞入 Plant 标签页)
-	TArray<FBox2D> PickpocketStealButtonRects;
-	TArray<float> PickpocketSuccessChances;
-	int32 HoveredStealItemIndex = -1;
-	FBox2D PickpocketCloseButtonRect;
-	bool bPickpocketCloseHovered = false;
-	bool bPickpocketPlantTab = false;
-	FBox2D PickpocketStealTabRect;
-	FBox2D PickpocketPlantTabRect;
-	TArray<FBox2D> PickpocketPlantButtonRects;
-	TArray<int32> PickpocketPlantPlayerIndices;
+	ACWNPCCharacter* GetLastCombatTarget() const { return LastCombatTarget.Get(); }
+	float GetLastCombatTargetTimer() const { return LastCombatTargetTimer; }
 
-	/** @brief 鼠标交互命中区域包围盒 */
-	FBox2D OptionRects[3];
-	TArray<FBox2D> DynamicOptionRects;
-	TArray<bool> DynamicOptionEnabled;
-	TArray<FString> DynamicOptionDisabledReasons;
-	FBox2D CloseButtonRect;
-	FBox2D DialogueScrollUpRect;
-	FBox2D DialogueScrollDownRect;
-	int32 HoveredOptionIndex = -1;
-	bool bCloseButtonHovered = false;
-	bool bDialogueScrollUpHovered = false;
-	bool bDialogueScrollDownHovered = false;
+	TArray<FCWFloatingDamage>& GetActiveFloatingDamages() { return ActiveFloatingDamages; }
+	const TArray<FCWFloatingDamage>& GetActiveFloatingDamages() const { return ActiveFloatingDamages; }
 
-	// 打字机逐字呈现与对话日志审阅状态（小数预算累加 + 标点微停顿）
-	FString DialogueTypewriterFullText;
-	int32 DialogueTypewriterVisibleCount = 0;
-	double DialogueTypewriterLastTickTime = 0.0;
-	float DialogueTypewriterCharBudget = 0.0f;
-	float DialogueTypewriterPauseTimer = 0.0f;
-	bool bDialogueTypewriterComplete = true;
-	FBox2D DialogueSpeechBoxRect;
-	bool bShowDialogueHistory = false;
-	int32 DialogueHistoryScrollOffset = 0;
-	FBox2D DialogueHistoryToggleRect;
-	FBox2D DialogueHistoryUpRect;
-	FBox2D DialogueHistoryDownRect;
-	TArray<FCWDialogueHistoryEntry> FallbackDialogueHistory;
+	bool IsPickpocketPlantTab() const { return bPickpocketPlantTab; }
+	void SetPickpocketPlantTab(bool bInPlantTab) { bPickpocketPlantTab = bInPlantTab; }
 
-	/** @brief 立即补全当前正在逐字输出的对话台词 */
+	// 对话打字机与历史状态访问器
+	const FString& GetDialogueTypewriterFullText() const { return DialogueTypewriterFullText; }
+	void SetDialogueTypewriterFullText(const FString& InText) { DialogueTypewriterFullText = InText; }
+	int32 GetDialogueTypewriterVisibleCount() const { return DialogueTypewriterVisibleCount; }
+	void SetDialogueTypewriterVisibleCount(int32 Count) { DialogueTypewriterVisibleCount = Count; }
+	double GetDialogueTypewriterLastTickTime() const { return DialogueTypewriterLastTickTime; }
+	void SetDialogueTypewriterLastTickTime(double Time) { DialogueTypewriterLastTickTime = Time; }
+	float GetDialogueTypewriterCharBudget() const { return DialogueTypewriterCharBudget; }
+	void SetDialogueTypewriterCharBudget(float Budget) { DialogueTypewriterCharBudget = Budget; }
+	float GetDialogueTypewriterPauseTimer() const { return DialogueTypewriterPauseTimer; }
+	void SetDialogueTypewriterPauseTimer(float Timer) { DialogueTypewriterPauseTimer = Timer; }
+	bool IsDialogueTypewriterComplete() const { return bDialogueTypewriterComplete; }
+	void SetDialogueTypewriterComplete(bool bComplete) { bDialogueTypewriterComplete = bComplete; }
+	bool IsDialogueHistoryVisible() const { return bShowDialogueHistory; }
+	void SetDialogueHistoryVisible(bool bShow) { bShowDialogueHistory = bShow; }
+	int32 GetDialogueHistoryScrollOffset() const { return DialogueHistoryScrollOffset; }
+	void SetDialogueHistoryScrollOffset(int32 Offset) { DialogueHistoryScrollOffset = Offset; }
+	TArray<FCWDialogueHistoryEntry>& GetFallbackDialogueHistory() { return FallbackDialogueHistory; }
+	const TArray<FCWDialogueHistoryEntry>& GetFallbackDialogueHistory() const { return FallbackDialogueHistory; }
+
 	void SkipDialogueTypewriter()
 	{
 		DialogueTypewriterVisibleCount = DialogueTypewriterFullText.Len();
@@ -815,38 +785,39 @@ private:
 		bDialogueTypewriterComplete = true;
 	}
 
-	// 商业化分栏背包与角色面板交互命中包围盒
-	TArray<FBox2D> InventoryDropButtonRects;
-	int32 HoveredDropItemIndex = -1;
-	TArray<FBox2D> InventoryUseButtonRects;
-	int32 HoveredUseItemIndex = -1;
-	int32 InventoryCategoryFilter = 0; // 0=全部, 1=药剂补给, 2=文书密信, 3=物证钥匙, 4=财货器具
-	int32 SelectedInventorySlotIndex = 0;
-	int32 HoveredInventorySlotIndex = -1;
-	TArray<FBox2D> InventorySlotRects;
-	TArray<int32> InventorySlotBackingIndices;
-	TArray<FBox2D> InventoryCategoryTabRects;
-	FBox2D InventorySwitchToCharSheetRect;
-	FBox2D CharSheetSwitchToInventoryRect;
-	FBox2D InventoryInspectorUseRect;
-	FBox2D InventoryInspectorDropRect;
-	int32 InventoryInspectorSlotIndex = INDEX_NONE;
+	// 文书阅读模态状态访问器
+	bool IsReadingDocument() const { return bIsReadingDocument; }
+	void SetReadingDocument(bool bReading) { bIsReadingDocument = bReading; }
+	const FText& GetActiveDocumentTitle() const { return ActiveDocumentTitle; }
+	void SetActiveDocumentTitle(const FText& InTitle) { ActiveDocumentTitle = InTitle; }
+	const FText& GetActiveDocumentBody() const { return ActiveDocumentBody; }
+	void SetActiveDocumentBody(const FText& InBody) { ActiveDocumentBody = InBody; }
 
-	// 属性与技能加点交互命中包围盒
-	TMap<FName, FBox2D> StatPlusButtonRects;
-	FName HoveredStatPlusName = NAME_None;
-	TMap<FName, FBox2D> SkillPlusButtonRects;
-	FName HoveredSkillPlusName = NAME_None;
+	// 存档槽位缓存访问器
+	TArray<FCWSaveSlotMetadata>& GetCachedSaveSlots() { return CachedSaveSlots; }
+	const TArray<FCWSaveSlotMetadata>& GetCachedSaveSlots() const { return CachedSaveSlots; }
 
-	// 书信文书阅读模态状态 (Document / Book Reader Modal)
+private:
+	float HitMarkerTimer = 0.0f;
+	TWeakObjectPtr<ACWNPCCharacter> LastCombatTarget;
+	float LastCombatTargetTimer = 0.0f;
+	TArray<FCWFloatingDamage> ActiveFloatingDamages;
+
+	bool bPickpocketPlantTab = false;
+
+	FString DialogueTypewriterFullText;
+	int32 DialogueTypewriterVisibleCount = 0;
+	double DialogueTypewriterLastTickTime = 0.0;
+	float DialogueTypewriterCharBudget = 0.0f;
+	float DialogueTypewriterPauseTimer = 0.0f;
+	bool bDialogueTypewriterComplete = true;
+	bool bShowDialogueHistory = false;
+	int32 DialogueHistoryScrollOffset = 0;
+	TArray<FCWDialogueHistoryEntry> FallbackDialogueHistory;
+
 	bool bIsReadingDocument = false;
 	FText ActiveDocumentTitle;
 	FText ActiveDocumentBody;
 
-	// 搜刮与暂停菜单当前选中/悬停索引（供 UMG 视图层高亮同步）
-	int32 HoveredLootItemIndex = -1;
-	int32 HoveredPauseMenuItem = -1;
-
-	// 存档与读档浏览器槽位缓存（由 UCWHUDPauseOverlay::RefreshSaveSlotList 填充）
 	TArray<FCWSaveSlotMetadata> CachedSaveSlots;
 };

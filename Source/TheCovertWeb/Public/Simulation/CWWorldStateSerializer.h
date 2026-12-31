@@ -7,7 +7,9 @@
 #include "Core/CWTypes.h"
 #include "CWWorldStateSerializer.generated.h"
 
+class FJsonObject;
 class UCWWorldState;
+struct FCWWorldStateImportStaging;
 
 /**
  * @class UCWWorldStateSerializer
@@ -30,4 +32,11 @@ public:
 
 	static bool ExportDeltaSave(const UCWWorldState* State, FString& OutJsonString);
 	static bool ImportDeltaSave(UCWWorldState* State, const FString& InJsonString);
+
+private:
+	static void ParseCoreLedgersFromJson(const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S);
+	static void ParseBeliefsAndFactionsFromJson(const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S);
+	static void ParseQuestsAndMemoryFromJson(const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S);
+	static void ParseV2KnowledgeAndWitnessesFromJson(const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging& S);
+	static void CommitStagedImport(UCWWorldState* State, const TSharedPtr<FJsonObject>& RootObject, FCWWorldStateImportStaging&& S);
 };

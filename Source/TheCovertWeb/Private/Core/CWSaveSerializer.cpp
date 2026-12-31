@@ -470,24 +470,9 @@ bool UCWSaveSerializer::SaveGame(UCWSaveManager* Manager, const FString& SlotNam
 }
 
 
-bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotName)
+bool UCWSaveSerializer::LoadAndValidateSaveRootJson(
+	UCWSaveManager* Manager, UWorld* World, const FString& SlotName, TSharedPtr<FJsonObject>& OutRootObj)
 {
-	if (!Manager) { return false; }
-
-	UWorld* World = Manager->CachedWorld.IsValid() ? Manager->CachedWorld.Get() : (Manager->GetWorld() ? Manager->GetWorld() : nullptr);
-	if (!World)
-	{
-		UE_LOG(LogCW, Warning, TEXT("[SaveManager] 读取失败：World 为空"));
-		return false;
-	}
-
-	ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>();
-	if (!GM || !GM->WorldSimulation || !GM->WorldState)
-	{
-		UE_LOG(LogCW, Warning, TEXT("[SaveManager] 读取失败：WorldSimulation 或 WorldState 尚未就绪"));
-		return false;
-	}
-
 	FString TargetFilePath = Manager->GetSaveFilePath(SlotName);
 	FString BakFilePath = TargetFilePath + TEXT(".bak");
 
@@ -520,9 +505,9 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		return false;
 	}
 
-	TSharedPtr<FJsonObject> RootObject;
+	TSharedPtr<FJsonObject> OutRootObject;
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonContent);
-	bool bDeserializeSuccess = FJsonSerializer::Deserialize(Reader, RootObject) && RootObject.IsValid();
+	bool bDeserializeSuccess = FJsonSerializer::Deserialize(Reader, OutRootObject) && OutRootObject.IsValid();
 
 	// P0-3: 校验和检查 (Checksum Validation)
 	bool bChecksumMatch = true;
@@ -531,9 +516,9 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		const TSharedPtr<FJsonObject>* HeaderCheckObj;
 		double StoredChecksumVal = 0.0;
 		const TSharedPtr<FJsonObject>* PayloadCheckObj = nullptr;
-		if (!RootObject->TryGetObjectField(TEXT("Header"), HeaderCheckObj) || !HeaderCheckObj || !(*HeaderCheckObj).IsValid() ||
+		if (!OutRootObject->TryGetObjectField(TEXT("Header"), HeaderCheckObj) || !HeaderCheckObj || !(*HeaderCheckObj).IsValid() ||
 			!(*HeaderCheckObj)->TryGetNumberField(TEXT("Checksum"), StoredChecksumVal) ||
-			!RootObject->TryGetObjectField(TEXT("Payload"), PayloadCheckObj) || !PayloadCheckObj || !(*PayloadCheckObj).IsValid())
+			!OutRootObject->TryGetObjectField(TEXT("Payload"), PayloadCheckObj) || !PayloadCheckObj || !(*PayloadCheckObj).IsValid())
 		{
 			UE_LOG(LogCW, Warning, TEXT("[SaveManager] 主存档缺少 Header/Checksum/Payload 字段，触发备份恢复: %s"), *SlotName);
 			bChecksumMatch = false;
@@ -566,7 +551,7 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 				return false;
 			}
 			Reader = TJsonReaderFactory<>::Create(JsonContent);
-			if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
+			if (!FJsonSerializer::Deserialize(Reader, OutRootObject) || !OutRootObject.IsValid())
 			{
 				UE_LOG(LogCW, Error, TEXT("[SaveManager] 备份镜像同样损坏，无法恢复！"));
 				return false;
@@ -575,9 +560,9 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			const TSharedPtr<FJsonObject>* BakHeaderObj = nullptr;
 			const TSharedPtr<FJsonObject>* BakPayloadObj = nullptr;
 			double BakChecksumVal = 0.0;
-			if (!RootObject->TryGetObjectField(TEXT("Header"), BakHeaderObj) || !BakHeaderObj || !(*BakHeaderObj).IsValid() ||
+			if (!OutRootObject->TryGetObjectField(TEXT("Header"), BakHeaderObj) || !BakHeaderObj || !(*BakHeaderObj).IsValid() ||
 				!(*BakHeaderObj)->TryGetNumberField(TEXT("Checksum"), BakChecksumVal) ||
-				!RootObject->TryGetObjectField(TEXT("Payload"), BakPayloadObj) || !BakPayloadObj || !(*BakPayloadObj).IsValid())
+				!OutRootObject->TryGetObjectField(TEXT("Payload"), BakPayloadObj) || !BakPayloadObj || !(*BakPayloadObj).IsValid())
 			{
 				UE_LOG(LogCW, Error, TEXT("[SaveManager] 备份镜像缺少必要头或校验和字段，拒绝恢复！"));
 				return false;
@@ -604,7 +589,7 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 	{
 		const TSharedPtr<FJsonObject>* PreCheckHeader = nullptr;
 		FString SavedPackID;
-		if (RootObject->TryGetObjectField(TEXT("Header"), PreCheckHeader) && PreCheckHeader && (*PreCheckHeader).IsValid())
+		if (OutRootObject->TryGetObjectField(TEXT("Header"), PreCheckHeader) && PreCheckHeader && (*PreCheckHeader).IsValid())
 		{
 			(*PreCheckHeader)->TryGetStringField(TEXT("PackID"), SavedPackID);
 		}
@@ -653,6 +638,13 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+
+	return OutRootObj.IsValid();
+}
+
+bool UCWSaveSerializer::RestoreWorldSimulationState(
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
+{
 	// 1. 恢复 WorldSimulation 增量因果状态
 	bool bWorldRestored = false;
 	const TSharedPtr<FJsonObject>* PayloadObj;
@@ -776,6 +768,13 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+
+	return true;
+}
+
+void UCWSaveSerializer::RestorePlayerState(
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
+{
 	// 2. 恢复玩家实体坐标与 SPECIAL 属性
 	APlayerController* PC = World->GetFirstPlayerController();
 	ACWCharacter* PlayerChar = PC ? Cast<ACWCharacter>(PC->GetPawn()) : nullptr;
@@ -920,6 +919,11 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+}
+
+void UCWSaveSerializer::RestoreNPCStates(
+	UWorld* World, ACWGameModeBase* GM, const TSharedPtr<FJsonObject>& RootObj)
+{
 	// 3. 恢复所有 NPC 状态记录
 	if (PayloadObj && PayloadObj->IsValid())
 	{
@@ -1058,6 +1062,11 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+}
+
+void UCWSaveSerializer::RestoreWorldItemsState(
+	UWorld* World, const TSharedPtr<FJsonObject>& RootObj)
+{
 	// 4. 恢复地面物品可见性与休眠
 	TArray<FCWItemStack> GroundStacks;
 	if (const FCWItemStackContainer* GroundCont = GM->WorldState->FindContainer(FName(TEXT("Ground"))))
@@ -1143,6 +1152,11 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 		}
 	}
 
+}
+
+void UCWSaveSerializer::RestoreBarricadesAndInteractables(
+	UWorld* World, const TSharedPtr<FJsonObject>& RootObj)
+{
 	// 5. 恢复关卡交互路障状态（支持多路障映射与旧版单路障字段回退）
 	if (PayloadObj && PayloadObj->IsValid())
 	{
@@ -1221,6 +1235,41 @@ bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotNam
 			}
 		}
 	}
+
+}
+
+bool UCWSaveSerializer::LoadGame(UCWSaveManager* Manager, const FString& SlotName)
+{
+	if (!Manager) { return false; }
+
+	UWorld* World = Manager->CachedWorld.IsValid() ? Manager->CachedWorld.Get() : (Manager->GetWorld() ? Manager->GetWorld() : nullptr);
+	if (!World)
+	{
+		UE_LOG(LogCW, Warning, TEXT("[SaveManager] 读取失败：World 为空"));
+		return false;
+	}
+
+	ACWGameModeBase* GM = World->GetAuthGameMode<ACWGameModeBase>();
+	if (!GM || !GM->WorldSimulation || !GM->WorldState)
+	{
+		UE_LOG(LogCW, Warning, TEXT("[SaveManager] 读取失败：WorldSimulation 或 WorldState 尚未就绪"));
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> RootObj;
+	if (!LoadAndValidateSaveRootJson(Manager, World, SlotName, RootObj))
+	{
+		return false;
+	}
+
+	if (!RestoreWorldSimulationState(World, GM, RootObj))
+	{
+		return false;
+	}
+	RestorePlayerState(World, GM, RootObj);
+	RestoreNPCStates(World, GM, RootObj);
+	RestoreWorldItemsState(World, RootObj);
+	RestoreBarricadesAndInteractables(World, RootObj);
 
 	// 6. 恢复累计游玩时间
 	const TSharedPtr<FJsonObject>* HeaderObj;

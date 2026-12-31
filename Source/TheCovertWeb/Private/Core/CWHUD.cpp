@@ -1,13 +1,8 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "Core/CWHUD.h"
-#include "Core/HUD/CWHUDCompassRenderer.h"
-#include "Core/HUD/CWHUDDialogueOverlay.h"
-#include "Core/HUD/CWHUDQuestLogOverlay.h"
-#include "Core/HUD/CWHUDInventoryOverlay.h"
-#include "Core/HUD/CWHUDCharacterSheetOverlay.h"
-#include "Core/HUD/CWHUDLootingOverlay.h"
-#include "Core/HUD/CWHUDPauseOverlay.h"
+#include "Interaction/CWDialogueInteractionService.h"
+#include "Interaction/CWLootingInteractionService.h"
 #include "UI/CWInventoryWidget.h"
 #include "UI/CWCharacterSheetWidget.h"
 #include "UI/CWCausalTelemetryWidget.h"
@@ -93,8 +88,6 @@ ACWHUD::ACWHUD()
 	CompassHalfFOV = 45.0f;
 	bIsDialogueActive = false;
 	CurrentDialogueNPC = nullptr;
-	HoveredOptionIndex = -1;
-	bCloseButtonHovered = false;
 }
 
 void ACWHUD::CloseAllModalStates()
@@ -302,17 +295,17 @@ void ACWHUD::TickCombatTarget(float DeltaSeconds)
 
 void ACWHUD::AddFloatingDamage(float InDamage, bool bInCrit, const FVector& InWorldLoc)
 {
-	UCWHUDCompassRenderer::AddFloatingDamage(this, InDamage, bInCrit, InWorldLoc);
+	UCWUIManagerSubsystem::AddFloatingDamage(this, InDamage, bInCrit, InWorldLoc);
 }
 
 void ACWHUD::AddCombatCallout(const FString& Label, FLinearColor Color, const FVector& InWorldLoc, bool bEmphasize)
 {
-	UCWHUDCompassRenderer::AddCombatCallout(this, Label, Color, InWorldLoc, bEmphasize);
+	UCWUIManagerSubsystem::AddCombatCallout(this, Label, Color, InWorldLoc, bEmphasize);
 }
 
 void ACWHUD::ShowNotification(const FString& Message, FLinearColor Color, float Duration)
 {
-	UCWHUDCompassRenderer::ShowNotification(this, Message, Color, Duration);
+	UCWUIManagerSubsystem::ShowNotification(this, Message, Color, Duration);
 }
 
 void ACWHUD::ShowOverheadBark(
@@ -333,52 +326,52 @@ void ACWHUD::ShowOverheadBark(
 
 void ACWHUD::OpenDialogue(ACWNPCCharacter* InNPC)
 {
-	UCWHUDDialogueOverlay::OpenDialogue(this, InNPC);
+	UCWDialogueInteractionService::OpenDialogue(this, InNPC);
 }
 
 void ACWHUD::OpenInteractableDialogue(ACWInteractableActor* InInteractable)
 {
-	UCWHUDDialogueOverlay::OpenInteractableDialogue(this, InInteractable);
+	UCWDialogueInteractionService::OpenInteractableDialogue(this, InInteractable);
 }
 
 void ACWHUD::CloseDialogue()
 {
-	UCWHUDDialogueOverlay::CloseDialogue(this);
+	UCWDialogueInteractionService::CloseDialogue(this);
 }
 
 void ACWHUD::ScrollDialogueOptions(int32 Delta)
 {
-	UCWHUDDialogueOverlay::ScrollDialogueOptions(this, Delta);
+	UCWDialogueInteractionService::ScrollDialogueOptions(this, Delta);
 }
 
 void ACWHUD::ExecuteChannelOption(int32 OptionIndex)
 {
-	UCWHUDDialogueOverlay::ExecuteChannelOption(this, OptionIndex);
+	UCWDialogueInteractionService::ExecuteChannelOption(this, OptionIndex);
 }
 
 void ACWHUD::OpenPickpocketing(ACWNPCCharacter* InNPC)
 {
-	UCWHUDLootingOverlay::OpenPickpocketing(this, InNPC);
+	UCWLootingInteractionService::OpenPickpocketing(this, InNPC);
 }
 
 void ACWHUD::ClosePickpocketing()
 {
-	UCWHUDLootingOverlay::ClosePickpocketing(this);
+	UCWLootingInteractionService::ClosePickpocketing(this);
 }
 
 void ACWHUD::StealItem(int32 ItemIndex)
 {
-	UCWHUDLootingOverlay::StealItem(this, ItemIndex);
+	UCWLootingInteractionService::StealItem(this, ItemIndex);
 }
 
 void ACWHUD::PlantItem(int32 PlayerInvIndex)
 {
-	UCWHUDLootingOverlay::PlantItem(this, PlayerInvIndex);
+	UCWLootingInteractionService::PlantItem(this, PlayerInvIndex);
 }
 
 void ACWHUD::ToggleInventory()
 {
-	UCWHUDInventoryOverlay::ToggleInventory(this);
+	UCWUIManagerSubsystem::ToggleInventory(this);
 }
 
 void ACWHUD::OpenInventory()
@@ -390,27 +383,27 @@ void ACWHUD::OpenInventory()
 			return;
 		}
 	}
-	UCWHUDInventoryOverlay::OpenInventory(this);
+	UCWUIManagerSubsystem::OpenInventory(this);
 }
 
 void ACWHUD::DropInventoryItem(int32 ItemIndex)
 {
-	UCWHUDInventoryOverlay::DropInventoryItem(this, ItemIndex);
+	UCWUIManagerSubsystem::DropInventoryItem(this, ItemIndex);
 }
 
 void ACWHUD::UseInventoryItem(int32 ItemIndex)
 {
-	UCWHUDInventoryOverlay::UseInventoryItem(this, ItemIndex);
+	UCWUIManagerSubsystem::UseInventoryItem(this, ItemIndex);
 }
 
 void ACWHUD::CloseInventory()
 {
-	UCWHUDInventoryOverlay::CloseInventory(this);
+	UCWUIManagerSubsystem::CloseInventory(this);
 }
 
 void ACWHUD::ToggleCharacterSheet()
 {
-	UCWHUDCharacterSheetOverlay::ToggleCharacterSheet(this);
+	UCWUIManagerSubsystem::ToggleCharacterSheet(this);
 }
 
 void ACWHUD::ToggleQuestLog()
@@ -502,12 +495,12 @@ void ACWHUD::OpenCharacterSheet()
 			return;
 		}
 	}
-	UCWHUDCharacterSheetOverlay::OpenCharacterSheet(this);
+	UCWUIManagerSubsystem::OpenCharacterSheet(this);
 }
 
 void ACWHUD::CloseCharacterSheet()
 {
-	UCWHUDCharacterSheetOverlay::CloseCharacterSheet(this);
+	UCWUIManagerSubsystem::CloseCharacterSheet(this);
 }
 
 void ACWHUD::OpenDocumentReader(const FText& InTitle, const FText& InBody)
@@ -519,27 +512,27 @@ void ACWHUD::OpenDocumentReader(const FText& InTitle, const FText& InBody)
 			return;
 		}
 	}
-	UCWHUDInventoryOverlay::OpenDocumentReader(this, InTitle, InBody);
+	UCWUIManagerSubsystem::OpenDocumentReader(this, InTitle, InBody);
 }
 
 void ACWHUD::CloseDocumentReader()
 {
-	UCWHUDInventoryOverlay::CloseDocumentReader(this);
+	UCWUIManagerSubsystem::CloseDocumentReader(this);
 }
 
 void ACWHUD::OpenLooting(ACWNPCCharacter* InNPC)
 {
-	UCWHUDLootingOverlay::OpenLooting(this, InNPC);
+	UCWLootingInteractionService::OpenLooting(this, InNPC);
 }
 
 void ACWHUD::OpenInteractableLooting(ACWInteractableActor* InInteractable)
 {
-	UCWHUDLootingOverlay::OpenInteractableLooting(this, InInteractable);
+	UCWLootingInteractionService::OpenInteractableLooting(this, InInteractable);
 }
 
 void ACWHUD::CloseLooting()
 {
-	UCWHUDLootingOverlay::CloseLooting(this);
+	UCWLootingInteractionService::CloseLooting(this);
 }
 
 bool ACWHUD::OpenTrade(ACWNPCCharacter* InMerchantNPC)
@@ -615,52 +608,52 @@ void ACWHUD::CloseTrade()
 
 void ACWHUD::LootItem(int32 ItemIndex)
 {
-	UCWHUDLootingOverlay::LootItem(this, ItemIndex);
+	UCWLootingInteractionService::LootItem(this, ItemIndex);
 }
 
 void ACWHUD::LootAllItems()
 {
-	UCWHUDLootingOverlay::LootAllItems(this);
+	UCWLootingInteractionService::LootAllItems(this);
 }
 
 void ACWHUD::OpenPauseMenu()
 {
-	UCWHUDPauseOverlay::OpenPauseMenu(this);
+	UCWUIManagerSubsystem::OpenPauseMenu(this);
 }
 
 void ACWHUD::OpenDeathMenu()
 {
-	UCWHUDPauseOverlay::OpenDeathMenu(this);
+	UCWUIManagerSubsystem::OpenDeathMenu(this);
 }
 
 void ACWHUD::ClosePauseMenu()
 {
-	UCWHUDPauseOverlay::ClosePauseMenu(this);
+	UCWUIManagerSubsystem::ClosePauseMenu(this);
 }
 
 void ACWHUD::TogglePauseMenu()
 {
-	UCWHUDPauseOverlay::TogglePauseMenu(this);
+	UCWUIManagerSubsystem::TogglePauseMenu(this);
 }
 
 void ACWHUD::OpenSaveGameBrowser()
 {
-	UCWHUDPauseOverlay::OpenSaveGameBrowser(this);
+	UCWUIManagerSubsystem::OpenSaveGameBrowser(this);
 }
 
 void ACWHUD::OpenLoadGameBrowser()
 {
-	UCWHUDPauseOverlay::OpenLoadGameBrowser(this);
+	UCWUIManagerSubsystem::OpenLoadGameBrowser(this);
 }
 
 void ACWHUD::BackToPauseMainMenu()
 {
-	UCWHUDPauseOverlay::BackToPauseMainMenu(this);
+	UCWUIManagerSubsystem::BackToPauseMainMenu(this);
 }
 
 void ACWHUD::RefreshSaveSlotList()
 {
-	UCWHUDPauseOverlay::RefreshSaveSlotList(this);
+	UCWUIManagerSubsystem::RefreshSaveSlotList(this);
 }
 
 void ACWHUD::ToggleCausalTelemetry()

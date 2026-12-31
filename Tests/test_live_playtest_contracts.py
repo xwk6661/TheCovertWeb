@@ -24,11 +24,11 @@ def _read(relative: str) -> str:
 
 
 def test_live_playtest_cpp_contracts() -> None:
-    header = _read("Source/TheCovertWeb/Public/Core/CWLivePlaytestSubsystem.h")
-    impl = _read("Source/TheCovertWeb/Private/Core/CWLivePlaytestSubsystem.cpp")
+    header = _read("Source/TheCovertWebDev/Public/Core/CWLivePlaytestSubsystem.h")
+    impl = _read("Source/TheCovertWebDev/Private/Core/CWLivePlaytestSubsystem.cpp")
 
     # Non-invasive architecture & shipping exclusion (UHT-safe: guard inside .cpp)
-    assert "class THECOVERTWEB_API UCWLivePlaytestSubsystem : public UTickableWorldSubsystem" in header
+    assert "class THECOVERTWEBDEV_API UCWLivePlaytestSubsystem : public UTickableWorldSubsystem" in header
     assert "#if !UE_BUILD_SHIPPING" in impl
     assert "return bBridgeActive;" in header or "return bBridgeActive;" in impl
 
@@ -85,7 +85,7 @@ def test_live_playtest_cpp_contracts() -> None:
     assert "GetOrderedExecutableChoices" in impl
     assert "SkipDialogueTypewriter" in impl
     assert "ExecuteChannelOption(Index + 1)" in impl
-    assert "friend class UCWLivePlaytestSubsystem;" in _read("Source/TheCovertWeb/Public/Core/CWHUD.h")
+    assert "friend class " not in _read("Source/TheCovertWeb/Public/Core/CWHUD.h")
     assert "PendingScreenshots" in header and "DispatchNextPendingScreenshot" in impl
     assert "IsScreenshotRequested()" in impl
     assert 'SetStringField(TEXT("session_id"), SessionID)' in impl

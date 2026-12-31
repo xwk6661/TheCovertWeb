@@ -20,7 +20,7 @@ def _load_pack() -> dict:
 
 
 def test_save_header_validation_and_quickload_fallback() -> None:
-    bench_cpp = _read("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
+    bench_cpp = _read("Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkNarrativeSuite.cpp")
     assert 'TEXT("SaveGames/Benchmark_P1_Save.json")' not in bench_cpp
     assert "CleanupBenchSave" in bench_cpp
 
@@ -59,7 +59,7 @@ def test_startup_autosave_death_menu_and_dead_guards() -> None:
     action_cpp = _read("Source/TheCovertWeb/Private/Interaction/CWWorldActionService.cpp")
     assert "当前状态无法通过该药剂恢复生命值" in action_cpp
 
-    inv_cpp = _read("Source/TheCovertWeb/Private/Core/HUD/CWHUDInventoryOverlay.cpp")
+    inv_cpp = _read("Source/TheCovertWeb/Private/UI/CWUIManagerSubsystem_Modals.cpp")
     assert "IsOverlayPlayerDead" in inv_cpp
     assert "UseInventoryItemWithResult" in inv_cpp
     assert "HUD->bIsDialogueActive || HUD->bIsCharacterSheetActive" in inv_cpp
@@ -131,7 +131,7 @@ def test_unique_grant_lockpick_and_preloot_theft_warning() -> None:
     tracker_cpp = _read("Source/TheCovertWeb/Private/Simulation/Quest/CWPreemptiveFactTracker.cpp")
     assert "PreviewTheftWitnessRisk" in tracker_cpp
 
-    loot_overlay = _read("Source/TheCovertWeb/Private/Core/HUD/CWHUDLootingOverlay.cpp")
+    loot_overlay = _read("Source/TheCovertWeb/Private/Interaction/CWLootingInteractionService.cpp")
     assert loot_overlay.count("EvaluateStackTheftRisk(") >= 2
 
     loot_ctrl = _read("Source/TheCovertWeb/Private/UI/CWLootingController.cpp")
@@ -180,7 +180,7 @@ def test_dialogue_present_diversity_enforce_law_and_quest_helpers() -> None:
     ):
         assert token in mt_cpp
 
-    live_cpp = _read("Source/TheCovertWeb/Private/Core/CWLivePlaytestSubsystem.cpp")
+    live_cpp = _read("Source/TheCovertWebDev/Private/Core/CWLivePlaytestSubsystem.cpp")
     assert "CompleteInFlightScreenshotIfReady" in live_cpp
     assert "file_exists" in live_cpp
     assert "GetVisibleQuestsSnapshot" in live_cpp

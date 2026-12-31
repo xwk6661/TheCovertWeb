@@ -1,40 +1,36 @@
 // Copyright TheCovertWeb Project. All Rights Reserved.
 
 #include "UI/CWHUDRootWidget.h"
+#include "UI/CWHUDRootWidgetInternal.h"
 
 #include "Blueprint/WidgetTree.h"
-#include "Components/Border.h"
-#include "Components/Button.h"
-#include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Image.h"
 #include "Components/PanelWidget.h"
-#include "Components/ScrollBox.h"
-#include "Components/SizeBox.h"
-#include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
-#include "Engine/Texture2D.h"
-#include "Json.h"
-#include "Core/CWGameplayTypes.h"
-#include "UI/CWUIKitSubsystem.h"
-#include "UI/CWUITheme.h"
-#include "UI/CWOverheadBarkWidget.h"
-#include "UI/CWLootingController.h"
-#include "UI/CWTradeController.h"
-#include "UI/CWTradeWidget.h"
-#include "UI/CWPauseMenuController.h"
-#include "UI/CWDocumentController.h"
-#include "UI/CWQuestLogController.h"
-#include "UI/CWMapController.h"
-#include "UI/CWInventoryController.h"
+#include "Core/CWLog.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "UI/CWCharacterSheetPanelWidget.h"
 #include "UI/CWDialogueController.h"
+#include "UI/CWDialogueWidget.h"
+#include "UI/CWDocumentController.h"
+#include "UI/CWDocumentReaderWidget.h"
 #include "UI/CWHUDCharacterSheetController.h"
 #include "UI/CWHUDStatusController.h"
 #include "UI/CWHUDSubWidgets.h"
+#include "UI/CWInventoryController.h"
+#include "UI/CWInventoryScreenWidget.h"
+#include "UI/CWLootingController.h"
+#include "UI/CWLootingWidget.h"
+#include "UI/CWMapController.h"
+#include "UI/CWMapWidget.h"
+#include "UI/CWOverheadBarkWidget.h"
+#include "UI/CWPauseMenuController.h"
+#include "UI/CWPauseMenuWidget.h"
+#include "UI/CWQuestLogController.h"
+#include "UI/CWQuestLogWidget.h"
+#include "UI/CWTradeController.h"
+#include "UI/CWTradeWidget.h"
+
 UCWHUDRootWidget::UCWHUDRootWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -42,43 +38,19 @@ UCWHUDRootWidget::UCWHUDRootWidget(const FObjectInitializer& ObjectInitializer)
 
 TSharedRef<SWidget> UCWHUDRootWidget::RebuildWidget()
 {
-	if (!IsDesignTime())
-	{
-		EnsureProgrammaticWidgetTree();
-	}
+	EnsureDesignerWidgetTree();
 	return Super::RebuildWidget();
 }
+
 void UCWHUDRootWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	if (!IsDesignTime())
-	{
-		EnsureProgrammaticWidgetTree();
-	}
+	EnsureDesignerWidgetTree();
 }
+
 void UCWHUDRootWidget::NativeDestruct()
 {
 	Super::NativeDestruct();
-}
-
-void UCWHUDRootWidget::EnsureWhiteTexture()
-{
-	if (WhiteTexture)
-	{
-		return;
-	}
-	WhiteTexture = UTexture2D::CreateTransient(1, 1, PF_B8G8R8A8);
-	if (WhiteTexture && WhiteTexture->GetPlatformData() && WhiteTexture->GetPlatformData()->Mips.Num() > 0)
-	{
-		FTexture2DMipMap& Mip = WhiteTexture->GetPlatformData()->Mips[0];
-		void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
-		if (Data)
-		{
-			FMemory::Memset(Data, 0xFF, 4);
-		}
-		Mip.BulkData.Unlock();
-		WhiteTexture->UpdateResource();
-	}
 }
 
 void UCWHUDRootWidget::EnsureControllersInitialized()
@@ -168,9 +140,7 @@ bool UCWHUDRootWidget::BindDesignerWidgetTree()
 	}
 
 	RootCanvas = HUDRootCanvas;
-	EnsureWhiteTexture();
 
-	// Bind modular functional HUD sub-widgets (preferred single-composition hierarchy)
 	if (!CompassWidget) { CompassWidget = FindTyped.template operator()<UCWHUDCompassWidget>(TEXT("CompassWidget")); }
 	if (!CenterReticleWidget) { CenterReticleWidget = FindTyped.template operator()<UCWHUDCenterReticleWidget>(TEXT("CenterReticleWidget")); }
 	if (!InteractionPromptWidget) { InteractionPromptWidget = FindTyped.template operator()<UCWHUDInteractionPromptWidget>(TEXT("InteractionPromptWidget")); }
@@ -179,585 +149,62 @@ bool UCWHUDRootWidget::BindDesignerWidgetTree()
 	if (!CombatOverlayWidget) { CombatOverlayWidget = FindTyped.template operator()<UCWHUDCombatOverlayWidget>(TEXT("CombatOverlayWidget")); }
 	if (!NotificationStackWidget) { NotificationStackWidget = FindTyped.template operator()<UCWHUDNotificationStackWidget>(TEXT("NotificationStackWidget")); }
 
-	// Bind optional legacy flat HUD sub-widgets only when not yet modularized
-	if (!CompassWidget && !CompassHost) { CompassHost = FindTyped.template operator()<UCanvasPanel>(TEXT("CompassHost")); }
-	if (!CompassWidget && !CompassTrack) { CompassTrack = FindTyped.template operator()<UImage>(TEXT("CompassTrack")); }
-	if (!CompassWidget && !CompassPointer) { CompassPointer = FindTyped.template operator()<UImage>(TEXT("CompassPointer")); }
-	if (!CenterReticleWidget && !CrosshairCanvas) { CrosshairCanvas = FindTyped.template operator()<UCanvasPanel>(TEXT("CrosshairCanvas")); }
-	if (!CenterReticleWidget && !CrosshairTexture) { CrosshairTexture = FindTyped.template operator()<UImage>(TEXT("CrosshairTexture")); }
-	if (!CenterReticleWidget && !StealthBorder) { StealthBorder = FindTyped.template operator()<UBorder>(TEXT("StealthBorder")); }
-	if (!CenterReticleWidget && !StealthIconBox) { StealthIconBox = FindTyped.template operator()<USizeBox>(TEXT("StealthIconBox")); }
-	if (!CenterReticleWidget && !StealthIcon) { StealthIcon = FindTyped.template operator()<UImage>(TEXT("StealthIcon")); }
-	if (!CenterReticleWidget && !StealthText) { StealthText = FindTyped.template operator()<UTextBlock>(TEXT("StealthText")); }
-	if (!InteractionPromptWidget && !PromptBorder) { PromptBorder = FindTyped.template operator()<UBorder>(TEXT("PromptBorder")); }
-	if (!InteractionPromptWidget && !PromptKeycapBox) { PromptKeycapBox = FindTyped.template operator()<USizeBox>(TEXT("PromptKeycapBox")); }
-	if (!InteractionPromptWidget && !PromptKeycap) { PromptKeycap = FindTyped.template operator()<UImage>(TEXT("PromptKeycap")); }
-	if (!InteractionPromptWidget && !PromptText) { PromptText = FindTyped.template operator()<UTextBlock>(TEXT("PromptText")); }
-	if (!InteractionPromptWidget && !PromptAnchorGlyph) { PromptAnchorGlyph = FindTyped.template operator()<UTextBlock>(TEXT("PromptAnchorGlyph")); }
-	if (!InteractionPromptWidget && !PromptSubBorder) { PromptSubBorder = FindTyped.template operator()<UBorder>(TEXT("PromptSubBorder")); }
-	if (!InteractionPromptWidget && !PromptSubText) { PromptSubText = FindTyped.template operator()<UTextBlock>(TEXT("PromptSubText")); }
-	if (!SituationWidget && !SituationBorder) { SituationBorder = FindTyped.template operator()<UBorder>(TEXT("SituationBorder")); }
-	if (!SituationWidget && !SituationSizeBox) { SituationSizeBox = FindTyped.template operator()<USizeBox>(TEXT("SituationSizeBox")); }
-	if (!SituationWidget && !SituationTitle) { SituationTitle = FindTyped.template operator()<UTextBlock>(TEXT("SituationTitle")); }
-	if (!SituationWidget && !SituationDivider) { SituationDivider = FindTyped.template operator()<UImage>(TEXT("SituationDivider")); }
-	if (!SituationWidget && !SituationBodyBox) { SituationBodyBox = FindTyped.template operator()<UVerticalBox>(TEXT("SituationBodyBox")); }
-	if (!SituationWidget && !SituationFooter) { SituationFooter = FindTyped.template operator()<UTextBlock>(TEXT("SituationFooter")); }
-	if (!SituationWidget && !PerceptionLegendBorder) { PerceptionLegendBorder = FindTyped.template operator()<UBorder>(TEXT("PerceptionLegendBorder")); }
-	if (!SituationWidget && !PerceptionLegendTitle) { PerceptionLegendTitle = FindTyped.template operator()<UTextBlock>(TEXT("PerceptionLegendTitle")); }
-	if (!VitalsWidget && !CombatBorder) { CombatBorder = FindTyped.template operator()<UBorder>(TEXT("CombatBorder")); }
-	if (!VitalsWidget && !CombatStateBorder) { CombatStateBorder = FindTyped.template operator()<UBorder>(TEXT("CombatStateBorder")); }
-	if (!VitalsWidget && !CombatStateText) { CombatStateText = FindTyped.template operator()<UTextBlock>(TEXT("CombatStateText")); }
-	if (!CombatOverlayWidget && !EnemyBarCanvas) { EnemyBarCanvas = FindTyped.template operator()<UCanvasPanel>(TEXT("EnemyBarCanvas")); }
-	if (!CombatOverlayWidget && !EnemyHpBg) { EnemyHpBg = FindTyped.template operator()<UImage>(TEXT("EnemyHpBg")); }
-	if (!CombatOverlayWidget && !EnemyHpFill) { EnemyHpFill = FindTyped.template operator()<UImage>(TEXT("EnemyHpFill")); }
-	if (!CombatOverlayWidget && !EnemyText) { EnemyText = FindTyped.template operator()<UTextBlock>(TEXT("EnemyText")); }
-	if (!CombatOverlayWidget && !EnemyPoiseBg) { EnemyPoiseBg = FindTyped.template operator()<UImage>(TEXT("EnemyPoiseBg")); }
-	if (!CombatOverlayWidget && !EnemyPoiseFill) { EnemyPoiseFill = FindTyped.template operator()<UImage>(TEXT("EnemyPoiseFill")); }
-	if (!CombatOverlayWidget && !LockOnCanvas) { LockOnCanvas = FindTyped.template operator()<UCanvasPanel>(TEXT("LockOnCanvas")); }
-	if (!CombatOverlayWidget && !LockOnImage) { LockOnImage = FindTyped.template operator()<UImage>(TEXT("LockOnImage")); }
-	if (!CombatOverlayWidget && !LockOnText) { LockOnText = FindTyped.template operator()<UTextBlock>(TEXT("LockOnText")); }
-	if (!NotificationStackWidget && !NotificationVBox) { NotificationVBox = FindTyped.template operator()<UVerticalBox>(TEXT("NotificationVBox")); }
-	if (!VitalsWidget && !ControlsHelpBorder) { ControlsHelpBorder = FindTyped.template operator()<UBorder>(TEXT("ControlsHelpBorder")); }
-
-	LegendBorder = PerceptionLegendBorder;
-	LegendTitle = PerceptionLegendTitle;
-	EnemyCanvas = EnemyBarCanvas;
-	ControlsBorder = ControlsHelpBorder;
-
-	// Bind pooled compass children
-	CompassTickMarks.Reset();
-	CompassTickLabels.Reset();
-	CompassPoiLabels.Reset();
-	for (int32 i = 0; i < 8; ++i)
-	{
-		if (UImage* Mark = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("CompassTickMark_%d"), i)))
-		{
-			Mark->SetVisibility(ESlateVisibility::Collapsed);
-			CompassTickMarks.Add(Mark);
-		}
-		if (UTextBlock* Label = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("CompassTickLabel_%d"), i)))
-		{
-			Label->SetVisibility(ESlateVisibility::Collapsed);
-			CompassTickLabels.Add(Label);
-		}
-		if (UTextBlock* Poi = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("CompassPoiLabel_%d"), i)))
-		{
-			Poi->SetVisibility(ESlateVisibility::Collapsed);
-			CompassPoiLabels.Add(Poi);
-		}
-	}
-
-	CrosshairLines.Reset();
-	for (int32 i = 0; i < 4; ++i)
-	{
-		if (UImage* Line = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("CrosshairLine_%d"), i)))
-		{
-			CrosshairLines.Add(Line);
-		}
-	}
-
-	SituationLines.Reset();
-	for (int32 i = 0; i < 6; ++i)
-	{
-		if (UTextBlock* Line = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("SituationLine_%d"), i)))
-		{
-			Line->SetVisibility(ESlateVisibility::Collapsed);
-			SituationLines.Add(Line);
-		}
-	}
-
-	LegendLines.Reset();
-	for (int32 i = 0; i < 4; ++i)
-	{
-		if (UTextBlock* Line = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("PerceptionLegendLine_%d"), i)))
-		{
-			LegendLines.Add(Line);
-		}
-	}
-
-	CombatRows.Reset();
-	for (int32 i = 0; i < 4; ++i)
-	{
-		FStatRowWidgets Row;
-		Row.Root = FindTyped.template operator()<UCanvasPanel>(*FString::Printf(TEXT("CombatRow_%d"), i));
-		Row.Icon = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("CombatIcon_%d"), i));
-		Row.Label = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("CombatLabel_%d"), i));
-		Row.BarBg = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("CombatBarBg_%d"), i));
-		Row.BarFill = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("CombatBarFill_%d"), i));
-		Row.Value = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("CombatValue_%d"), i));
-		if (Row.BarFill)
-		{
-			if (const UCanvasPanelSlot* FillSlot = Cast<UCanvasPanelSlot>(Row.BarFill->Slot))
-			{
-				const float W = static_cast<float>(FillSlot->GetSize().X);
-				if (W > 1.0f)
-				{
-					Row.DesignFillMaxWidth = W;
-				}
-			}
-		}
-		else if (Row.BarBg)
-		{
-			if (const UCanvasPanelSlot* BgSlot = Cast<UCanvasPanelSlot>(Row.BarBg->Slot))
-			{
-				const float W = static_cast<float>(BgSlot->GetSize().X) - 8.0f;
-				if (W > 1.0f)
-				{
-					Row.DesignFillMaxWidth = W;
-				}
-			}
-		}
-		if (Row.Root)
-		{
-			CombatRows.Add(Row);
-		}
-	}
-
-	if (EnemyHpBg)
-	{
-		if (const UCanvasPanelSlot* BgSlot = Cast<UCanvasPanelSlot>(EnemyHpBg->Slot))
-		{
-			const float W = static_cast<float>(BgSlot->GetSize().X);
-			if (W > 1.0f)
-			{
-				DesignEnemyHpWidth = W;
-			}
-		}
-	}
-	if (EnemyPoiseBg)
-	{
-		if (const UCanvasPanelSlot* BgSlot = Cast<UCanvasPanelSlot>(EnemyPoiseBg->Slot))
-		{
-			const float W = static_cast<float>(BgSlot->GetSize().X);
-			if (W > 1.0f)
-			{
-				DesignEnemyPoiseWidth = W;
-			}
-		}
-	}
-
-	FloatingDamageTexts.Reset();
-	for (int32 i = 0; i < 8; ++i)
-	{
-		if (UTextBlock* Text = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("FloatingDamage_%d"), i)))
-		{
-			Text->SetVisibility(ESlateVisibility::Collapsed);
-			FloatingDamageTexts.Add(Text);
-		}
-	}
-
-	CustomOverheadBarkWidgets.Reset();
-	for (int32 i = 0; i < 6; ++i)
-	{
-		if (UCWOverheadBarkWidget* Bark = FindTyped.template operator()<UCWOverheadBarkWidget>(*FString::Printf(TEXT("OverheadBark_%d"), i)))
-		{
-			Bark->SetVisibility(ESlateVisibility::Collapsed);
-			CustomOverheadBarkWidgets.Add(Bark);
-		}
-	}
-	if (CustomOverheadBarkWidgets.Num() == 0)
-	{
-		BuildOverheadBarkPool();
-	}
-
-	NotificationWidgets.Reset();
-	for (int32 i = 0; i < 4; ++i)
-	{
-		FNotificationWidgets Entry;
-		Entry.Root = FindTyped.template operator()<UBorder>(*FString::Printf(TEXT("NotificationBorder_%d"), i));
-		Entry.StripBox = FindTyped.template operator()<USizeBox>(*FString::Printf(TEXT("NotificationStripBox_%d"), i));
-		Entry.Strip = FindTyped.template operator()<UImage>(*FString::Printf(TEXT("NotificationStrip_%d"), i));
-		Entry.TextBox = FindTyped.template operator()<USizeBox>(*FString::Printf(TEXT("NotificationTextBox_%d"), i));
-		Entry.Text = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("NotificationText_%d"), i));
-		if (Entry.Root)
-		{
-			Entry.Root->SetVisibility(ESlateVisibility::Collapsed);
-			NotificationWidgets.Add(Entry);
-		}
-	}
-
-	ControlLines.Reset();
-	for (int32 i = 0; i < 9; ++i)
-	{
-		if (UTextBlock* Line = FindTyped.template operator()<UTextBlock>(*FString::Printf(TEXT("ControlsHelpLine_%d"), i)))
-		{
-			ControlLines.Add(Line);
-		}
-	}
-
-	// Hide runtime-only transient HUD popups at startup until RefreshFromHUD drives them
-	HUDLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	ModalLayer->SetVisibility(ESlateVisibility::Collapsed);
-	NotificationLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	if (StealthBorder) { StealthBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (PromptBorder) { PromptBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (PromptAnchorGlyph) { PromptAnchorGlyph->SetVisibility(ESlateVisibility::Collapsed); }
-	if (PromptSubBorder) { PromptSubBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (LegendBorder) { LegendBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (CombatStateBorder) { CombatStateBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (EnemyCanvas) { EnemyCanvas->SetVisibility(ESlateVisibility::Collapsed); }
-	if (LockOnCanvas) { LockOnCanvas->SetVisibility(ESlateVisibility::Collapsed); }
-	if (ControlsBorder) { ControlsBorder->SetVisibility(ESlateVisibility::Collapsed); }
-
-	EnsureModalSubWidgetsMounted();
 	EnsureControllersInitialized();
+	EnsureModalSubWidgetsMounted();
 
 	bDesignerTreeBound = true;
-	bProgrammaticTreeBuilt = true;
-	bStaticBrushesApplied = (TextureOverrides.Num() == 0 && NineSliceMarginOverrides.Num() == 0);
 	return true;
 }
 
-void UCWHUDRootWidget::EnsureProgrammaticWidgetTree()
+void UCWHUDRootWidget::EnsureDesignerWidgetTree()
 {
-	if (!WidgetTree)
-	{
-		WidgetTree = NewObject<UWidgetTree>(this, TEXT("CWHUDWidgetTree"));
-	}
-
-	if (bProgrammaticTreeBuilt && WidgetTree->RootWidget)
+	if (bDesignerTreeBound)
 	{
 		return;
 	}
-
-	if (BindDesignerWidgetTree())
+	if (!BindDesignerWidgetTree())
 	{
-		return;
+		UE_LOG(LogCW, Error,
+			TEXT("[CWUMG] WBP_CWHUDRoot 设计器树绑定失败：请确认 DefaultGame.ini 中 HUDRootWidgetClass 已指向有效的 WBP_CWHUDRoot_C。"));
 	}
-
-	RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("HUDRootCanvas"));
-	HUDRootCanvas = RootCanvas;
-	RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	WidgetTree->RootWidget = RootCanvas;
-
-	EnsureWhiteTexture();
-
-	HUDLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("HUDLayer"));
-	HUDLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	if (UCanvasPanelSlot* LayerSlot = RootCanvas->AddChildToCanvas(HUDLayer))
-	{
-		LayerSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		LayerSlot->SetAlignment(FVector2D(0.0f, 0.0f));
-		LayerSlot->SetOffsets(FMargin(0.0f));
-	}
-
-	ModalLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ModalLayer"));
-	ModalLayer->SetVisibility(ESlateVisibility::Collapsed);
-	if (UCanvasPanelSlot* LayerSlot = RootCanvas->AddChildToCanvas(ModalLayer))
-	{
-		LayerSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		LayerSlot->SetAlignment(FVector2D(0.0f, 0.0f));
-		LayerSlot->SetOffsets(FMargin(0.0f));
-	}
-
-	NotificationLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("NotificationLayer"));
-	NotificationLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	if (UCanvasPanelSlot* LayerSlot = RootCanvas->AddChildToCanvas(NotificationLayer))
-	{
-		LayerSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		LayerSlot->SetAlignment(FVector2D(0.0f, 0.0f));
-		LayerSlot->SetOffsets(FMargin(0.0f));
-	}
-
-	BuildCompass();
-	BuildQuestLog();
-	BuildMap();
-	BuildDialogue();
-	BuildLooting();
-	BuildTrade();
-	BuildPauseMenu();
-	BuildInventory();
-	BuildDocument();
-	BuildCharacterSheet();
-	BuildCrosshair();
-	BuildStealthBadge();
-	BuildPrompt();
-	BuildSituationCard();
-	BuildPerceptionLegend();
-	BuildCombatPanel();
-	BuildEnemyBar();
-	BuildLockOn();
-	BuildFloatingDamagePool();
-	BuildOverheadBarkPool();
-	BuildNotifications();
-	BuildControlsHelp();
-
-	PerceptionLegendBorder = LegendBorder;
-	PerceptionLegendTitle = LegendTitle;
-	EnemyBarCanvas = EnemyCanvas;
-	ControlsHelpBorder = ControlsBorder;
-
-	EnsureControllersInitialized();
-
-	bProgrammaticTreeBuilt = true;
 }
-UTextBlock* UCWHUDRootWidget::MakeText(const TCHAR* Name, int32 FontSize, const FLinearColor& Color, bool bShadow)
-{
-	UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
-	FSlateFontInfo FontInfo = Text->GetFont();
-	FontInfo.Size = FontSize;
-	Text->SetFont(FontInfo);
-	Text->SetColorAndOpacity(FSlateColor(Color));
-	Text->SetAutoWrapText(false);
-	Text->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	if (bShadow)
-	{
-		Text->SetShadowOffset(FVector2D(1.0f, 1.0f));
-		Text->SetShadowColorAndOpacity(CWUITheme::TextShadow);
-	}
-	return Text;
-}
-UImage* UCWHUDRootWidget::MakeImage(const TCHAR* Name, const FLinearColor& Color)
-{
-	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), Name);
-	FSlateBrush Brush;
-	Brush.SetResourceObject(WhiteTexture);
-	Brush.DrawAs = ESlateBrushDrawType::Image;
-	Brush.ImageSize = FVector2D(1.0f, 1.0f);
-	Brush.TintColor = FSlateColor(Color);
-	Image->SetBrush(Brush);
-	Image->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	return Image;
-}
-UBorder* UCWHUDRootWidget::MakeBorder(const TCHAR* Name, const FLinearColor& Color, const FMargin& InPadding)
-{
-	UBorder* Border = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
-	FSlateBrush Brush;
-	Brush.SetResourceObject(WhiteTexture);
-	Brush.DrawAs = ESlateBrushDrawType::Image;
-	Brush.ImageSize = FVector2D(1.0f, 1.0f);
-	Brush.TintColor = FSlateColor(Color);
-	Border->SetBrush(Brush);
-	Border->SetPadding(InPadding);
-	Border->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	return Border;
-}
-UCanvasPanelSlot* UCWHUDRootWidget::AddToPanel(UCanvasPanel* Parent, UWidget* Child, const FAnchors& Anchors,
-	const FVector2D& Alignment, const FVector2D& Position, const FVector2D& Size, bool bAutoSize)
-{
-	if (!Parent || !Child)
-	{
-		return nullptr;
-	}
-	UCanvasPanelSlot* CanvasSlot = Parent->AddChildToCanvas(Child);
-	if (!CanvasSlot)
-	{
-		return nullptr;
-	}
-	CanvasSlot->SetAnchors(Anchors);
-	CanvasSlot->SetAlignment(Alignment);
-	if (bAutoSize)
-	{
-		CanvasSlot->SetAutoSize(true);
-		CanvasSlot->SetPosition(Position);
-	}
-	else
-	{
-		CanvasSlot->SetPosition(Position);
-		CanvasSlot->SetSize(Size);
-	}
-	return CanvasSlot;
-}
-UCanvasPanelSlot* UCWHUDRootWidget::AddToCanvas(UWidget* Child, const FAnchors& Anchors,
-	const FVector2D& Alignment, const FVector2D& Position, const FVector2D& Size, bool bAutoSize)
-{
-	return AddToPanel(HUDLayer, Child, Anchors, Alignment, Position, Size, bAutoSize);
-}
+
 void UCWHUDRootWidget::RefreshThemeBrushes()
 {
-	bStaticBrushesApplied = false;
-	bExplicitThemeRefreshRequested = true;
-	LastInventoryCategoryFilter = -1;
+	bThemeAppliedOnce = false;
+	OnHUDThemeApplied();
+	bThemeAppliedOnce = true;
 }
-bool UCWHUDRootWidget::ApplyTextureOrTint(UImage* Image, FName AssetId, const FLinearColor& FallbackTint,
-	bool bNineSlice, float MaxCornerPx)
-{
-	if (!Image)
-	{
-		return false;
-	}
 
-	UTexture2D* Texture = nullptr;
-	if (!AssetId.IsNone())
-	{
-		if (const TObjectPtr<UTexture2D>* OverridePtr = TextureOverrides.Find(AssetId))
-		{
-			Texture = OverridePtr->Get();
-		}
-	}
-	if (!Texture)
-	{
-		UCWUIKitSubsystem* Kit = UCWUIKitSubsystem::Get(this);
-		if (Kit && !AssetId.IsNone())
-		{
-			Texture = Kit->Resolve(AssetId);
-		}
-	}
-
-	if (!Texture)
-	{
-		FSlateBrush Brush;
-		Brush.SetResourceObject(WhiteTexture);
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-		Brush.ImageType = ESlateBrushImageType::FullColor;
-		Brush.ImageSize = FVector2D(1.0f, 1.0f);
-		Brush.TintColor = FSlateColor(FallbackTint);
-		Image->SetBrush(Brush);
-		return false;
-	}
-
-	Image->SetBrush(MakeAssetBrush(AssetId, FallbackTint, bNineSlice, CWUITheme::SpriteNormal, MaxCornerPx));
-	return true;
-}
-FSlateBrush UCWHUDRootWidget::MakeAssetBrush(FName AssetId, const FLinearColor& FallbackTint,
-	bool bNineSlice, const FLinearColor& AssetTint, float MaxCornerPx) const
+namespace
 {
-	FSlateBrush Brush;
-	UTexture2D* Texture = nullptr;
-	if (!AssetId.IsNone())
+	int32 CountWidgetsRecursive(UWidget* Node)
 	{
-		if (const TObjectPtr<UTexture2D>* OverridePtr = TextureOverrides.Find(AssetId))
+		if (!Node)
 		{
-			Texture = OverridePtr->Get();
+			return 0;
 		}
-	}
-	UCWUIKitSubsystem* Kit = UCWUIKitSubsystem::Get(this);
-	if (!Texture && Kit && !AssetId.IsNone())
-	{
-		Texture = Kit->Resolve(AssetId);
-	}
-
-	if (!Texture)
-	{
-		Brush.SetResourceObject(WhiteTexture);
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-		Brush.ImageType = ESlateBrushImageType::FullColor;
-		Brush.ImageSize = FVector2D(1.0f, 1.0f);
-		Brush.TintColor = FSlateColor(FallbackTint);
-		return Brush;
-	}
-
-	const float TexW = static_cast<float>(FMath::Max(1, Texture->GetSizeX()));
-	const float TexH = static_cast<float>(FMath::Max(1, Texture->GetSizeY()));
-	Brush.SetResourceObject(Texture);
-	Brush.ImageType = ESlateBrushImageType::FullColor;
-	Brush.Tiling = ESlateBrushTileType::NoTile;
-	Brush.Mirroring = ESlateBrushMirrorType::NoMirror;
-	Brush.ImageSize = FVector2D(TexW, TexH);
-	Brush.TintColor = FSlateColor(AssetTint);
-
-	FVector4 Margins;
-	bool bHasMargins = false;
-	if (bNineSlice && !AssetId.IsNone())
-	{
-		if (const FVector4* OverrideMargins = NineSliceMarginOverrides.Find(AssetId))
+		int32 Count = 1;
+		if (UPanelWidget* Panel = Cast<UPanelWidget>(Node))
 		{
-			Margins = *OverrideMargins;
-			bHasMargins = (Margins.X > 0.0f || Margins.Y > 0.0f || Margins.Z > 0.0f || Margins.W > 0.0f);
+			const int32 NumChildren = Panel->GetChildrenCount();
+			for (int32 i = 0; i < NumChildren; ++i)
+			{
+				Count += CountWidgetsRecursive(Panel->GetChildAt(i));
+			}
 		}
-		else if (Kit && Kit->GetNineSlice(AssetId, Margins))
-		{
-			bHasMargins = true;
-		}
+		return Count;
 	}
-	if (bHasMargins)
-	{
-		Brush.DrawAs = ESlateBrushDrawType::Box;
-		const float UvL = FMath::Clamp(Margins.X / TexW, 0.0f, 0.45f);
-		const float UvT = FMath::Clamp(Margins.Y / TexH, 0.0f, 0.45f);
-		const float UvR = FMath::Clamp(Margins.Z / TexW, 0.0f, 0.45f);
-		const float UvB = FMath::Clamp(Margins.W / TexH, 0.0f, 0.45f);
-		Brush.Margin = FMargin(UvL, UvT, UvR, UvB);
-
-		const float MaxMarginSrc = FMath::Max(FMath::Max(Margins.X, Margins.Z), FMath::Max(Margins.Y, Margins.W));
-		if (MaxCornerPx > 0.0f && MaxMarginSrc > MaxCornerPx)
-		{
-			const float CornerScale = MaxCornerPx / MaxMarginSrc;
-			Brush.ImageSize = FVector2D(FMath::Max(1.0f, TexW * CornerScale), FMath::Max(1.0f, TexH * CornerScale));
-		}
-	}
-	else
-	{
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-	}
-	return Brush;
-}
-UButton* UCWHUDRootWidget::MakeButton(const TCHAR* Name, FName NormalAssetId, FName HoverAssetId,
-	const FLinearColor& FallbackNormal, const FLinearColor& FallbackHovered, bool bNineSlice,
-	const FLinearColor& NormalAssetTint, const FLinearColor& HoverAssetTint)
-{
-	UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
-	const float CornerCap = bNineSlice ? BtnMaxCornerPxOverride : 0.0f;
-	FButtonStyle Style;
-	Style.SetNormal(MakeAssetBrush(NormalAssetId, FallbackNormal, bNineSlice, NormalAssetTint, CornerCap));
-	Style.SetHovered(MakeAssetBrush(HoverAssetId, FallbackHovered, bNineSlice, HoverAssetTint, CornerCap));
-	Style.SetPressed(MakeAssetBrush(HoverAssetId, FallbackHovered, bNineSlice, HoverAssetTint, CornerCap));
-	Style.SetDisabled(MakeAssetBrush(NormalAssetId, FallbackNormal, bNineSlice, NormalAssetTint, CornerCap));
-	Style.SetNormalPadding(FMargin(0.0f));
-	Style.SetPressedPadding(FMargin(0.0f));
-	Button->SetStyle(Style);
-	Button->SetClickMethod(EButtonClickMethod::MouseDown);
-	Button->SetBackgroundColor(FLinearColor::White);
-	Button->SetCursor(EMouseCursor::Hand);
-	Button->SetVisibility(ESlateVisibility::Visible);
-	return Button;
-}
-float UCWHUDRootWidget::EstimateTextWidth(const FString& Text, float FontSize)
-{
-	float Width = 0.0f;
-	for (int32 i = 0; i < Text.Len(); ++i)
-	{
-		const TCHAR Ch = Text[i];
-		Width += (Ch > 0x2E80) ? FontSize : FontSize * 0.56f;
-	}
-	return Width;
-}
-FString UCWHUDRootWidget::FormatLifecycleBadge(uint8 Lifecycle)
-{
-	switch (static_cast<ECWQuestLifecycle>(Lifecycle))
-	{
-	case ECWQuestLifecycle::Active:   return TEXT("活跃");
-	case ECWQuestLifecycle::Resolved: return TEXT("已解决");
-	case ECWQuestLifecycle::Failed:   return TEXT("已失败");
-	default:                          return TEXT("潜伏");
-	}
-}
-FString UCWHUDRootWidget::FormatObjectiveStateBadge(uint8 State)
-{
-	switch (static_cast<ECWQuestObjectiveState>(State))
-	{
-	case ECWQuestObjectiveState::Active:                        return TEXT("[进行中]");
-	case ECWQuestObjectiveState::Completed:                     return TEXT("[已完成]");
-	case ECWQuestObjectiveState::Invalidated:                   return TEXT("[前提已破坏]");
-	case ECWQuestObjectiveState::SkippedResolved:               return TEXT("[已跳过收束]");
-	case ECWQuestObjectiveState::ActivePendingNarrativeCatchup: return TEXT("[待叙事补述]");
-	default:                                                    return TEXT("[未激活]");
-	}
-}
-static int32 CountWidgetsRecursive(const UWidget* Widget)
-{
-	if (!Widget)
-	{
-		return 0;
-	}
-	int32 Count = 1;
-	if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
-	{
-		for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
-		{
-			Count += CountWidgetsRecursive(Panel->GetChildAt(i));
-		}
-	}
-	return Count;
 }
 
 int32 UCWHUDRootWidget::CountWidgets() const
 {
 	return WidgetTree ? CountWidgetsRecursive(WidgetTree->RootWidget) : 0;
 }
+
 void UCWHUDRootWidget::DumpProbeJson(const TSharedRef<FJsonObject>& Out) const
 {
-	Out->SetBoolField(TEXT("tree_built"), bProgrammaticTreeBuilt);
+	Out->SetBoolField(TEXT("tree_built"), bDesignerTreeBound);
 	Out->SetBoolField(TEXT("hud_root_wbp_active"), bDesignerTreeBound);
 	Out->SetNumberField(TEXT("widget_count"), CountWidgets());
 	Out->SetNumberField(TEXT("viewport_w"), LastViewSize.X);
@@ -854,10 +301,8 @@ void UCWHUDRootWidget::DumpProbeJson(const TSharedRef<FJsonObject>& Out) const
 	Out->SetNumberField(TEXT("character_sheet_level"), LastCharacterSheetLevel);
 	Out->SetNumberField(TEXT("character_sheet_stat_count"), LastCharacterSheetStatCount);
 	Out->SetNumberField(TEXT("character_sheet_skill_count"), LastCharacterSheetSkillCount);
-	Out->SetNumberField(TEXT("character_sheet_unassigned_stat_points"),
-		LastCharacterSheetUnassignedStatPoints);
-	Out->SetNumberField(TEXT("character_sheet_unassigned_skill_points"),
-		LastCharacterSheetUnassignedSkillPoints);
+	Out->SetNumberField(TEXT("character_sheet_unassigned_stat_points"), LastCharacterSheetUnassignedStatPoints);
+	Out->SetNumberField(TEXT("character_sheet_unassigned_skill_points"), LastCharacterSheetUnassignedSkillPoints);
 	Out->SetNumberField(TEXT("character_sheet_bounty"), LastCharacterSheetBounty);
 	Out->SetStringField(TEXT("situation_title"), LastSituationTitle);
 	Out->SetStringField(TEXT("prompt_text"), LastPromptText);

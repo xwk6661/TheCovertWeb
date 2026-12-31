@@ -2,6 +2,7 @@
 
 #include "Dialogue/CWDialogueSession.h"
 #include "Dialogue/CWDialogueSessionInternal.h"
+#include "Dialogue/CWTextAssembler.h"
 #include "Character/CWNPCCharacter.h"
 #include "AI/CWNPCCognitiveComponent.h"
 #include "AI/CWNPCStrategyService.h"

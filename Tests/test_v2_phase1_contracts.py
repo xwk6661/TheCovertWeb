@@ -79,8 +79,8 @@ def test_phase1_save_missing_key_reset_and_micro_tree_slot_order() -> None:
     ws_ser = code_without_comments("Source/TheCovertWeb/Private/Simulation/CWWorldStateSerializer.cpp")
     assert 'TEXT("PlayerKnowledge")' in ws_ser
     assert 'TEXT("PendingWitnessReports")' in ws_ser
-    assert "State->PlayerKnowledge = MoveTemp(TempPlayerKnowledge);" in ws_ser
-    assert "State->PendingWitnessReports = MoveTemp(TempPendingWitnessReports);" in ws_ser
+    assert "State->PlayerKnowledge = MoveTemp(S.TempPlayerKnowledge);" in ws_ser
+    assert "State->PendingWitnessReports = MoveTemp(S.TempPendingWitnessReports);" in ws_ser
     assert "if (bHasContainers)" not in ws_ser, "ImportDeltaSave must unconditionally replace containers so missing keys reset"
 
     save_ser = code_without_comments("Source/TheCovertWeb/Private/Core/CWSaveSerializer.cpp")

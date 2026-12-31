@@ -2,7 +2,6 @@
 
 #include "Core/Scene/CWTownSceneBuilder.h"
 #include "Core/CWGameModeBase.h"
-#include "Core/CWBenchmarkRunner.h"
 #include "Combat/CWCombatComponent.h"
 #include "Combat/CWWeaponDataAsset.h"
 #include "Combat/CWTargetingComponent.h"

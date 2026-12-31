@@ -12,6 +12,7 @@ class UCWWorldSimulation;
 class UCWWorldState;
 class UCWContentRegistrySubsystem;
 class ACWNPCCharacter;
+class UCWSpatialRegistrySubsystem;
 class UCWNPCCognitiveComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCognitiveTelemetryUpdated, const FCWCognitiveTelemetryRecord&, LatestRecord);
@@ -172,6 +173,12 @@ public:
 protected:
 	UFUNCTION()
 	void HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent);
+	static FName ResolveNPCFactionIDForWorld(UWorld* World, const ACWNPCCharacter* InNPC);
+	void HandleQuestMutatedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent);
+	void HandleFactionOrItemDestroyedCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr);
+	void HandleCombatDeathCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent);
+	void HandleGateZoneOrRelationCausalEvent(UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr);
+	void DispatchEventWitnessReplan(UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc);
 
 private:
 	struct FInFlightStrategyRequestMeta

@@ -13,6 +13,10 @@ public class TheCovertWebEditorTarget : TargetRules
 		bUseAdaptiveUnityBuild = false;
 		bUseUnityBuild = true;
 		ExtraModuleNames.AddRange(new string[] { "TheCovertWeb" });
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			ExtraModuleNames.Add("TheCovertWebDev");
+		}
 
 		// Optional local MCP plugin guard: only load EngineWire when it lives inside this project.
 		bool bHasEngineWire = false;

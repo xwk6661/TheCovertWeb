@@ -642,543 +642,517 @@ bool UCWNPCStrategyService::RequestDualChannelMicroTreeForNPC(ACWNPCCharacter* N
 		});
 	return true;
 }
-void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent)
+FName UCWNPCStrategyService::ResolveNPCFactionIDForWorld(UWorld* World, const ACWNPCCharacter* InNPC)
 {
-	if (bSuppressEventReentrancy || EventSuppressDepth > 0)
+	if (!InNPC) { return NAME_None; }
+	if (InNPC->SpecialStats && InNPC->SpecialStats->FactionTag.IsValid())
 	{
-		return;
+		return InNPC->SpecialStats->FactionTag.GetTagName();
 	}
-
-	UWorld* World = GetWorld();
-	if (!World)
+	if (const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World))
 	{
-		return;
-	}
-
-	// [v2] 惰性标脏防刷屏：物品流转或玩家认知变更瞬间仅对关联 NPC 置 bDialogueDirty=true，
-	// 绝不立即发起 HTTP 请求；待玩家走近或开启预热时再按 RelevantStateHash 比对决定是否请求。
-	const FString PreTagStr = EmittedEvent.EventTag.ToString();
-	if (PreTagStr.StartsWith(TEXT("Act.Item.Transferred")) || PreTagStr.StartsWith(TEXT("Act.PlayerKnowledge.Updated")))
-	{
-		if (const UCWSpatialRegistrySubsystem* ItemSpatial = UCWSpatialRegistrySubsystem::Get(this))
+		if (const FCWSceneNPCSpec* NSpec = CReg->FindNPCSpec(InNPC->NPCID))
 		{
-			TArray<ACWNPCCharacter*> AllAlive;
-			ItemSpatial->GetAllRegisteredNPCs(AllAlive, true);
-			for (ACWNPCCharacter* AliveNPC : AllAlive)
-			{
-				if (AliveNPC && !AliveNPC->IsDead())
-				{
-					if (UCWNPCCognitiveComponent* TargetCog = AliveNPC->GetCognitiveComponent())
-					{
-						TargetCog->MarkDialogueDirty();
-					}
-				}
-			}
+			return NSpec->FactionTag;
 		}
 	}
+	return NAME_None;
+}
 
-	const float Salience = EvaluateEventSalience(EmittedEvent);
-	if (Salience < 0.55f)
-	{
-		return;
-	}
-
-	const FString EventDesc = FString::Printf(TEXT("%s:%s->%s"),
-		*EmittedEvent.EventTag.ToString(), *EmittedEvent.InstigatorID.ToString(), *EmittedEvent.TargetID.ToString());
+void UCWNPCStrategyService::HandleQuestMutatedCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent)
+{
 	const FString TagStr = EmittedEvent.EventTag.ToString();
-
-	// 因果对话预烘焙路由：任务变迁 / 阵营声望变化 / 关系跨档位时，非紧急异步唤醒相关 NPC 刷新 GreetingBrief 与 SituationComment
-	if (const UCWSpatialRegistrySubsystem* CausalSpatial = UCWSpatialRegistrySubsystem::Get(this))
+	if (TagStr.StartsWith(TEXT("Act.Quest.Mutated")))
 	{
-		auto ResolveNPCFactionID = [World](const ACWNPCCharacter* InNPC) -> FName
+		if (const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
 		{
-			if (!InNPC) { return NAME_None; }
-			if (InNPC->SpecialStats && InNPC->SpecialStats->FactionTag.IsValid())
-			{
-				return InNPC->SpecialStats->FactionTag.GetTagName();
-			}
-			if (const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World))
-			{
-				if (const FCWSceneNPCSpec* NSpec = CReg->FindNPCSpec(InNPC->NPCID))
-				{
-					return NSpec->FactionTag;
-				}
-			}
-			return NAME_None;
-		};
-
-		if (TagStr.StartsWith(TEXT("Act.Quest.Mutated")))
-		{
-			if (const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World))
-			{
-				const ACWGameModeBase* QGM = World->GetAuthGameMode<ACWGameModeBase>();
-				const UCWWorldState* QWS = QGM ? QGM->WorldState : nullptr;
-				if (const FCWContentQuestFrameSpec* QSpec = QuestWeb->FindQuestFrameSpec(EmittedEvent.TargetID))
-				{
-					// 仅使签名过期的旧缓存失效；高危事件开场白在任务仍为 Active 的中途子目标推进期间保留有效，避免拾物/勘验冲掉目击记忆
-					const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
-					const FCWQuestRuntimeState* QState = QWS ? QWS->FindQuestState(QSpec->QuestID) : nullptr;
-					const bool bMidQuestTick = QState && QState->Lifecycle == ECWQuestLifecycle::Active;
-					for (const FName& InvolvedID : QSpec->InvolvedNPCs)
-					{
-						if (ACWNPCCharacter* InvolvedNPC = CausalSpatial->FindNPCByID(InvolvedID, true))
-						{
-							if (UCWNPCCognitiveComponent* TargetCog = InvolvedNPC->GetCognitiveComponent())
-							{
-								if (bMidQuestTick && TargetCog->IsHighPriorityEventGreeting())
-								{
-									continue;
-								}
-								const uint32 CurSig = (CReg && QWS)
-									? CWDialogueHelper::BuildQuestStateSignature(QWS, CReg, InvolvedID, ResolveNPCFactionID(InvolvedNPC))
-									: 0;
-								if (CurSig == 0 || TargetCog->GetValidGreetingBriefForState(CurSig).IsEmpty())
-								{
-									TargetCog->InvalidateCachedBrief();
-								}
-							}
-						}
-					}
-
-					// 仅当任务进入 Resolved / Failed 终局时，触发 1 次单向因果扩散（1 次请求替代全图 16 次并发风暴）
-					if (QState && (QState->Lifecycle == ECWQuestLifecycle::Resolved || QState->Lifecycle == ECWQuestLifecycle::Failed))
-					{
-						const bool bResolved = (QState->Lifecycle == ECWQuestLifecycle::Resolved);
-						const FString EventCat = bResolved ? TEXT("QuestResolved") : TEXT("QuestFailed");
-						const FName PrimaryNPC = (!LastMilestoneActorNPCID.IsNone() && QSpec->InvolvedNPCs.Contains(LastMilestoneActorNPCID))
-							? LastMilestoneActorNPCID
-							: (QSpec->InvolvedNPCs.Num() > 0 ? QSpec->InvolvedNPCs[0] : NAME_None);
-						const FString ConsumedOutcome = LastMilestoneOutcomeSummary.TrimStartAndEnd();
-						LastMilestoneActorNPCID = NAME_None;
-						LastMilestoneOutcomeSummary.Empty();
-						// 按权威匹配谓词判定公开解决 vs 私下交易/贿赂（零关卡硬编码）
-						// 注：DealCompleted 命中的同时可能因获得目标物而兼中 ContainerHasItem，故以任意 DealCompleted 组命中即视为交易/暗盘路径
-						bool bCovertDeal = false;
-						TArray<FString> OutcomeFacts;
-						if (bResolved && QWS)
-						{
-							for (const FCWPredicateGroup& G : QSpec->ResolutionPredicateGroups)
-							{
-								TArray<FCWPredicateGroup> Single; Single.Add(G);
-								if (UCWQuestWebSubsystem::EvaluatePredicateGroups(Single, QWS, QSpec->QuestID, CReg))
-								{
-									for (const FCWStructuredPredicate& P : G.Predicates)
-									{
-										if (P.Op == ECWPredicateOp::DealCompleted)
-										{
-											bCovertDeal = true;
-											OutcomeFacts.AddUnique(TEXT("通过私下交易或要挟达成协议"));
-										}
-										else if (P.Op == ECWPredicateOp::ZoneControlledBy && CReg)
-										{
-											OutcomeFacts.AddUnique(FString::Printf(TEXT("「%s」现由「%s」接管控制"),
-												*CReg->ResolveEntityDisplayName(P.SubjectID),
-												*CReg->ResolveEntityDisplayName(P.TargetID)));
-										}
-										else if (P.Op == ECWPredicateOp::EntityStateEquals && CReg)
-										{
-											OutcomeFacts.AddUnique(FString::Printf(TEXT("「%s」状态已变更为「%s=%s」"),
-												*CReg->ResolveEntityDisplayName(P.SubjectID),
-												*P.TagOrKey.ToString(), *P.ExpectedValue));
-										}
-									}
-								}
-							}
-						}
-						if (!ConsumedOutcome.IsEmpty() && !ConsumedOutcome.StartsWith(TEXT("[")))
-						{
-							OutcomeFacts.Insert(ConsumedOutcome.Left(72), 0);
-						}
-						if (bResolved && !PrimaryNPC.IsNone())
-						{
-							if (const FString* ResolvedHint = QSpec->ResolvedNPCStakeHints.Find(PrimaryNPC))
-							{
-								if (!ResolvedHint->IsEmpty()) { OutcomeFacts.AddUnique(*ResolvedHint); }
-							}
-						}
-						FString FailedHintSummary;
-						if (!bResolved && !PrimaryNPC.IsNone())
-						{
-							if (const FString* FailedHint = QSpec->FailedNPCStakeHints.Find(PrimaryNPC))
-							{
-								FailedHintSummary = *FailedHint;
-							}
-						}
-						const FString EventSummary = bResolved
-							? (OutcomeFacts.Num() > 0
-								? FString::Printf(TEXT("%s的事已有眉目：%s"), *QSpec->Title, *OutcomeFacts[0])
-								: FString::Printf(TEXT("%s的事已经妥善了结"), *QSpec->Title))
-							: (!FailedHintSummary.IsEmpty()
-								? FailedHintSummary
-								: TEXT("这桩事体已经彻底告吹，原先的路子都断了"));
-						const APawn* FailPawn = (!bResolved) ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
-						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
-						{
-							KnowledgeBus->PropagateWorldMilestoneEvent(
-								QSpec->QuestID,
-								EventCat,
-								EventSummary,
-								PrimaryNPC,
-								QSpec->InvolvedNPCs,
-								QSpec->QuestID,
-								bResolved && !bCovertDeal,
-								FailPawn != nullptr,
-								FailPawn ? FailPawn->GetActorLocation() : FVector::ZeroVector);
-						}
-					}
-					return;
-				}
-			}
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged")) || TagStr.StartsWith(TEXT("Act.Faction.RelationChanged")))
-		{
-			TArray<ACWNPCCharacter*> AllAlive;
-			CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
-			for (ACWNPCCharacter* AliveNPC : AllAlive)
-			{
-				const FName FactionID = ResolveNPCFactionID(AliveNPC);
-				if (!FactionID.IsNone() && (FactionID == EmittedEvent.TargetID || FactionID == EmittedEvent.InstigatorID))
-				{
-					RequestReplanForNPC(AliveNPC, Salience, EventDesc, false);
-				}
-			}
-			return;
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Item.Destroyed")))
-		{
-			const FName DestroyedItemID = EmittedEvent.TargetID;
-			const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
-			const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
 			const ACWGameModeBase* QGM = World->GetAuthGameMode<ACWGameModeBase>();
 			const UCWWorldState* QWS = QGM ? QGM->WorldState : nullptr;
-			if (!DestroyedItemID.IsNone() && QuestWeb && CReg && QWS)
+			if (const FCWContentQuestFrameSpec* QSpec = QuestWeb->FindQuestFrameSpec(EmittedEvent.TargetID))
 			{
-				const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
-				const FVector RefLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
-				const FString ItemDisplay = CReg->ResolveEntityDisplayName(DestroyedItemID);
-
-				for (const FCWContentQuestFrameSpec& QSpec : CReg->GetQuestFrames())
+				// 仅使签名过期的旧缓存失效；高危事件开场白在任务仍为 Active 的中途子目标推进期间保留有效，避免拾物/勘验冲掉目击记忆
+				const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+				const FCWQuestRuntimeState* QState = QWS ? QWS->FindQuestState(QSpec->QuestID) : nullptr;
+				const bool bMidQuestTick = QState && QState->Lifecycle == ECWQuestLifecycle::Active;
+				for (const FName& InvolvedID : QSpec->InvolvedNPCs)
 				{
-					if (!QSpec.KeyItemTags.Contains(DestroyedItemID)) { continue; }
-					const FCWQuestRuntimeState* QState = QWS->FindQuestState(QSpec.QuestID);
-					if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active) { continue; }
-
-					// 若本次销毁会导致该任务所有剩余目标全部失效（QuestWeb 紧随其后会判 Failed），让位给 QuestFailed 单向扩散，不重复发两次
-					int32 SurvivingActive = 0;
-					for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+					if (ACWNPCCharacter* InvolvedNPC = CausalSpatial->FindNPCByID(InvolvedID, true))
 					{
-						if (Obj.State != ECWQuestObjectiveState::Active && Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+						if (UCWNPCCognitiveComponent* TargetCog = InvolvedNPC->GetCognitiveComponent())
 						{
-							continue;
-						}
-						const bool bNowInvalid = Obj.InvalidationPredicateGroups.Num() > 0 &&
-							UCWQuestWebSubsystem::EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, QWS, QSpec.QuestID, CReg);
-						if (!bNowInvalid) { ++SurvivingActive; }
-					}
-					if (SurvivingActive == 0)
-					{
-						continue;
-					}
-
-					// 优先选事发火盆附近（18m 内）且与该任务相关的存活目击 NPC 作为第一当事方，保证真实空间目击感
-					FName WitnessPrimary = NAME_None;
-					float BestDistSq = FMath::Square(1800.0f);
-					for (const FName& InvID : QSpec.InvolvedNPCs)
-					{
-						if (ACWNPCCharacter* InvNPC = CausalSpatial->FindNPCByID(InvID, true))
-						{
-							if (UCWNPCCognitiveComponent* TargetCog = InvNPC->GetCognitiveComponent())
+							if (bMidQuestTick && TargetCog->IsHighPriorityEventGreeting())
+							{
+								continue;
+							}
+							const uint32 CurSig = (CReg && QWS)
+								? CWDialogueHelper::BuildQuestStateSignature(QWS, CReg, InvolvedID, ResolveNPCFactionIDForWorld(World, InvolvedNPC))
+								: 0;
+							if (CurSig == 0 || TargetCog->GetValidGreetingBriefForState(CurSig).IsEmpty())
 							{
 								TargetCog->InvalidateCachedBrief();
 							}
-							if (!RefLoc.IsNearlyZero())
-							{
-								const float D2 = FVector::DistSquared2D(InvNPC->GetActorLocation(), RefLoc);
-								if (D2 < BestDistSq)
-								{
-									BestDistSq = D2;
-									WitnessPrimary = InvID;
-								}
-							}
 						}
 					}
-					if (WitnessPrimary.IsNone() && QSpec.InvolvedNPCs.Num() > 0)
-					{
-						WitnessPrimary = QSpec.InvolvedNPCs[0];
-					}
+				}
 
-					const FName RippleEventKey(*FString::Printf(TEXT("Destroyed_%s"), *DestroyedItemID.ToString()));
-					const FString Summary = FString::Printf(
-						TEXT("%s已被烧毁，原先指望的路子断了，未必没有别的门路"),
-						*ItemDisplay);
-					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
-					{
-						KnowledgeBus->PropagateWorldMilestoneEvent(
-							RippleEventKey,
-							TEXT("KeyItemDestroyed"),
-							Summary,
-							WitnessPrimary,
-							QSpec.InvolvedNPCs,
-							QSpec.QuestID,
-							false,
-							!RefLoc.IsNearlyZero(),
-							RefLoc);
-					}
-					return;
-				}
-			}
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Combat.Death")))
-		{
-			const FName VictimID = EmittedEvent.TargetID;
-			const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
-			ACWGameModeBase* QGM = World->GetAuthGameMode<ACWGameModeBase>();
-			const UCWWorldState* QWS = QGM ? QGM->WorldState : nullptr;
-			const FCWSceneNPCSpec* VictimSpec = (!VictimID.IsNone() && CReg) ? CReg->FindNPCSpec(VictimID) : nullptr;
-			if (VictimSpec && QWS)
-			{
-				// 区分"现场叙事目击者"(WitnessIDs) 与 "向官府报案目击者"(ReportingWitnessIDs)：
-				// 保护阶层受害、权威角色在场，或非敌对保护阶层平民目击，才触发官方通缉；非保护帮派内部火拼不替官府报警
-				TArray<ACWNPCCharacter*> NearbyWitnesses;
-				const ACWNPCCharacter* VictimActor = CausalSpatial->FindNPCByID(VictimID, false);
-				const FVector CrimeLoc = VictimActor ? VictimActor->GetActorLocation() : VictimSpec->Location;
-				CausalSpatial->QueryNPCsInRadius(CrimeLoc, 1800.0f, NearbyWitnesses, true);
-				const FCWContentFactionSpec* VictimFaction = CReg->FindFactionOfEntity(VictimID);
-				const bool bVictimProtected = VictimFaction && VictimFaction->bProtectedClass;
-				TArray<FName> WitnessIDs;
-				bool bHasReportingWitness = false;
-				for (ACWNPCCharacter* W : NearbyWitnesses)
+				// 仅当任务进入 Resolved / Failed 终局时，触发 1 次单向因果扩散（1 次请求替代全图 16 次并发风暴）
+				if (QState && (QState->Lifecycle == ECWQuestLifecycle::Resolved || QState->Lifecycle == ECWQuestLifecycle::Failed))
 				{
-					if (!W || W->NPCID == VictimID || W->IsDead()) { continue; }
-					WitnessIDs.AddUnique(W->NPCID);
-					bool bIsAuth = false;
-					for (const FName& RTag : W->RoleTags)
+					const bool bResolved = (QState->Lifecycle == ECWQuestLifecycle::Resolved);
+					const FString EventCat = bResolved ? TEXT("QuestResolved") : TEXT("QuestFailed");
+					const FName PrimaryNPC = (!LastMilestoneActorNPCID.IsNone() && QSpec->InvolvedNPCs.Contains(LastMilestoneActorNPCID))
+						? LastMilestoneActorNPCID
+						: (QSpec->InvolvedNPCs.Num() > 0 ? QSpec->InvolvedNPCs[0] : NAME_None);
+					const FString ConsumedOutcome = LastMilestoneOutcomeSummary.TrimStartAndEnd();
+					LastMilestoneActorNPCID = NAME_None;
+					LastMilestoneOutcomeSummary.Empty();
+					// 按权威匹配谓词判定公开解决 vs 私下交易/贿赂（零关卡硬编码）
+					// 注：DealCompleted 命中的同时可能因获得目标物而兼中 ContainerHasItem，故以任意 DealCompleted 组命中即视为交易/暗盘路径
+					bool bCovertDeal = false;
+					TArray<FString> OutcomeFacts;
+					if (bResolved && QWS)
 					{
-						if (RTag == FName(TEXT("Role.Authority")) || CReg->IsAuthorityRole(RTag)) { bIsAuth = true; break; }
-					}
-					const FCWContentFactionSpec* WFaction = CReg->FindFactionOfEntity(W->NPCID);
-					const bool bCivicBystander = WFaction && WFaction->bProtectedClass && (QWS->GetRelation(W->NPCID, VictimID, 0) >= 0);
-					if (bVictimProtected || bIsAuth || bCivicBystander)
-					{
-						bHasReportingWitness = true;
-					}
-				}
-				const bool bPlayerWitnessedMurder = (EmittedEvent.InstigatorID == FName(TEXT("Player")) && WitnessIDs.Num() > 0);
-				const bool bPlayerReportedMurder = bPlayerWitnessedMurder && bHasReportingWitness;
-				if (bPlayerWitnessedMurder && QGM && QGM->WorldSimulation)
-				{
-					// 当场目击命案后立即同步下调目击者对玩家的好感度；若系非保护帮派同伙当场目击，立即转入帮派敌对反击（不惊动官府通缉）
-					for (ACWNPCCharacter* W : NearbyWitnesses)
-					{
-						if (!W || W->NPCID == VictimID || W->IsDead()) { continue; }
-						const bool bSameFac = ResolveNPCFactionID(W) == VictimSpec->FactionTag;
-						const bool bIsAuthW = CWDialogueHelper::IsNPCAuthorityRole(CReg, W->RoleTags);
-						if (bIsAuthW && bPlayerReportedMurder)
+						for (const FCWPredicateGroup& G : QSpec->ResolutionPredicateGroups)
 						{
-							QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), -50, false);
-						}
-						else if (bSameFac || (bPlayerReportedMurder && QWS->GetRelation(W->NPCID, VictimID, 0) >= 0))
-						{
-							QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), bSameFac ? -60 : -40, false);
-							if (bSameFac && !bPlayerReportedMurder)
+							TArray<FCWPredicateGroup> Single; Single.Add(G);
+							if (UCWQuestWebSubsystem::EvaluatePredicateGroups(Single, QWS, QSpec->QuestID, CReg))
 							{
-								if (ACWAIController* WAI = W->GetCWAIController())
+								for (const FCWStructuredPredicate& P : G.Predicates)
 								{
-									if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+									if (P.Op == ECWPredicateOp::DealCompleted)
 									{
-										WAI->TriggerHostileCombat(PlayerPawn);
+										bCovertDeal = true;
+										OutcomeFacts.AddUnique(TEXT("通过私下交易或要挟达成协议"));
+									}
+									else if (P.Op == ECWPredicateOp::ZoneControlledBy && CReg)
+									{
+										OutcomeFacts.AddUnique(FString::Printf(TEXT("「%s」现由「%s」接管控制"),
+											*CReg->ResolveEntityDisplayName(P.SubjectID),
+											*CReg->ResolveEntityDisplayName(P.TargetID)));
+									}
+									else if (P.Op == ECWPredicateOp::EntityStateEquals && CReg)
+									{
+										OutcomeFacts.AddUnique(FString::Printf(TEXT("「%s」状态已变更为「%s=%s」"),
+											*CReg->ResolveEntityDisplayName(P.SubjectID),
+											*P.TagOrKey.ToString(), *P.ExpectedValue));
 									}
 								}
 							}
 						}
 					}
-				}
-				if (bPlayerReportedMurder && QGM && QGM->WorldSimulation)
-				{
-					FCWSemanticEntry CrimeFact;
-					CrimeFact.EntryID = FName(TEXT("Fact.Crime.MurderWitnessed"));
-					CrimeFact.PayloadType = ECWPayloadType::WorldFact;
-					CrimeFact.DisplayName = FText::FromString(FString::Printf(
-						TEXT("有人当场目击玩家杀害「%s」并已报官通缉"), *CReg->ResolveEntityDisplayName(VictimID)));
-					QGM->WorldSimulation->AddGlobalFact(CrimeFact);
-					QGM->WorldSimulation->AddBounty(FName(TEXT("Player")), 60);
-				}
-
-				// 若该 NPC 死亡将立刻令某个活跃任务全部目标失效（QuestWeb 紧随其后会判 Failed），让位给 QuestFailed 扩散，避免重复
-				bool bWillTriggerQuestFail = false;
-				for (const FCWContentQuestFrameSpec& QSpec : CReg->GetQuestFrames())
-				{
-					const FCWQuestRuntimeState* QState = QWS->FindQuestState(QSpec.QuestID);
-					if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active || QState->Objectives.Num() == 0) { continue; }
-					int32 SurvivingActive = 0;
-					bool bAnyInv = false;
-					for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+					if (!ConsumedOutcome.IsEmpty() && !ConsumedOutcome.StartsWith(TEXT("[")))
 					{
-						if (Obj.State != ECWQuestObjectiveState::Active && Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup) { continue; }
-						const bool bNowInvalid = Obj.InvalidationPredicateGroups.Num() > 0
-							&& UCWQuestWebSubsystem::EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, QWS, QSpec.QuestID, CReg);
-						if (bNowInvalid) { bAnyInv = true; } else { ++SurvivingActive; }
+						OutcomeFacts.Insert(ConsumedOutcome.Left(72), 0);
 					}
-					if (SurvivingActive == 0 && bAnyInv) { bWillTriggerQuestFail = true; break; }
-				}
-				if (!bWillTriggerQuestFail)
-				{
-					TArray<FName> Hints;
-					FName PrimaryPeer = NAME_None;
-					for (const FName& WID : WitnessIDs)
+					if (bResolved && !PrimaryNPC.IsNone())
 					{
-						Hints.AddUnique(WID);
-						if (PrimaryPeer.IsNone()) { PrimaryPeer = WID; }
-					}
-					for (const TPair<FName, FString>& RelPair : VictimSpec->RelationNotes)
-					{
-						if (CausalSpatial->FindNPCByID(RelPair.Key, true))
+						if (const FString* ResolvedHint = QSpec->ResolvedNPCStakeHints.Find(PrimaryNPC))
 						{
-							Hints.AddUnique(RelPair.Key);
-							if (PrimaryPeer.IsNone()) { PrimaryPeer = RelPair.Key; }
+							if (!ResolvedHint->IsEmpty()) { OutcomeFacts.AddUnique(*ResolvedHint); }
 						}
 					}
-					if (PrimaryPeer.IsNone())
+					FString FailedHintSummary;
+					if (!bResolved && !PrimaryNPC.IsNone())
 					{
-						TArray<ACWNPCCharacter*> AllAlive;
-						CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
-						for (ACWNPCCharacter* AliveNPC : AllAlive)
+						if (const FString* FailedHint = QSpec->FailedNPCStakeHints.Find(PrimaryNPC))
 						{
-							if (AliveNPC && AliveNPC->NPCID != VictimID && ResolveNPCFactionID(AliveNPC) == VictimSpec->FactionTag)
+							FailedHintSummary = *FailedHint;
+						}
+					}
+					const FString EventSummary = bResolved
+						? (OutcomeFacts.Num() > 0
+							? FString::Printf(TEXT("%s的事已有眉目：%s"), *QSpec->Title, *OutcomeFacts[0])
+							: FString::Printf(TEXT("%s的事已经妥善了结"), *QSpec->Title))
+						: (!FailedHintSummary.IsEmpty()
+							? FailedHintSummary
+							: TEXT("这桩事体已经彻底告吹，原先的路子都断了"));
+					const APawn* FailPawn = (!bResolved) ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+					{
+						KnowledgeBus->PropagateWorldMilestoneEvent(
+							QSpec->QuestID,
+							EventCat,
+							EventSummary,
+							PrimaryNPC,
+							QSpec->InvolvedNPCs,
+							QSpec->QuestID,
+							bResolved && !bCovertDeal,
+							FailPawn != nullptr,
+							FailPawn ? FailPawn->GetActorLocation() : FVector::ZeroVector);
+					}
+				}
+				return;
+			}
+		}
+	}
+}
+
+void UCWNPCStrategyService::HandleFactionOrItemDestroyedCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr)
+{
+	if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged")) || TagStr.StartsWith(TEXT("Act.Faction.RelationChanged")))
+	{
+		TArray<ACWNPCCharacter*> AllAlive;
+		CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
+		for (ACWNPCCharacter* AliveNPC : AllAlive)
+		{
+			const FName FactionID = ResolveNPCFactionIDForWorld(World, AliveNPC);
+			if (!FactionID.IsNone() && (FactionID == EmittedEvent.TargetID || FactionID == EmittedEvent.InstigatorID))
+			{
+				RequestReplanForNPC(AliveNPC, Salience, EventDesc, false);
+			}
+		}
+		return;
+	}
+	else if (TagStr.StartsWith(TEXT("Act.Item.Destroyed")))
+	{
+		const FName DestroyedItemID = EmittedEvent.TargetID;
+		const UCWQuestWebSubsystem* QuestWeb = UCWQuestWebSubsystem::Get(World);
+		const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+		const ACWGameModeBase* QGM = World->GetAuthGameMode<ACWGameModeBase>();
+		const UCWWorldState* QWS = QGM ? QGM->WorldState : nullptr;
+		if (!DestroyedItemID.IsNone() && QuestWeb && CReg && QWS)
+		{
+			const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+			const FVector RefLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+			const FString ItemDisplay = CReg->ResolveEntityDisplayName(DestroyedItemID);
+
+			for (const FCWContentQuestFrameSpec& QSpec : CReg->GetQuestFrames())
+			{
+				if (!QSpec.KeyItemTags.Contains(DestroyedItemID)) { continue; }
+				const FCWQuestRuntimeState* QState = QWS->FindQuestState(QSpec.QuestID);
+				if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active) { continue; }
+
+				// 若本次销毁会导致该任务所有剩余目标全部失效（QuestWeb 紧随其后会判 Failed），让位给 QuestFailed 单向扩散，不重复发两次
+				int32 SurvivingActive = 0;
+				for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
+				{
+					if (Obj.State != ECWQuestObjectiveState::Active && Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup)
+					{
+						continue;
+					}
+					const bool bNowInvalid = Obj.InvalidationPredicateGroups.Num() > 0 &&
+						UCWQuestWebSubsystem::EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, QWS, QSpec.QuestID, CReg);
+					if (!bNowInvalid) { ++SurvivingActive; }
+				}
+				if (SurvivingActive == 0)
+				{
+					continue;
+				}
+
+				// 优先选事发火盆附近（18m 内）且与该任务相关的存活目击 NPC 作为第一当事方，保证真实空间目击感
+				FName WitnessPrimary = NAME_None;
+				float BestDistSq = FMath::Square(1800.0f);
+				for (const FName& InvID : QSpec.InvolvedNPCs)
+				{
+					if (ACWNPCCharacter* InvNPC = CausalSpatial->FindNPCByID(InvID, true))
+					{
+						if (UCWNPCCognitiveComponent* TargetCog = InvNPC->GetCognitiveComponent())
+						{
+							TargetCog->InvalidateCachedBrief();
+						}
+						if (!RefLoc.IsNearlyZero())
+						{
+							const float D2 = FVector::DistSquared2D(InvNPC->GetActorLocation(), RefLoc);
+							if (D2 < BestDistSq)
 							{
-								PrimaryPeer = AliveNPC->NPCID;
-								Hints.AddUnique(AliveNPC->NPCID);
-								break;
+								BestDistSq = D2;
+								WitnessPrimary = InvID;
 							}
 						}
 					}
-					if (!PrimaryPeer.IsNone())
+				}
+				if (WitnessPrimary.IsNone() && QSpec.InvolvedNPCs.Num() > 0)
+				{
+					WitnessPrimary = QSpec.InvolvedNPCs[0];
+				}
+
+				const FName RippleEventKey(*FString::Printf(TEXT("Destroyed_%s"), *DestroyedItemID.ToString()));
+				const FString Summary = FString::Printf(
+					TEXT("%s已被烧毁，原先指望的路子断了，未必没有别的门路"),
+					*ItemDisplay);
+				if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+				{
+					KnowledgeBus->PropagateWorldMilestoneEvent(
+						RippleEventKey,
+						TEXT("KeyItemDestroyed"),
+						Summary,
+						WitnessPrimary,
+						QSpec.InvolvedNPCs,
+						QSpec.QuestID,
+						false,
+						!RefLoc.IsNearlyZero(),
+						RefLoc);
+				}
+				return;
+			}
+		}
+	}
+}
+
+void UCWNPCStrategyService::HandleCombatDeathCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent)
+{
+	const FString TagStr = EmittedEvent.EventTag.ToString();
+	if (TagStr.StartsWith(TEXT("Act.Combat.Death")))
+	{
+		const FName VictimID = EmittedEvent.TargetID;
+		const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+		ACWGameModeBase* QGM = World->GetAuthGameMode<ACWGameModeBase>();
+		const UCWWorldState* QWS = QGM ? QGM->WorldState : nullptr;
+		const FCWSceneNPCSpec* VictimSpec = (!VictimID.IsNone() && CReg) ? CReg->FindNPCSpec(VictimID) : nullptr;
+		if (VictimSpec && QWS)
+		{
+			// 区分"现场叙事目击者"(WitnessIDs) 与 "向官府报案目击者"(ReportingWitnessIDs)：
+			// 保护阶层受害、权威角色在场，或非敌对保护阶层平民目击，才触发官方通缉；非保护帮派内部火拼不替官府报警
+			TArray<ACWNPCCharacter*> NearbyWitnesses;
+			const ACWNPCCharacter* VictimActor = CausalSpatial->FindNPCByID(VictimID, false);
+			const FVector CrimeLoc = VictimActor ? VictimActor->GetActorLocation() : VictimSpec->Location;
+			CausalSpatial->QueryNPCsInRadius(CrimeLoc, 1800.0f, NearbyWitnesses, true);
+			const FCWContentFactionSpec* VictimFaction = CReg->FindFactionOfEntity(VictimID);
+			const bool bVictimProtected = VictimFaction && VictimFaction->bProtectedClass;
+			TArray<FName> WitnessIDs;
+			bool bHasReportingWitness = false;
+			for (ACWNPCCharacter* W : NearbyWitnesses)
+			{
+				if (!W || W->NPCID == VictimID || W->IsDead()) { continue; }
+				WitnessIDs.AddUnique(W->NPCID);
+				bool bIsAuth = false;
+				for (const FName& RTag : W->RoleTags)
+				{
+					if (RTag == FName(TEXT("Role.Authority")) || CReg->IsAuthorityRole(RTag)) { bIsAuth = true; break; }
+				}
+				const FCWContentFactionSpec* WFaction = CReg->FindFactionOfEntity(W->NPCID);
+				const bool bCivicBystander = WFaction && WFaction->bProtectedClass && (QWS->GetRelation(W->NPCID, VictimID, 0) >= 0);
+				if (bVictimProtected || bIsAuth || bCivicBystander)
+				{
+					bHasReportingWitness = true;
+				}
+			}
+			const bool bPlayerWitnessedMurder = (EmittedEvent.InstigatorID == FName(TEXT("Player")) && WitnessIDs.Num() > 0);
+			const bool bPlayerReportedMurder = bPlayerWitnessedMurder && bHasReportingWitness;
+			if (bPlayerWitnessedMurder && QGM && QGM->WorldSimulation)
+			{
+				// 当场目击命案后立即同步下调目击者对玩家的好感度；若系非保护帮派同伙当场目击，立即转入帮派敌对反击（不惊动官府通缉）
+				for (ACWNPCCharacter* W : NearbyWitnesses)
+				{
+					if (!W || W->NPCID == VictimID || W->IsDead()) { continue; }
+					const bool bSameFac = ResolveNPCFactionIDForWorld(World, W) == VictimSpec->FactionTag;
+					const bool bIsAuthW = CWDialogueHelper::IsNPCAuthorityRole(CReg, W->RoleTags);
+					if (bIsAuthW && bPlayerReportedMurder)
 					{
-						const FString VictimName = CReg->ResolveEntityDisplayName(VictimID);
-						const FString DeathSummary = bPlayerReportedMurder
-							? FString::Printf(TEXT("%s刚当场遇害身亡，目击者指认是外来的闯关者下的手，哨卡已发下通缉"), *VictimName)
-							: (bPlayerWitnessedMurder
-								? FString::Printf(TEXT("%s刚当场遇害身亡，在场同伙亲眼认出了动手的来客"), *VictimName)
-								: FString::Printf(TEXT("%s遇害身亡，当地局势骤然紧张"), *VictimName));
-						if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+						QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), -50, false);
+					}
+					else if (bSameFac || (bPlayerReportedMurder && QWS->GetRelation(W->NPCID, VictimID, 0) >= 0))
+					{
+						QGM->WorldSimulation->ModifyRelation(W->NPCID, FName(TEXT("Player")), bSameFac ? -60 : -40, false);
+						if (bSameFac && !bPlayerReportedMurder)
 						{
-							KnowledgeBus->PropagateWorldMilestoneEvent(
-								FName(*FString::Printf(TEXT("Killed_%s"), *VictimID.ToString())),
-								TEXT("NPCKilled"),
-								DeathSummary,
-								PrimaryPeer,
-								Hints,
-								NAME_None,
-								false,
-								true,
-								CrimeLoc);
+							if (ACWAIController* WAI = W->GetCWAIController())
+							{
+								if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+								{
+									WAI->TriggerHostileCombat(PlayerPawn);
+								}
+							}
 						}
 					}
 				}
 			}
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Gate.Open")))
-		{
-			const FName GateID = EmittedEvent.TargetID;
-			const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
-			const FCWScenePropSpec* GateSpec = (!GateID.IsNone() && CReg) ? CReg->FindPropSpec(GateID) : nullptr;
-			if (GateSpec)
+			if (bPlayerReportedMurder && QGM && QGM->WorldSimulation)
 			{
-				TArray<ACWNPCCharacter*> Nearby;
-				CausalSpatial->QueryNPCsInRadius(GateSpec->Location, 2400.0f, Nearby, true);
-				TArray<FName> Hints;
-				FName PrimaryGuard = NAME_None;
-				float BestD2 = TNumericLimits<float>::Max();
-				for (ACWNPCCharacter* N : Nearby)
+				FCWSemanticEntry CrimeFact;
+				CrimeFact.EntryID = FName(TEXT("Fact.Crime.MurderWitnessed"));
+				CrimeFact.PayloadType = ECWPayloadType::WorldFact;
+				CrimeFact.DisplayName = FText::FromString(FString::Printf(
+					TEXT("有人当场目击玩家杀害「%s」并已报官通缉"), *CReg->ResolveEntityDisplayName(VictimID)));
+				QGM->WorldSimulation->AddGlobalFact(CrimeFact);
+				QGM->WorldSimulation->AddBounty(FName(TEXT("Player")), 60);
+			}
+
+			// 若该 NPC 死亡将立刻令某个活跃任务全部目标失效（QuestWeb 紧随其后会判 Failed），让位给 QuestFailed 扩散，避免重复
+			bool bWillTriggerQuestFail = false;
+			for (const FCWContentQuestFrameSpec& QSpec : CReg->GetQuestFrames())
+			{
+				const FCWQuestRuntimeState* QState = QWS->FindQuestState(QSpec.QuestID);
+				if (!QState || QState->Lifecycle != ECWQuestLifecycle::Active || QState->Objectives.Num() == 0) { continue; }
+				int32 SurvivingActive = 0;
+				bool bAnyInv = false;
+				for (const FCWQuestObjectiveRecord& Obj : QState->Objectives)
 				{
-					if (!N || N->IsDead()) { continue; }
-					Hints.AddUnique(N->NPCID);
-					const float D2 = FVector::DistSquared2D(N->GetActorLocation(), GateSpec->Location);
-					if (D2 < BestD2) { BestD2 = D2; PrimaryGuard = N->NPCID; }
+					if (Obj.State != ECWQuestObjectiveState::Active && Obj.State != ECWQuestObjectiveState::ActivePendingNarrativeCatchup) { continue; }
+					const bool bNowInvalid = Obj.InvalidationPredicateGroups.Num() > 0
+						&& UCWQuestWebSubsystem::EvaluatePredicateGroups(Obj.InvalidationPredicateGroups, QWS, QSpec.QuestID, CReg);
+					if (bNowInvalid) { bAnyInv = true; } else { ++SurvivingActive; }
 				}
-				if (!PrimaryGuard.IsNone())
+				if (SurvivingActive == 0 && bAnyInv) { bWillTriggerQuestFail = true; break; }
+			}
+			if (!bWillTriggerQuestFail)
+			{
+				TArray<FName> Hints;
+				FName PrimaryPeer = NAME_None;
+				for (const FName& WID : WitnessIDs)
 				{
-					const FString GateName = CReg->ResolveEntityDisplayName(GateID);
+					Hints.AddUnique(WID);
+					if (PrimaryPeer.IsNone()) { PrimaryPeer = WID; }
+				}
+				for (const TPair<FName, FString>& RelPair : VictimSpec->RelationNotes)
+				{
+					if (CausalSpatial->FindNPCByID(RelPair.Key, true))
+					{
+						Hints.AddUnique(RelPair.Key);
+						if (PrimaryPeer.IsNone()) { PrimaryPeer = RelPair.Key; }
+					}
+				}
+				if (PrimaryPeer.IsNone())
+				{
+					TArray<ACWNPCCharacter*> AllAlive;
+					CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
+					for (ACWNPCCharacter* AliveNPC : AllAlive)
+					{
+						if (AliveNPC && AliveNPC->NPCID != VictimID && ResolveNPCFactionIDForWorld(World, AliveNPC) == VictimSpec->FactionTag)
+						{
+							PrimaryPeer = AliveNPC->NPCID;
+							Hints.AddUnique(AliveNPC->NPCID);
+							break;
+						}
+					}
+				}
+				if (!PrimaryPeer.IsNone())
+				{
+					const FString VictimName = CReg->ResolveEntityDisplayName(VictimID);
+					const FString DeathSummary = bPlayerReportedMurder
+						? FString::Printf(TEXT("%s刚当场遇害身亡，目击者指认是外来的闯关者下的手，哨卡已发下通缉"), *VictimName)
+						: (bPlayerWitnessedMurder
+							? FString::Printf(TEXT("%s刚当场遇害身亡，在场同伙亲眼认出了动手的来客"), *VictimName)
+							: FString::Printf(TEXT("%s遇害身亡，当地局势骤然紧张"), *VictimName));
 					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
 					{
 						KnowledgeBus->PropagateWorldMilestoneEvent(
-							FName(*FString::Printf(TEXT("GateOpened_%s"), *GateID.ToString())),
-							TEXT("GateOpened"),
-							FString::Printf(TEXT("封锁关口「%s」已被打开，各方通行格局生变"), *GateName),
-							PrimaryGuard,
+							FName(*FString::Printf(TEXT("Killed_%s"), *VictimID.ToString())),
+							TEXT("NPCKilled"),
+							DeathSummary,
+							PrimaryPeer,
 							Hints,
-							NAME_None);
+							NAME_None,
+							false,
+							true,
+							CrimeLoc);
 					}
 				}
 			}
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Zone.ControlChanged")))
-		{
-			const FName ZoneID = EmittedEvent.TargetID;
-			const FName NewFaction = EmittedEvent.InstigatorID;
-			const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
-			if (!ZoneID.IsNone() && !NewFaction.IsNone() && CReg)
-			{
-				TArray<ACWNPCCharacter*> AllAlive;
-				CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
-				TArray<FName> Hints;
-				FName PrimaryNPC = NAME_None;
-				for (ACWNPCCharacter* N : AllAlive)
-				{
-					if (!N || N->IsDead()) { continue; }
-					if (ResolveNPCFactionID(N) == NewFaction)
-					{
-						Hints.AddUnique(N->NPCID);
-						if (PrimaryNPC.IsNone()) { PrimaryNPC = N->NPCID; }
-					}
-				}
-				if (!PrimaryNPC.IsNone())
-				{
-					const FString ZoneName = CReg->ResolveEntityDisplayName(ZoneID);
-					const FString FactionName = CReg->ResolveEntityDisplayName(NewFaction);
-					if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
-					{
-						KnowledgeBus->PropagateWorldMilestoneEvent(
-							FName(*FString::Printf(TEXT("ZoneControl_%s_%s"), *ZoneID.ToString(), *NewFaction.ToString())),
-							TEXT("ZoneControlChanged"),
-							FString::Printf(TEXT("「%s」现已由%s接管控制"), *ZoneName, *FactionName),
-							PrimaryNPC,
-							Hints,
-							NAME_None);
-					}
-				}
-			}
-			return;
-		}
-		else if (TagStr.StartsWith(TEXT("Act.Relation.Modified")))
-		{
-			ACWNPCCharacter* RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.InstigatorID, true);
-			if (!RelNPC)
-			{
-				RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.TargetID, true);
-			}
-			if (RelNPC)
-			{
-				const bool bInActiveDialogue = RelNPC->DialogueSession && !RelNPC->DialogueSession->bIsEnded;
-				if (bInActiveDialogue)
-				{
-					// 对话进行中仅标脏不抢跑发请求，防止抢在 QuestWeb->EvaluateAllActiveQuests() 收敛前烘焙出过期缺药/旧态台词
-					if (UCWNPCCognitiveComponent* RelCog = RelNPC->GetCognitiveComponent())
-					{
-						RelCog->MarkDialogueDirty();
-					}
-				}
-				else
-				{
-					PrebakeDialogueForNPC(RelNPC, NAME_None, EventDesc);
-					RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
-				}
-			}
-			return;
 		}
 	}
+}
 
-	FVector EventLocation = FVector::ZeroVector;
+void UCWNPCStrategyService::HandleGateZoneOrRelationCausalEvent(
+	UWorld* World, const UCWSpatialRegistrySubsystem* CausalSpatial, const FCWWorldEvent& EmittedEvent, const FString& TagStr)
+{
+	if (TagStr.StartsWith(TEXT("Act.Gate.Open")))
+	{
+		const FName GateID = EmittedEvent.TargetID;
+		const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+		const FCWScenePropSpec* GateSpec = (!GateID.IsNone() && CReg) ? CReg->FindPropSpec(GateID) : nullptr;
+		if (GateSpec)
+		{
+			TArray<ACWNPCCharacter*> Nearby;
+			CausalSpatial->QueryNPCsInRadius(GateSpec->Location, 2400.0f, Nearby, true);
+			TArray<FName> Hints;
+			FName PrimaryGuard = NAME_None;
+			float BestD2 = TNumericLimits<float>::Max();
+			for (ACWNPCCharacter* N : Nearby)
+			{
+				if (!N || N->IsDead()) { continue; }
+				Hints.AddUnique(N->NPCID);
+				const float D2 = FVector::DistSquared2D(N->GetActorLocation(), GateSpec->Location);
+				if (D2 < BestD2) { BestD2 = D2; PrimaryGuard = N->NPCID; }
+			}
+			if (!PrimaryGuard.IsNone())
+			{
+				const FString GateName = CReg->ResolveEntityDisplayName(GateID);
+				if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+				{
+					KnowledgeBus->PropagateWorldMilestoneEvent(
+						FName(*FString::Printf(TEXT("GateOpened_%s"), *GateID.ToString())),
+						TEXT("GateOpened"),
+						FString::Printf(TEXT("封锁关口「%s」已被打开，各方通行格局生变"), *GateName),
+						PrimaryGuard,
+						Hints,
+						NAME_None);
+				}
+			}
+		}
+	}
+	else if (TagStr.StartsWith(TEXT("Act.Zone.ControlChanged")))
+	{
+		const FName ZoneID = EmittedEvent.TargetID;
+		const FName NewFaction = EmittedEvent.InstigatorID;
+		const UCWContentRegistrySubsystem* CReg = UCWContentRegistrySubsystem::Get(World);
+		if (!ZoneID.IsNone() && !NewFaction.IsNone() && CReg)
+		{
+			TArray<ACWNPCCharacter*> AllAlive;
+			CausalSpatial->GetAllRegisteredNPCs(AllAlive, true);
+			TArray<FName> Hints;
+			FName PrimaryNPC = NAME_None;
+			for (ACWNPCCharacter* N : AllAlive)
+			{
+				if (!N || N->IsDead()) { continue; }
+				if (ResolveNPCFactionIDForWorld(World, N) == NewFaction)
+				{
+					Hints.AddUnique(N->NPCID);
+					if (PrimaryNPC.IsNone()) { PrimaryNPC = N->NPCID; }
+				}
+			}
+			if (!PrimaryNPC.IsNone())
+			{
+				const FString ZoneName = CReg->ResolveEntityDisplayName(ZoneID);
+				const FString FactionName = CReg->ResolveEntityDisplayName(NewFaction);
+				if (UCWKnowledgePropagationSubsystem* KnowledgeBus = World->GetSubsystem<UCWKnowledgePropagationSubsystem>())
+				{
+					KnowledgeBus->PropagateWorldMilestoneEvent(
+						FName(*FString::Printf(TEXT("ZoneControl_%s_%s"), *ZoneID.ToString(), *NewFaction.ToString())),
+						TEXT("ZoneControlChanged"),
+						FString::Printf(TEXT("「%s」现已由%s接管控制"), *ZoneName, *FactionName),
+						PrimaryNPC,
+						Hints,
+						NAME_None);
+				}
+			}
+		}
+		return;
+	}
+	else if (TagStr.StartsWith(TEXT("Act.Relation.Modified")))
+	{
+		ACWNPCCharacter* RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.InstigatorID, true);
+		if (!RelNPC)
+		{
+			RelNPC = CausalSpatial->FindNPCByID(EmittedEvent.TargetID, true);
+		}
+		if (RelNPC)
+		{
+			const bool bInActiveDialogue = RelNPC->DialogueSession && !RelNPC->DialogueSession->bIsEnded;
+			if (bInActiveDialogue)
+			{
+				// 对话进行中仅标脏不抢跑发请求，防止抢在 QuestWeb->EvaluateAllActiveQuests() 收敛前烘焙出过期缺药/旧态台词
+				if (UCWNPCCognitiveComponent* RelCog = RelNPC->GetCognitiveComponent())
+				{
+					RelCog->MarkDialogueDirty();
+				}
+			}
+			else
+			{
+				PrebakeDialogueForNPC(RelNPC, NAME_None, EventDesc);
+				RequestReplanForNPC(RelNPC, Salience, EventDesc, false);
+			}
+		}
+		return;
+	}
+}
+
+void UCWNPCStrategyService::DispatchEventWitnessReplan(
+	UWorld* World, const FCWWorldEvent& EmittedEvent, const FString& EventDesc)
+{
 	if (const ACWNPCCharacter* TargetNPC = FindNPCByID(EmittedEvent.TargetID))
 	{
 		EventLocation = TargetNPC->GetActorLocation();
@@ -1231,6 +1205,79 @@ void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& Emitted
 			RequestReplanForNPC(NPC, Salience, EventDesc, bEmergency);
 		}
 	}
+}
+
+void UCWNPCStrategyService::HandleWorldEventEmitted(const FCWWorldEvent& EmittedEvent)
+{
+	if (bSuppressEventReentrancy || EventSuppressDepth > 0)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// [v2] 惰性标脏防刷屏：物品流转或玩家认知变更瞬间仅对关联 NPC 置 bDialogueDirty=true，
+	// 绝不立即发起 HTTP 请求；待玩家走近或开启预热时再按 RelevantStateHash 比对决定是否请求。
+	const FString PreTagStr = EmittedEvent.EventTag.ToString();
+	if (PreTagStr.StartsWith(TEXT("Act.Item.Transferred")) || PreTagStr.StartsWith(TEXT("Act.PlayerKnowledge.Updated")))
+	{
+		if (const UCWSpatialRegistrySubsystem* ItemSpatial = UCWSpatialRegistrySubsystem::Get(this))
+		{
+			TArray<ACWNPCCharacter*> AllAlive;
+			ItemSpatial->GetAllRegisteredNPCs(AllAlive, true);
+			for (ACWNPCCharacter* AliveNPC : AllAlive)
+			{
+				if (AliveNPC && !AliveNPC->IsDead())
+				{
+					if (UCWNPCCognitiveComponent* TargetCog = AliveNPC->GetCognitiveComponent())
+					{
+						TargetCog->MarkDialogueDirty();
+					}
+				}
+			}
+		}
+	}
+
+	const float Salience = EvaluateEventSalience(EmittedEvent);
+	if (Salience < 0.55f)
+	{
+		return;
+	}
+
+	const FString EventDesc = FString::Printf(TEXT("%s:%s->%s"),
+		*EmittedEvent.EventTag.ToString(), *EmittedEvent.InstigatorID.ToString(), *EmittedEvent.TargetID.ToString());
+	const FString TagStr = EmittedEvent.EventTag.ToString();
+
+	// 因果对话预烘焙路由：任务变迁 / 阵营声望变化 / 关系跨档位时，非紧急异步唤醒相关 NPC 刷新 GreetingBrief 与 SituationComment
+	if (const UCWSpatialRegistrySubsystem* CausalSpatial = UCWSpatialRegistrySubsystem::Get(this))
+	{
+		if (TagStr.StartsWith(TEXT("Act.Quest.Mutated")))
+		{
+			HandleQuestMutatedCausalEvent(World, CausalSpatial, EmittedEvent);
+		}
+		else if (TagStr.StartsWith(TEXT("Act.Faction.ReputationChanged"))
+			|| TagStr.StartsWith(TEXT("Act.Faction.DispositionChanged"))
+			|| TagStr.StartsWith(TEXT("Act.Item.Destroyed")))
+		{
+			HandleFactionOrItemDestroyedCausalEvent(World, CausalSpatial, EmittedEvent, TagStr);
+		}
+		else if (TagStr.StartsWith(TEXT("Act.Combat.Death")))
+		{
+			HandleCombatDeathCausalEvent(World, CausalSpatial, EmittedEvent);
+		}
+		else if (TagStr.StartsWith(TEXT("Act.Gate.Open"))
+			|| TagStr.StartsWith(TEXT("Act.Zone.ControlChanged"))
+			|| TagStr.StartsWith(TEXT("Act.Relation.Modified")))
+		{
+			HandleGateZoneOrRelationCausalEvent(World, CausalSpatial, EmittedEvent, TagStr);
+		}
+	}
+
+	DispatchEventWitnessReplan(World, EmittedEvent, EventDesc);
 }
 bool UCWNPCStrategyService::NotifyPlayerClaimOrEvidence(
 	FName TargetNPCID,

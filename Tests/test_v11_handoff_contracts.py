@@ -40,7 +40,7 @@ def test_starting_coins_cover_maren_shelf_and_mediation_requires_real_speech() -
     assert pack["StartingCoins"] == 120
     assert [hook["SkillCheckDC"] for hook in find_hooks(pack, "Hook_Vance_LawfulMediation")] == [50]
 
-    benchmark = read("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp")
+    benchmark = read("Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp")
     assert "Coins == 120" in benchmark
     assert "120 银币" in read("README.md")
 
@@ -84,7 +84,7 @@ def test_death_event_propagation_and_contraband_concealment() -> None:
     session = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
     choices = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     micro_tree = read("Source/TheCovertWeb/Private/Dialogue/CWMicroTreeEngine.cpp")
-    benchmark = read("Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp")
+    benchmark = read("Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp")
     assert "!Handoff.bConcealed" in session
     assert "!Handoff.bConcealed" in choices
     assert "CWDialogueHelper::IsConcealedItem(Reg, ItemID)" in micro_tree
@@ -92,7 +92,7 @@ def test_death_event_propagation_and_contraband_concealment() -> None:
 
 
 def test_hostility_thresholds_are_uniform_across_greeting_choices_and_trade() -> None:
-    internal = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     session = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession.cpp")
     assembler = read("Source/TheCovertWeb/Private/Dialogue/CWTextAssembler.cpp")
     choices = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
@@ -122,11 +122,11 @@ def test_hostility_thresholds_are_uniform_across_greeting_choices_and_trade() ->
 
 
 def test_barter_merchants_never_fall_back_to_legacy_buy_buttons() -> None:
-    internal = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h")
+    internal = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp")
     choices = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Choices.cpp")
     actions = read("Source/TheCovertWeb/Private/Dialogue/CWDialogueSession_Actions.cpp")
 
-    assert "inline bool IsBarterMerchantNPC(" in internal
+    assert "bool IsBarterMerchantNPC(" in internal
     assert "Spec->ItemOrServiceCoinCost.Num() == 0" in internal
     assert "!bIsBarterMerchant" in choices
     assert "if (CWDialogueHelper::IsBarterMerchantNPC(Reg, NPC->NPCID))" in actions

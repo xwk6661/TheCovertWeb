@@ -93,7 +93,7 @@ def test_zero_level_hardcoding_in_uikit_table_and_visual_probe() -> None:
         assert banned not in uikit_table, f"CWUIKitTable.inl still hardcodes {banned}"
     assert 'TEXT("UI_Icon_EmptyPouch")' in uikit_table, "Generic UI_Icon_EmptyPouch must remain registered"
 
-    probe = (ROOT / "Source/TheCovertWeb/Private/Core/Scene/CWVisualProbeSubsystem.cpp").read_text(encoding="utf-8")
+    probe = (ROOT / "Source/TheCovertWebDev/Private/Core/Scene/CWVisualProbeSubsystem.cpp").read_text(encoding="utf-8")
     for banned in ("NPC_CaptainVance", "NPC_GuardBram", "NPC_HerbalistSera"):
         assert banned not in probe, f"CWVisualProbeSubsystem.cpp still hardcodes {banned}"
     assert "14 机位" in probe
@@ -116,7 +116,7 @@ def test_causal_ripple_hostile_filter_empty_summary_and_wanted_gate_contracts() 
     assert "Fact.Crime.MurderWitnessed" in gate
     assert "Interact.Gate.WantedBlocked" in gate
 
-    bench = (ROOT / "Source/TheCovertWeb/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp").read_text(encoding="utf-8")
+    bench = (ROOT / "Source/TheCovertWebDev/Private/Core/Benchmark/CWBenchmarkBlackRiverSuite.cpp").read_text(encoding="utf-8")
     assert "bQ4Resolved" in bench
     assert "BR-08_ExploitAndCrimeContracts" in bench
 
@@ -231,7 +231,7 @@ def test_round2_framework_and_data_contracts() -> None:
     assert "relation_target_name" in eval_py
     assert "1-4 connected NPCs" in eval_py
 
-    dlg_internal = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.h").read_text(encoding="utf-8")
+    dlg_internal = (ROOT / "Source/TheCovertWeb/Private/Dialogue/CWDialogueSessionInternal.cpp").read_text(encoding="utf-8")
     for helper_name in (
         "FilterLocalBeliefForLiveDialogue",
         "ShouldSuppressDuplicateAIOption",

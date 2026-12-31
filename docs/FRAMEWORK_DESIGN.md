@@ -19,6 +19,14 @@ TheCovertWeb v2 是面向 **Unreal Engine 5.9（Windows 单机 C++）** 的开�
 ### 1.3 本阶段范围边界
 为控制复杂度并确保求职作品底座高度稳健，**现阶段保持 NPC 行为底座静态可控**；以下能力明确划入下一阶段（完整设计思路留档于 [TODO.md](TODO.md) §1）：通用延迟约定单（Commitment）、NPC 现场行动指令（调虎离山/跟随/撤离）、NPC 间互相敌对与抓捕、大世界宏观公共新闻板、权力动态交接、极限贴脸 1 秒冷启动专项优化与多人群聊。
 
+
+### 1.4 工程模块边界与代码架构红线（CI 强制守护）
+除上述四项玩法框架不变量外，仓库通过 `Scripts/audit/audit_scene_assets.py --strict`（11 门）与 `Tests/test_architecture_contracts.py` 永久锁定以下工程解耦红线，防止上帝类与开发期探针回流：
+1. **三模块物理隔离**：`TheCovertWeb`（纯 Runtime）、`TheCovertWebDev`（非 Shipping 独立模块，在 `.uproject` 与 `*.Target.cs` 中对 Shipping 拒绝编译，承载 Benchmark 套件、`UCWLivePlaytestSubsystem`、`UCWVisualProbeSubsystem` 与 `UCWUIProbeSubsystem`）、`TheCovertWebEditor`（纯编辑器工具）。`TheCovertWeb` 严禁反向 `#include` 或链接 `TheCovertWebDev`，运行期钩子仅通过 `Public/Core/CWDevAutomationHooks.h` 回调注册。
+2. **`ACWHUD` 轻量壳约束**：禁止任何 `friend class` 声明，禁止恢复 `Private/Core/HUD/*Overlay`；对话与搜刮/扒窃交互归入 `UCWDialogueInteractionService` / `UCWLootingInteractionService`，模态面板生命周期与罗盘归入 `UCWUIManagerSubsystem`。
+3. **`UCWHUDRootWidget` 纯 WBP + 脏标记同步**：彻底禁止程序化控件回退树（`EnsureProgrammaticWidgetTree`）与 20 参数轮询（`RefreshFromHUD`），统一使用 `EnsureDesignerWidgetTree` + `ECWUIDirtyFlags` 驱动的 `SyncFromUIManager`。
+4. **头文件洁净与大函数拆分**：`CWDialogueSessionInternal.h` 仅保留前向声明与函数签名（零 `inline` 业务实现，实现全部位于 `.cpp`）；`UCWSaveSerializer::LoadGame`、`UCWWorldStateSerializer::ImportDeltaSave`、`UCWNPCStrategyService::HandleWorldEventEmitted` 保持编排器（≤100 行）+ 单一职责辅助函数的结构。
+
 ---
 
 ## 2. 总体架构与模块职责

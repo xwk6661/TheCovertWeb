@@ -3,7 +3,6 @@
 #include "Core/Scene/CWArenaSceneBuilder.h"
 #include "Core/CWAssetStreamingSubsystem.h"
 #include "Core/CWGameModeBase.h"
-#include "Core/CWBenchmarkRunner.h"
 #include "Combat/CWCombatComponent.h"
 #include "Combat/CWWeaponDataAsset.h"
 #include "Combat/CWTargetingComponent.h"

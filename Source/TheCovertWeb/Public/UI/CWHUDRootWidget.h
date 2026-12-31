@@ -11,23 +11,14 @@
 #include "UI/CWCharacterSheetViewModel.h"
 #include "UI/CWMapViewModel.h"
 #include "UI/CWQuestLogViewModel.h"
+#include "UI/CWUIManagerSubsystem.h"
 #include "UI/CWUserWidget.h"
 #include "CWHUDRootWidget.generated.h"
 
 class ACWHUD;
 class FJsonObject;
-class UBorder;
-class UButton;
 class UCanvasPanel;
-class UCanvasPanelSlot;
-class UHorizontalBox;
-class UImage;
-class UScrollBox;
-class USizeBox;
-class UTextBlock;
 class UTexture2D;
-class UVerticalBox;
-class UWidget;
 class UCWInventoryController;
 class UCWInventoryScreenWidget;
 class UCWDocumentController;
@@ -64,28 +55,16 @@ struct FCWCharacterSheetViewModel;
 struct FCWDialogueViewModel;
 struct FCWInventoryScreenViewModel;
 struct FCWHUDStatusViewModel;
-struct FSlateBrush;
 
 /**
  * @class UCWHUDRootWidget
- * @brief Phase 3 常驻 HUD 的纯 C++ UMG 根控件。
+ * @brief WBP_CWHUDRoot 的纯前后端分离 C++ 逻辑基类。
  *
- * 覆盖范围（当前）：
- *   - 420px 罗盘与 POI 标记；
- *   - 准星 / 潜行徽章 / 锁定标记；
- *   - 世界锚点交互提示（含目击视线副标）；
- *   - 右上局势卡（含任务摘要与感知图例）；
- *   - 左下生命/行动点/精力/架势四条与敌人血条；
- *   - 浮动伤害、通知队列、操作指南卡片；
- *   - 任务日志只读模态（批次 B1，12 行任务卡 + 每卡 4 条目标）；
- *   - 对话/交涉模态（批次 B2，4 张池化选项卡 + 打字机 + 6 行记录抽屉）；
- *   - 搜刮/扒窃模态（批次 B3，8 行搜刮池 + 6+6 行窃取/栽赃池）；
- *   - 暂停/存档/读档模态（批次 B4，8 项主菜单 + 5 槽保存 + 6 槽读取/删除）；
- *   - 背包/文书模态（批次 B5，5×4 物品网格 + 检视面板 + 羊皮纸阅读器）；
- *   - 角色档案模态（批次 B6，三栏 SPECIAL/技能加点 + 生命/负重/通缉摘要）。
- *
- * 所有布局在 `RefreshFromHUD` 中按当前视口与 UI 缩放推导；控件只创建一次，
- * 数据变化只改文本/尺寸/可见性，不在 Tick 里重建渲染树。
+ * 架构约束（全量 WBP 切管完成态）：
+ *   - 仅绑定 WBP_CWHUDRoot 设计器树中的模块化子控件（Compass / CenterReticle / InteractionPrompt /
+ *     Situation / Vitals / CombatOverlay / NotificationStack）与 ModalLayer 模态 WBP 宿主；
+ *   - 不再保留 C++ 程序化控件回退树；
+ *   - 通过 SyncFromUIManager 接收 UCWUIManagerSubsystem 的状态快照与脏标记，按需驱动各模态控制器刷新。
  */
 UCLASS(Blueprintable, BlueprintType)
 class THECOVERTWEB_API UCWHUDRootWidget : public UCWUserWidget
@@ -99,68 +78,49 @@ public:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
-	/** @brief 构建或绑定 WidgetTree（优先绑定 WBP_CWHUDRoot 设计器树，幂等） */
-	void EnsureProgrammaticWidgetTree();
+	/** @brief 绑定 WBP_CWHUDRoot 设计器树并挂载模态子控件（幂等；纯设计器单路径，无程序化回退） */
+	void EnsureDesignerWidgetTree();
 
-	/** @brief 绑定 WBP_CWHUDRoot 设计器控件树（前后端分离；成功返回 true） */
+	/** @brief 绑定 WBP_CWHUDRoot 设计器控件树（成功返回 true） */
 	bool BindDesignerWidgetTree();
 
 	/** @brief 是否已绑定 WBP_CWHUDRoot 设计器控件树 */
 	bool IsDesignerTreeBound() const { return bDesignerTreeBound; }
 
-	/** @brief 每帧用 ACWHUD 的权威状态刷新控件 */
-	void RefreshFromHUD(ACWHUD* HUD, bool bModalOpen,
-		bool bQuestLogOpen, bool bQuestLogUMGActive,
-		bool bMapOpen, bool bMapUMGActive,
-		bool bDialogueOpen, bool bDialogueUMGActive,
-		bool bLootingOpen, bool bLootingUMGActive,
-		bool bPickpocketOpen, bool bPickpocketUMGActive,
-		bool bPauseOpen, bool bPauseUMGActive,
-		bool bInventoryOpen, bool bInventoryUMGActive,
-		bool bDocumentOpen, bool bDocumentUMGActive,
-		bool bCharacterSheetOpen, bool bCharacterSheetUMGActive,
-		bool bTradeOpen = false);
+	/** @brief WidgetTree 是否已就绪 */
+	bool IsTreeBuilt() const { return bDesignerTreeBound; }
 
-	/** @brief WidgetTree 是否已成功构建 */
-	bool IsTreeBuilt() const { return bProgrammaticTreeBuilt; }
+	/** @brief 按状态快照与脏标记同步 HUD 常驻层与模态面板（取代 20 参数全量轮询） */
+	void SyncFromUIManager(ACWHUD* HUD, const FCWUIModalVisibilityState& ModalState, ECWUIDirtyFlags DirtyFlags);
 
 	// ------------------------------------------------------------------
-	// UE 编辑器可视化定制接口（在 WBP_CWHUDRoot 蓝图子类 Details 面板直接编辑）
+	// UE 编辑器可视化定制接口（保留在 WBP_CWHUDRoot 蓝图子类 Details 面板）
 	// ------------------------------------------------------------------
 
-	/** @brief 贴图资产覆写表：键为 UIKit AssetId（如 UI_Panel_ModalGold / UI_Btn_Primary_Normal），设置后优先替代默认贴图 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Theme")
 	TMap<FName, TObjectPtr<UTexture2D>> TextureOverrides;
 
-	/** @brief 九宫格边距覆写表（单位：原图像素 L, T, R, B），用于在编辑器中微调任意面板或按钮的九宫格切分 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Theme")
 	TMap<FName, FVector4> NineSliceMarginOverrides;
 
-	/** @brief 模态大面板九宫格四角最大渲染像素（防止高分图雕花过厚） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Theme", meta = (ClampMin = "4.0", ClampMax = "64.0"))
 	float ModalMaxCornerPxOverride = 20.0f;
 
-	/** @brief 子卡片/侧边卡片九宫格四角最大渲染像素 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Theme", meta = (ClampMin = "4.0", ClampMax = "64.0"))
 	float CardMaxCornerPxOverride = 16.0f;
 
-	/** @brief 按钮/页签九宫格四角最大渲染像素 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Theme", meta = (ClampMin = "4.0", ClampMax = "48.0"))
 	float BtnMaxCornerPxOverride = 14.0f;
 
-	/** @brief 全局 UI 缩放倍率（1.0 为自适应基准，可在蓝图或运行时微调） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Layout", meta = (ClampMin = "0.5", ClampMax = "2.0"))
 	float UIScaleMultiplier = 1.0f;
 
-	/** @brief 右上局势卡/感知图例/操作指南等侧边卡片的内边距（默认左侧留足 40px 避开金色饰条） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CW|UI Layout")
 	FMargin SideCardPadding = FMargin(40.0f, 14.0f, 18.0f, 14.0f);
 
-	/** @brief 蓝图可调用：修改覆写表或主题参数后，标记下一帧重新应用所有静态画刷与样式 */
 	UFUNCTION(BlueprintCallable, Category = "CW|UI Theme")
 	void RefreshThemeBrushes();
 
-	/** @brief 蓝图扩展事件：每次主题画刷应用完成后触发，可在蓝图子类中叠加额外动效或自定义样式 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "CW|UI Theme")
 	void OnHUDThemeApplied();
 
@@ -207,52 +167,10 @@ public:
 	TObjectPtr<UCWHUDNotificationStackWidget> NotificationStackWidget = nullptr;
 
 private:
-	// Legacy flat HUD widget pointers used only by the !bDesignerTreeBound programmatic fallback
-	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> CompassHost = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> CompassTrack = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> CompassPointer = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> CrosshairCanvas = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> CrosshairTexture = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> StealthBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<USizeBox> StealthIconBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> StealthIcon = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> StealthText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> PromptBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<USizeBox> PromptKeycapBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> PromptKeycap = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PromptText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PromptAnchorGlyph = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> PromptSubBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PromptSubText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> SituationBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<USizeBox> SituationSizeBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SituationTitle = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> SituationDivider = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SituationBodyBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SituationFooter = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> PerceptionLegendBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PerceptionLegendTitle = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> CombatBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> CombatStateBorder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> CombatStateText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> EnemyBarCanvas = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> EnemyHpBg = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> EnemyHpFill = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> EnemyText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> EnemyPoiseBg = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> EnemyPoiseFill = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> LockOnCanvas = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UImage> LockOnImage = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> LockOnText = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> NotificationVBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UBorder> ControlsHelpBorder = nullptr;
-	void EnsureWhiteTexture();
 	void EnsureControllersInitialized();
 	void EnsureModalSubWidgetsMounted();
-	void ApplyThemeOverridesIfNeeded();
 
-	// ---- 构建 ----
-	void BuildCompass();
+	// ---- 模态 WBP 挂载 ----
 	void BuildQuestLog();
 	void BuildMap();
 	void BuildDialogue();
@@ -262,20 +180,8 @@ private:
 	void BuildInventory();
 	void BuildDocument();
 	void BuildCharacterSheet();
-	void BuildCrosshair();
-	void BuildStealthBadge();
-	void BuildPrompt();
-	void BuildSituationCard();
-	void BuildCombatPanel();
-	void BuildEnemyBar();
-	void BuildLockOn();
-	void BuildFloatingDamagePool();
-	void BuildOverheadBarkPool();
-	void BuildNotifications();
-	void BuildControlsHelp();
-	void BuildPerceptionLegend();
 
-	// ---- 刷新 ----
+	// ---- 模态视图模型同步 ----
 	void RefreshQuestLog(const FCWQuestLogViewModel& ViewModel, float ViewW, float ViewH, float S);
 	void RefreshMap(const FCWMapViewModel& ViewModel);
 	void RefreshDialogue(const FCWDialogueViewModel& ViewModel, float ViewW, float ViewH, float S);
@@ -287,118 +193,8 @@ private:
 	void RefreshDocument(const FCWDocumentViewModel& ViewModel, float ViewW, float ViewH, float S);
 	void RefreshCharacterSheet(const FCWCharacterSheetViewModel& ViewModel, bool bShow,
 		float ViewW, float ViewH, float S);
-	void RefreshCompass(const FCWHUDStatusViewModel& ViewModel, float CenterX, float TopY, float S);
-	void RefreshCrosshair(const FCWHUDStatusViewModel& ViewModel, float S);
-	void RefreshStealthBadge(const FCWHUDStatusViewModel& ViewModel, float S);
-	void RefreshPrompt(const FCWHUDStatusViewModel& ViewModel, float ViewW, float ViewH, float S);
-	void RefreshSituation(const FCWHUDStatusViewModel& ViewModel, float ViewW, float S);
-	void RefreshCombat(const FCWHUDStatusViewModel& ViewModel, float S);
-	void RefreshEnemyBar(const FCWHUDStatusViewModel& ViewModel, float ViewW, float S);
-	void RefreshLockOn(const FCWHUDStatusViewModel& ViewModel, float S);
-	void RefreshFloatingDamage(const FCWHUDStatusViewModel& ViewModel, float S, bool bAdvanceLife);
-	void RefreshOverheadBarks(const FCWHUDStatusViewModel& ViewModel, float ViewW, float ViewH, float S);
-	void RefreshNotifications(const FCWHUDStatusViewModel& ViewModel, float ViewW, float S);
-	void RefreshControlsHelp(const FCWHUDStatusViewModel& ViewModel);
 
-	// ---- 对话 UMG 交互（按钮事件直接转交 ACWHUD 单写者状态）----
-
-
-
-
-
-
-
-
-
-
-
-	// ---- 搜刮 UMG 交互 ----
-
-
-
-
-
-
-
-
-
-
-	// ---- 扒窃 UMG 交互 ----
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-	// ---- 暂停 / 存档 / 读档 UMG 交互 ----
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-	// ---- 背包 / 文书 UMG 交互 ----
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+	// ---- 模态交互回调 ----
 	UFUNCTION()
 	void HandleDocumentReaderAction(ECWDocumentAction Action);
 
@@ -417,48 +213,10 @@ private:
 	UFUNCTION()
 	void HandleQuestLogAction(ECWQuestLogAction Action, FName TargetName);
 
-	// ---- 角色档案 UMG 交互 ----
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-	// ---- 小工具 ----
-	UTextBlock* MakeText(const TCHAR* Name, int32 FontSize, const FLinearColor& Color, bool bShadow = true);
-	UImage* MakeImage(const TCHAR* Name, const FLinearColor& Color);
-	UBorder* MakeBorder(const TCHAR* Name, const FLinearColor& Color, const FMargin& InPadding);
-	UCanvasPanelSlot* AddToCanvas(UWidget* Child, const FAnchors& Anchors, const FVector2D& Alignment,
-		const FVector2D& Position, const FVector2D& Size, bool bAutoSize = false);
-	UCanvasPanelSlot* AddToPanel(UCanvasPanel* Parent, UWidget* Child, const FAnchors& Anchors,
-		const FVector2D& Alignment, const FVector2D& Position, const FVector2D& Size, bool bAutoSize = false);
-	bool ApplyTextureOrTint(UImage* Image, FName AssetId, const FLinearColor& FallbackTint, bool bNineSlice = false,
-		float MaxCornerPx = 0.0f);
-	FSlateBrush MakeAssetBrush(FName AssetId, const FLinearColor& FallbackTint, bool bNineSlice = false,
-		const FLinearColor& AssetTint = FLinearColor::White, float MaxCornerPx = 0.0f) const;
-	UButton* MakeButton(const TCHAR* Name, FName NormalAssetId, FName HoverAssetId,
-		const FLinearColor& FallbackNormal, const FLinearColor& FallbackHovered, bool bNineSlice = false,
-		const FLinearColor& NormalAssetTint = FLinearColor::White,
-		const FLinearColor& HoverAssetTint = FLinearColor::White);
-	static float EstimateTextWidth(const FString& Text, float FontSize);
-	static FString FormatLifecycleBadge(uint8 Lifecycle);
-	static FString FormatObjectiveStateBadge(uint8 State);
-
-	// ---- 树节点 ----
+	// ---- 根节点 ----
 	TObjectPtr<UCanvasPanel> RootCanvas = nullptr;
-	TObjectPtr<UTexture2D> WhiteTexture = nullptr;
 
-	// ---- 模态 WBP 宿主与 MVVM 控制器（全量 WBP 切换后仅保留宿主指针、控制器与探针快照）----
+	// ---- 模态 WBP 宿主与 MVVM 控制器 ----
 	UPROPERTY()
 	TObjectPtr<UCWInventoryScreenWidget> CustomInventoryScreenWidget = nullptr;
 
@@ -510,15 +268,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<UCWTradeWidget> CustomTradeWidget = nullptr;
 
-	bool bLastTradeVisible = false;
-
 	UPROPERTY()
 	TObjectPtr<UCWPauseMenuController> PauseMenuController = nullptr;
 
 	UPROPERTY()
 	TObjectPtr<UCWDocumentController> DocumentController = nullptr;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UCWOverheadBarkWidget>> CustomOverheadBarkWidgets;
+
 	// ---- 模态探针状态缓存 ----
+	bool bLastTradeVisible = false;
 	bool bLastQuestLogVisible = false;
 	bool bLastQuestLogUMGActive = false;
 	int32 LastQuestLogQuestCount = 0;
@@ -589,72 +349,9 @@ private:
 	bool bLastCharacterSheetVisible = false;
 	bool bLastCharacterSheetUMGActive = false;
 
-	TArray<TObjectPtr<UTextBlock>> CompassTickLabels;
-	TArray<TObjectPtr<UImage>> CompassTickMarks;
-	TArray<TObjectPtr<UTextBlock>> CompassPoiLabels;
-
-	TArray<TObjectPtr<UImage>> CrosshairLines;
-
-	TArray<TObjectPtr<UTextBlock>> SituationLines;
-
-	TObjectPtr<UBorder> LegendBorder = nullptr;
-	TObjectPtr<UTextBlock> LegendTitle = nullptr;
-	TArray<TObjectPtr<UTextBlock>> LegendLines;
-
-	struct FStatRowWidgets
-	{
-		TObjectPtr<UCanvasPanel> Root = nullptr;
-		TObjectPtr<UImage> Icon = nullptr;
-		TObjectPtr<UTextBlock> Label = nullptr;
-		TObjectPtr<UImage> BarBg = nullptr;
-		TObjectPtr<UImage> BarFill = nullptr;
-		TObjectPtr<UTextBlock> Value = nullptr;
-		float DesignFillMaxWidth = 182.0f;
-	};
-	TArray<FStatRowWidgets> CombatRows;
-
-	TObjectPtr<UCanvasPanel> EnemyCanvas = nullptr;
-	float DesignEnemyHpWidth = 280.0f;
-	float DesignEnemyPoiseWidth = 280.0f;
-
-	TArray<TObjectPtr<UTextBlock>> FloatingDamageTexts;
-
-	struct FOverheadBarkWidgets
-	{
-		TObjectPtr<UBorder> Root = nullptr;
-		TObjectPtr<USizeBox> StripBox = nullptr;
-		TObjectPtr<UImage> Strip = nullptr;
-		TObjectPtr<USizeBox> ContentBox = nullptr;
-		TObjectPtr<UTextBlock> SpeakerText = nullptr;
-		TObjectPtr<UTextBlock> BodyText = nullptr;
-		TObjectPtr<UTextBlock> TailGlyph = nullptr;
-	};
-	TArray<FOverheadBarkWidgets> OverheadBarkWidgets;
-
-	/** @brief Stage 2 试点：头顶 Bark 蓝图壳实例池（配置 OverheadBarkWidgetClass 后启用，否则回退 OverheadBarkWidgets） */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UCWOverheadBarkWidget>> CustomOverheadBarkWidgets;
-
-	struct FNotificationWidgets
-	{
-		TObjectPtr<UBorder> Root = nullptr;
-		TObjectPtr<USizeBox> StripBox = nullptr;
-		TObjectPtr<UImage> Strip = nullptr;
-		TObjectPtr<USizeBox> TextBox = nullptr;
-		TObjectPtr<UTextBlock> Text = nullptr;
-	};
-	TArray<FNotificationWidgets> NotificationWidgets;
-
-	TObjectPtr<UBorder> ControlsBorder = nullptr;
-	TArray<TObjectPtr<UTextBlock>> ControlLines;
-
-	// ---- 探针缓存 ----
+	// ---- 探针与视口缓存 ----
 	bool bDesignerTreeBound = false;
-	bool bProgrammaticTreeBuilt = false;
-	bool bStaticBrushesApplied = false;
-	bool bExplicitThemeRefreshRequested = false;
-	FName LastStealthIconAssetId = NAME_None;
-	int32 LastInventoryCategoryFilter = INDEX_NONE;
+	bool bThemeAppliedOnce = false;
 	float LastUIScale = 1.0f;
 	FVector2D LastViewSize = FVector2D::ZeroVector;
 	int32 LastVisibleTickCount = 0;
